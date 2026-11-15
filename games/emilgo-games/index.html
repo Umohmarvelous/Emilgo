@@ -23,35 +23,51 @@
       /* Welcome: full-screen hero art, the wordmark, a thin green bar. */
       #boot {
         position: fixed; inset: 0; z-index: 10; overflow: hidden; color: #fff;
-        background: #050607 radial-gradient(ellipse at 50% 60%, #1e3a2a 0%, #0a120e 55%, #050607 100%);
+        background: #000;
         font: 500 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         transition: opacity 0.45s;
       }
       #boot.done { opacity: 0; pointer-events: none; }
       /* v4 Welcome A: this week's place full-bleed (the game's own shot), the wordmark on the left, two modes, a thin amber bar. */
       /* v7 (2.12): the world's own shot, graded like a film: a slow push in, letterbox bars, a light that passes, grain. */
-      #boot .art { position: absolute; inset: -3%; background: center 40% / cover no-repeat; opacity: 0; transform: scale(1.1) translateX(1.5%); transition: opacity 1s, transform 10s cubic-bezier(.2,.6,.3,1); filter: contrast(1.1) saturate(1.15) brightness(0.82); }
+
+
+
+      #boot .art { position: absolute; inset: -3%; background: url("/concepts/img/biome-harbour.jpg") center 40% / cover no-repeat; opacity: 1; transform: scale(1.1) translateX(1.5%); transition: opacity 1s, transform 10s cubic-bezier(.2,.6,.3,1); filter: contrast(1.1) saturate(1.15) brightness(.81); }
+
+
       #boot .art.in { opacity: 1; transform: scale(1.01) translateX(-1%); }
-      #boot .grade { position: absolute; inset: 0; background: linear-gradient(110deg, rgba(0,70,90,.32) 0%, rgba(0,0,0,0) 45%, rgba(255,140,40,.18) 100%); mix-blend-mode: soft-light; pointer-events: none; }
+      #boot .grade { position: absolute; inset: 0; mix-blend-mode: soft-light; pointer-events: none; }
+      
       #boot .sweep { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,214,150,.13) 48%, transparent 60%); transform: translateX(-100%); animation: bootsweep 3.2s 0.6s ease-in-out both; pointer-events: none; }
-      #boot .grain { position: absolute; inset: -50%; opacity: .07; pointer-events: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); animation: bootgrain 0.6s steps(3) infinite; }
-      #boot .lb { position: absolute; left: 0; right: 0; height: 5.5vh; background: #000; z-index: 1; }
+
+      #boot .grain { position: absolute; inset: -50%; opacity: .1; pointer-events: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); animation: bootgrain 0.6s steps(3) infinite;}
+      
+
+      
+      /* background: linear-gradient(0deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,0) 45%), linear-gradient(90deg, rgba(0,0,0,.75) 0%, rgba(0,0,0,0) 55%);  */
+      
+
+
+      #boot .lb { position: absolute; left: 0; right: 0;  background: #000; z-index: 1; }
       #boot .lb.t { top: 0; } #boot .lb.b { bottom: 0; }
       @keyframes bootsweep { to { transform: translateX(100%); } }
       @keyframes bootgrain { 0% { transform: translate(0, 0); } 33% { transform: translate(-7%, 4%); } 66% { transform: translate(5%, -6%); } 100% { transform: translate(-3%, 7%); } }
-      #boot .shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,0) 45%), linear-gradient(90deg, rgba(0,0,0,.75) 0%, rgba(0,0,0,0) 55%); }
-      #boot .logo { position: absolute; z-index: 2; left: calc(34px + env(safe-area-inset-left, 0px)); top: 26%; line-height: 1; animation: bootrise 0.8s ease-out both; }
+      #boot .shade { position: absolute; inset: 0; background: linear-gradient(10deg, rgba(0,0,0,.9) 25%, rgba(0,0,0,0) 45%), linear-gradient(90deg, rgba(0 0 0 / 0.61) 9%, rgba(0,0,0,0) 55%); }
+
+      
+      #boot .logo { position: absolute; z-index: 2; left: calc(35px + env(safe-area-inset-left, 0px)); top: 75%; line-height: 1; animation: bootrise 0.8s ease-out both; }
       #boot .logo .e { font: 800 12px Montserrat, "Arial Black", sans-serif; letter-spacing: 0.5em; color: #f5a623; }
-      #boot .logo .g { font: 900 min(52px, 10.5vw) Montserrat, "Arial Black", Impact, sans-serif; letter-spacing: 0.02em; text-shadow: 0 3px 0 rgba(0,0,0,.5); }
+      #boot .logo .g { font: 900 min(72px, 10.5vw) Montserrat, "Arial Black", Impact, sans-serif; letter-spacing: 0.02em;  }
       /* v7 (2.12): how it plays, in three pictures (the game's own shots), lit one after another. */
-      #boot .how { position: absolute; z-index: 2; left: calc(34px + env(safe-area-inset-left, 0px)); top: calc(26% + min(52px, 10.5vw) + 34px); animation: bootrise 0.8s 0.25s ease-out both; }
-      #boot .how > b { display: block; font: 800 9px system-ui, sans-serif; letter-spacing: 0.3em; color: #f5a623; margin-bottom: 8px; }
-      #boot .how ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 10px; }
+      #boot .how { position: absolute; z-index: 2; right: calc(34px + env(safe-area-inset-left, 0px)); top: calc(26% + min(52px, 10.5vw) + 284px); animation: bootrise 0.8s 0.25s ease-out both;}
+      #boot .how > b { display: block; font: 800 12px system-ui, sans-serif; letter-spacing: 0.3em; color: #f5a623; margin-bottom: 20px; }
+      #boot .how ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 20px; }
       #boot .how li { width: min(150px, calc((100vw - 88px) / 3)); opacity: .55; transform: translateY(4px); transition: opacity .5s, transform .5s; }
       #boot .how li.on { opacity: 1; transform: none; }
-      #boot .how .pic { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; background: #13201a center / cover no-repeat; box-shadow: 0 6px 18px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.18); overflow: hidden; }
-      #boot .how li.on .pic { box-shadow: 0 6px 18px rgba(0,0,0,.55), inset 0 0 0 2px #f5a623; }
-      #boot .how .pic i { position: absolute; left: 6px; top: 5px; font: 900 13px Montserrat, "Arial Black", sans-serif; font-style: normal; color: #fff; text-shadow: 0 1px 3px #000; }
+      #boot .how .pic { position: relative; aspect-ratio: 16 / 9; border-radius: 3px; background: #13201a center / cover no-repeat; box-shadow: 0 6px 18px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.18); overflow: hidden; }
+      #boot .how li.on .pic { box-shadow: 0 6px 18px rgba(0,0,0,.55), inset 0 0 0 1.5px #f5a623; }
+      #boot .how .pic i { position: absolute; left: 10px; top: 0px; font: 900 35px Montserrat, "Arial Black", sans-serif; font-style: normal; color: #fff; text-shadow: 0 1px 3px #000;z-index: 90px; }
       #boot .how h3 { margin: 7px 0 2px; font: 800 10px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
       #boot .how p { margin: 0; font: 500 9.5px/1.35 system-ui, sans-serif; opacity: .85; }
       #boot .tap { position: absolute; z-index: 2; right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(30px + env(safe-area-inset-bottom, 0px)); font: 800 10px system-ui, sans-serif; letter-spacing: 0.3em; color: #f5a623; opacity: 0; transition: opacity .4s; }
@@ -63,11 +79,21 @@
         #boot .how { top: calc(14% + min(52px, 10.5vw) + 30px); }
       }
       @media (orientation: portrait) {
-        #boot .logo { top: 18%; }
-        #boot .how { top: calc(18% + min(52px, 10.5vw) + 40px); right: calc(20px + env(safe-area-inset-right, 0px)); left: calc(20px + env(safe-area-inset-left, 0px)); }
-        #boot .how ol { flex-direction: column; gap: 12px; }
-        #boot .how li { width: auto; display: grid; grid-template-columns: 42% 1fr; gap: 0 12px; align-items: center; }
-        #boot .how h3 { margin-top: 0; }
+        #boot .logo { left: calc(30px + env(safe-area-inset-left, 0px)); top: 80%; }
+        
+        #boot .how { top: calc(38% + min(52px, 10.5vw) + 40px); right: calc(20px + env(safe-area-inset-right, 0px)); left: calc(30px + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column;  flex-wrap: wrap;}
+
+        #boot .how ol { width: auto; display: flex; flex: 1; flex-direction: row; gap: 12px;  align-items: flex-start; justify-content: start;}
+        
+        #boot .how .pic { width: 90%; height:90%; position: relative;  border-radius: 3px; background: #13201a right / cover no-repeat;  overflow: hidden; display: flex; align-self: flex-start; }
+
+        #boot .how li { width: auto; height: 50%; display: flex; flex: 1; flex-direction: column; gap: 12px; align-items: flex-start; flex-wrap: wrap; overflow: hidden;}
+
+        /* #boot .how li { width: auto; display: grid; grid-template-columns: 32% 1fr; gap: 0 12px; flex-direction:row; align-items: center;} */
+
+        #boot .how div { margin-top: 0; width: 130px; display: flex; align-items: flex-start; justify-content: start; text-align: start; flex-direction: column; }
+
+        #boot .how h3 { margin-top: 0; color: #ffb53a}
       }
       #boot .drop { position: absolute; z-index: 2; right: calc(34px + env(safe-area-inset-right, 0px)); top: 22px; text-align: right; font: 800 10px system-ui, sans-serif; letter-spacing: 0.3em; color: #ffb53a; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
       #boot .drop b { display: block; font: 900 18px Montserrat, "Arial Black", sans-serif; letter-spacing: 0.02em; color: #fff; margin-top: 3px; }
@@ -93,8 +119,9 @@
         <div class="e">DROP · LOOT · UPLOAD</div>
         <div class="g">LOOTLINE</div>
       </div>
+
       <div class="how" aria-label="How it plays">
-        <b>HOW IT PLAYS</b>
+        <b>HOW TO PLAY</b>
         <ol>
           <li><div class="pic" data-pic="drop"><i>1</i></div><div><h3>Drop in</h3><p>Land anywhere. Grab guns, armour and gear.</p></div></li>
           <li><div class="pic" data-pic="find"><i>2</i></div><div><h3>Find the four</h3><p>A gold bar, a silver bar, an emerald and a diamond hide in chests.</p></div></li>

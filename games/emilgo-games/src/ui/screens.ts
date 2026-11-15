@@ -524,10 +524,11 @@ export class Screens {
     const xpPct = rk.top ? 100 : Math.round((rk.into / rk.need) * 100);
     const lvl = Math.max(1, Math.round((s.rank.into || 1) / 100));
 
+    // <button class="cops-ib" data-act="tutorial" aria-label="${esc(t("How to play"))}">${icon("help")}</button>
+    
     // Util (help, emote, advertise, settings, exit).
     const util = `
-      <button class="cops-ib" data-act="tutorial" aria-label="${esc(t("How to play"))}">${icon("help")}</button>
-      <button class="cops-ib" data-act="emote-quick" aria-label="${esc(t("Emote"))}">${icon("emote")}</button>
+
       ${host.kind !== "lagoslife" && s.advertise ? `<button class="cops-ib adv" data-act="advertise" aria-label="${esc(t("Advertise on our billboards"))}">${icon("billboard")}<span>${esc(t("Advertise"))}</span></button>` : ""}
       <button class="cops-ib" data-act="settings" aria-label="${esc(t("Settings"))}">${icon("gear")}</button>
       ${host.can.exit ? `<button class="cops-ib" data-act="exit" aria-label="${esc(t("Close game"))}">${icon("close")}</button>` : ""}
@@ -630,8 +631,9 @@ export class Screens {
 
         <div class="cops-right">
           <span class="cops-cur"><i class="dot"></i>${settings.cp} CP</span>
-          <button class="cops-money" data-act="money" type="button" aria-label="${esc(t("Your Lagos Life money"))}">₦<b data-money>${s.money === null ? "— -" : naira(s.money)}</b>
-          </button>
+          <span class="cops-money" data-act="money" type="button" aria-label="${esc(t("Your Lagos Life money"))}">
+              ₦<b data-money>${s.money === null ? "—" : naira(s.money)}</b>
+          </span>
           ${util}
         </div>
       </div>
@@ -712,7 +714,7 @@ export class Screens {
           <span class="chg">${icon("swap", "", 12)}MAP</span>
         </button>
         <div class="cops-opts">
-          <button class="cops-opt" data-act="size" data-s="${solo ? "squad" : "solo"}">${esc(t("Squad")).toUpperCase()}<b>${solo ? "SOLO" : "SQUAD · 4"}</b></button>
+          <button class="cops-opt" data-act="size" data-s="${solo ? "squad" : "solo"}">${esc(t("Squad")).toUpperCase()}<b>${solo ? "MULTIPLAYER" : "SOLO"}</b></button>
           <button class="cops-opt" data-act="fill">${esc(t("Fill")).toUpperCase()}<b>${fill ? `${icon("check", "", 12)}ON` : "OFF"}</b></button>
           <span class="cops-opt">${esc(t("Lagos")).toUpperCase()}<b>${icon("signal", "", 12)}38 ms</b></span>
         </div>
@@ -1956,25 +1958,15 @@ export class Screens {
   }
 
   /** A short holding card while the server answers. */
-  // waiting(text: string): void {
-  //   this.mount(
-  //     "room",
-  //     `<div class="sq-status glass" style="bottom:50%">${esc(text)} · One moment…</div>
-  //      <div class="sq-bar glass"><button class="btn secondary" data-act="leave-room">Cancel</button><button class="btn secondary" data-act="dummy">${icon("hand", "", 16)}Shove the dummy</button></div>`,
-  //   );
-  // }
+    waiting(text: string): void {
+      this.mount(
+        "room",
+        `<div class="sq-status glass" style="bottom:50%">${esc(text)} · One moment…</div>
+         <div class="sq-bar glass"><button class="btn secondary" data-act="leave-room">Cancel</button></div>`,
+      );
+    }
+    // <button class="btn secondary" data-act="dummy">${icon("hand", "", 16)}Shove the dummy</button>
 
-
-  waiting(text: string, showDummy = true): void {
-    this.mount(
-      "room",
-      `<div class="sq-status glass" style="bottom:50%">${esc(text)} · One moment…</div>
-       <div class="sq-bar glass">
-         <button class="btn secondary" data-act="leave-room">Cancel</button>
-         ${showDummy ? `<button class="btn secondary" data-act="dummy">${icon("hand", "", 16)}Shove the dummy</button>` : ""}
-       </div>`,
-    );
-  }
 
   /**
    * The waiting room (SPEC-V2 §1.2) over the 3D circle: name tags with ready
@@ -2011,14 +2003,24 @@ export class Screens {
        }
        <div class="sq-bar glass">
          <button class="btn secondary" data-act="leave-room">${icon("exit", "", 16)}Leave</button>
-
-          ${room.kind !== "private" ? `<button class="btn secondary" data-act="dummy" aria-label="Shove the practice dummy">${icon("hand", "", 16)}Dummy</button>` : ""}
-
          <button class="btn secondary" data-act="emote-quick" aria-label="${esc(t("Emote"))}">${icon("emote", "", 16)}${esc(t("Emote"))}</button>
          ${canReady ? `<button class="btn ${me?.ready ? "secondary" : "primary"}" data-act="ready" data-on="${me?.ready ? "0" : "1"}">${icon("check", "", 16)}${me?.ready ? "Not ready" : "Ready"}</button>` : ""}
        </div>`,
     );
   }
+
+
+  // <div class="sq-bar glass" >
+  //        <button class="btn secondary" data-act="leave-room">${icon("exit", "", 16)}Leave</button>
+
+  //         ${room.kind !== "private" ? `<button class="btn secondary" data-act="dummy" aria-label="Shove the practice dummy">${icon("hand", "", 16)}Dummy</button>` : ""}
+
+  //        <button class="btn secondary" data-act="emote-quick" aria-label="${esc(t("Emote"))}">${icon("emote", "", 16)}${esc(t("Emote"))}</button>
+  //        ${canReady ? `<button class="btn ${me?.ready ? "secondary" : "primary"}" data-act="ready" data-on="${me?.ready ? "0" : "1"}">${icon("check", "", 16)}${me?.ready ? "Not ready" : "Ready"}</button>` : ""}
+  //      </div>
+
+
+
   // <button class="btn secondary" data-act="dummy" aria-label="Shove the practice dummy">${icon("hand", "", 16)}Dummy</button>
 
   /** Name tags over the room members (screen px), by player id. */

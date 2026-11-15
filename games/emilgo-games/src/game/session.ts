@@ -1,3 +1,7 @@
+
+
+
+
 // The game: owns the renderer, the lobby, the world, the round and the menus,
 // and wires the referee's events to everything you see, hear and feel.
 //
@@ -916,12 +920,26 @@ private showLobby(): void {
 
 
 private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "modes" | "selectedMode" | "fill" | "career" | "friendsList"> {
-    const drop = nextDrop();
-    this.stage.setBackdrop(drop.url);
+    // const drop = nextDrop();
+    // this.stage.setBackdrop(drop.url);
+    // this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
+    // if (!this.tryFig) this.stage.setFigurine(this.wornFig());
+
+
+
+
+const drop = nextDrop();
+    // Clean Ops lobby: the biome-harbour hero art behind the 3D lineup.
+    const LOBBY_BACKDROP = "/img/biome-harbour.jpg";
+    this.stage.setBackdrop(LOBBY_BACKDROP);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
     if (!this.tryFig) this.stage.setFigurine(this.wornFig());
 
-    // Rotation (unchanged).
+
+
+
+
+  // Rotation (unchanged).
     const pick = this.ffaPick();
     const rotation = (familyOn("ffa") ? this.content.manifest.rotation : [])
       .filter(modeOn)
@@ -1000,7 +1018,7 @@ private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "
   // }
 
   return {
-      drop: { name: drop.name, line: drop.line, img: drop.url },
+      drop: { name: drop.name, line: drop.line, img: "img/biome-harbour.jpg" },
       rotation,
       squad,
       loadout,
@@ -2729,26 +2747,26 @@ private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "
     });
   }
 
-  // private showWaiting(text: string): void {
-  //   this.view = "lobby";
-  //   this.stage.setMode("lobby");
-  //   this.stage.setDummy(true);
-  //   this.stage.setLook(this.myLook(), this.settings.lobbyPose);
-  //   this.stage.setFraming("center");
-  //   this.screens.waiting(text);
-  // }
-
-
   private showWaiting(text: string): void {
     this.view = "lobby";
     this.stage.setMode("lobby");
-    // "Play with friends" has no practice dummy: no 3D object, no button.
-    const inFriends = this.playMode === "friends";
-    this.stage.setDummy(!inFriends);
+    this.stage.setDummy(true);
     this.stage.setLook(this.myLook(), this.settings.lobbyPose);
     this.stage.setFraming("center");
-    this.screens.waiting(text, !inFriends);
+    this.screens.waiting(text);
   }
+
+
+  // private showWaiting(text: string): void {
+  //   this.view = "lobby";
+  //   this.stage.setMode("lobby");
+  //   // "Play with friends" has no practice dummy: no 3D object, no button.
+  //   const inFriends = this.playMode === "friends";
+  //   this.stage.setDummy(!inFriends);
+  //   this.stage.setLook(this.myLook(), this.settings.lobbyPose);
+  //   this.stage.setFraming("center");
+  //   this.screens.waiting(text, !inFriends);
+  // }
 
 
   /** The squad room: everyone in it standing around you on the street. */
@@ -2774,7 +2792,9 @@ private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "
     this.view = "lobby";
     this.stage.setMode("squad");
     // A private room is "Play with friends": the practice dummy is off there.
-    this.stage.setDummy(this.room.kind !== "private");
+    // this.stage.setDummy(this.room.kind !== "private");
+    // Multiplayer: no dummy anywhere (button removed in screens.ts).
+    this.stage.setDummy(false);
     this.stage.setLook(this.myLook(), this.settings.lobbyPose);
     const me = this.seatId ?? net.id;
     this.stage.setSquad(this.room.players.filter((p) => p.id !== me).map((p) => ({ id: p.id, name: p.name, look: fromWire(p.look) })));
@@ -3967,31 +3987,16 @@ private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "
         else if (def) this.cards.show(def.id);
         break;
       }
+
       // case "dummy": {
+      //   // No dummy in "Play with friends": the friends room and its pre-room wait.
+      //   if (this.playMode === "friends" || this.room?.kind === "private") break;
       //   // The queue mini-game (§10.17): practice shoves while you wait.
       //   const r = this.stage.shoveDummy();
       //   this.sound.strike("push", true);
       //   if (r.down) this.screens.toast(`${t("Down in")} ${r.hits} ${t("shoves")}`);
       //   break;
       // }
-
-
-
-
-
-      case "dummy": {
-        // No dummy in "Play with friends": the friends room and its pre-room wait.
-        if (this.playMode === "friends" || this.room?.kind === "private") break;
-        // The queue mini-game (§10.17): practice shoves while you wait.
-        const r = this.stage.shoveDummy();
-        this.sound.strike("push", true);
-        if (r.down) this.screens.toast(`${t("Down in")} ${r.hits} ${t("shoves")}`);
-        break;
-      }
-
-
-
-
 
       case "photo": {
         // Photo mode (§3.4 #20): the results away, the camera turning slowly round you; a tap brings them back.
