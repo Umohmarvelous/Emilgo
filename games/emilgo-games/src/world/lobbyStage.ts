@@ -1670,9 +1670,17 @@ export class LobbyStage {
    * all on the same visual "plinth line" (the CSS provides the glow). The
    * camera in `frame()` looks straight at you, so the lineup reads like the
    * mockup: one taller silhouette flanked by three smaller ones.
-   */
+  //  */
+  // private arrangeLineup(): void {
+  //   if (!this.me) return;
+  //   this.me.mesh.position.set(0, 0, 0);
+  //   this.me.mesh.rotation.y = 0;
+  //   const slots: [number, number, number][
+
   private arrangeLineup(): void {
     if (!this.me) return;
+    // Lobby only: your character reads slightly larger than the squadmates.
+    this.me.mesh.scale.setScalar(1.55);
     this.me.mesh.position.set(0, 0, 0);
     this.me.mesh.rotation.y = 0;
     const slots: [number, number, number][] = [
@@ -1681,6 +1689,9 @@ export class LobbyStage {
       [-3.0, 0, 0.7],
       [3.0, 0, 0.7],
     ];
+
+
+
     this.members.forEach((m, i) => {
       const s = slots[i];
       if (!s) {
@@ -1718,9 +1729,17 @@ export class LobbyStage {
     });
   }
 
+  // setMode(mode: StageMode): void {
+  //   if (mode === "podium" && this.dummy) this.dummy.root.visible = false;
+  //   this.mode = mode;
+  //   const pod = mode === "podium";
+
+
   setMode(mode: StageMode): void {
     if (mode === "podium" && this.dummy) this.dummy.root.visible = false;
     this.mode = mode;
+    // Undo the lobby-only hero scale when leaving lineup (e.g. into the waiting room).
+    if (this.me && mode !== "lineup") this.me.mesh.scale.setScalar(1);
     const pod = mode === "podium";
     this.podiumSet.visible = pod;
     this.near.visible = !pod;
@@ -1864,7 +1883,6 @@ export class LobbyStage {
       dist *= this.mode === "squad" ? 1.7 : this.mode === "lineup" ? 1.55 : 1.25;
       lookY -= this.mode === "lineup" ? 0.15 : 0.5;
     }
-
     this.wantPos.set(side, high + lift * 0.2, dist);
     this.wantLook.set(side, lookY + lift, lookZ);
     const k = 1 - Math.exp(-dt * 5);
@@ -1876,13 +1894,9 @@ export class LobbyStage {
     this.camLook.lerp(this.wantLook, k);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
-    // this.camera.fov = portrait ? 46 : 34;
+    
+    this.camera.fov = portrait ? 46 : 34;
 
-    this.camera.fov =
-      this.mode === "lineup"
-        ? portrait ? 52 : 42
-        : portrait ? 46 : 34;
-        
     this.camera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
     if (this.camPos.distanceToSquared(this.lastCam) > 0.0004) this.backDirty = true;

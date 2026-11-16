@@ -26,12 +26,12 @@ function progress(p: number, text?: string): void {
 }
 
 /** The welcome shows for at least this long (the brief: 2–3 seconds at most). */
-const WELCOME_MIN_MS = 200;
+const WELCOME_MIN_MS = 4200;
 /**
  * v7 (2.12): a first-timer gets long enough to take in how it plays (each
  * picture lit in turn), or taps on once the game is ready.
  */
-const FIRST_MIN_MS = 5200;
+const FIRST_MIN_MS = 5000;
 const STEP_MS = 1300;
 const WELCOMED = "eg.welcomed";
 const bootStarted = performance.now();

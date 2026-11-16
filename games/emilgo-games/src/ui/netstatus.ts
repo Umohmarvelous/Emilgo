@@ -1,12 +1,18 @@
+
 // Network status, COD-style (v6, the owner: "network status showing when the
 // user is offline and when network is restored"): a small banner at the top
 // centre, over every screen.
 //
-//   offline       the phone has no network (the browser says so): red, it
-//                 stays until the network is back
-//   reconnecting  the game server's link dropped and the client is resuming
-//                 the seat: amber, with "you're standing still" in a match
-//   restored      green for a moment, then it goes
+//   offline       the phone has no network (the browser says so): red. It
+//                 slides in, stays a few seconds, slides away, and comes back
+//                 every few minutes while the phone is still offline, until
+//                 the network returns.
+//   reconnecting  shown first when the phone's network comes back (and also
+//                 when the game server's link drops): amber, with the
+//                 spinner, "you're standing still" in a match. It stays on
+//                 screen while things settle.
+//   restored      once the connection is stable, the same banner turns green
+//                 for a moment, then slides away.
 //
 // The phone's own network state comes from the browser's online/offline
 // events; the server link from NetClient's states (session.onNetState). A
@@ -17,6 +23,17 @@ import { el, esc } from "./dom";
 import { t } from "./i18n";
 
 type Shown = "none" | "offline" | "reconnecting" | "restored";
+
+/** How long the offline banner stays on screen before sliding away. */
+const OFFLINE_SHOW_MS = 6000;
+/** While the phone is still offline, how long to wait before showing it again. */
+const OFFLINE_RETURN_MS = 10 * 1000;
+/** How long the "restored" banner stays before sliding away. */
+const RESTORED_SHOW_MS = 4000;
+/** After coming back online, how long the "reconnecting" banner waits before calling it stable. */
+const STABLE_CHECK_MS = 1500;
+/** Keep in sync with the slide transition in the CSS (0.34s). */
+const SLIDE_MS = 340;
 
 /** Bars of signal: full, or crossed out. */
 function bars(cut: boolean): string {
@@ -29,10 +46,16 @@ function bars(cut: boolean): string {
 export class NetStatus {
   private readonly root = el("div", "netstat");
   private shown: Shown = "none";
+  private visible = false;
   private offline = typeof navigator !== "undefined" && navigator.onLine === false;
   private link: "none" | "ok" | "reconnecting" = "none";
   private inMatch = false;
+  private resuming = false;
+  private offlineSnoozed = false;
   private timer = 0;
+  private returnTimer = 0;
+  private stableTimer = 0;
+  private slideTimer = 0;
 
   constructor(parent: HTMLElement) {
     this.root.setAttribute("role", "status");
@@ -40,14 +63,34 @@ export class NetStatus {
     parent.append(this.root);
     window.addEventListener("offline", () => {
       this.offline = true;
+      this.offlineSnoozed = false;
+      this.resuming = false;
+      clearTimeout(this.returnTimer);
+      clearTimeout(this.stableTimer);
       this.render();
     });
     window.addEventListener("online", () => {
       const was = this.offline;
       this.offline = false;
-      // Back on the network: say so, unless the server link is still coming back (that banner says when it's done).
-      if (was && this.link !== "reconnecting") this.flash();
-      else this.render();
+      this.offlineSnoozed = false;
+      clearTimeout(this.returnTimer);
+      if (!was) {
+        this.render();
+        return;
+      }
+      // Back on the network: slide in the reconnecting banner first. It becomes
+      // "restored" once things are stable (either the socket reopens, or the
+      // link is not reconnecting and a short stability window passes).
+      this.resuming = true;
+      this.render();
+      if (this.link !== "reconnecting") {
+        clearTimeout(this.stableTimer);
+        this.stableTimer = window.setTimeout(() => {
+          if (this.offline) return;
+          if (this.link === "reconnecting") return; // socket is still coming back; it will flash
+          this.flash();
+        }, STABLE_CHECK_MS);
+      }
     });
     this.render();
   }
@@ -71,27 +114,111 @@ export class NetStatus {
   /** The server link given up for good (left online play): no banner for it. */
   forget(): void {
     this.link = "none";
+    this.resuming = false;
     this.render();
   }
 
+  /** The connection is stable: turn the banner green, then let it slide away. */
   private flash(): void {
-    this.show("restored");
+    clearTimeout(this.stableTimer);
+    this.resuming = false;
+    this.showRestored();
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       if (this.shown === "restored") this.render(true);
-    }, 2600);
+    }, RESTORED_SHOW_MS);
   }
 
   private render(afterFlash = false): void {
-    if (this.shown === "restored" && !afterFlash && !this.offline && this.link !== "reconnecting") return;
-    this.show(this.offline ? "offline" : this.link === "reconnecting" ? "reconnecting" : "none");
+    // Don't stomp the green banner while its display timer is running.
+    if (this.shown === "restored" && !afterFlash && !this.offline && !this.resuming && this.link !== "reconnecting") return;
+    if (this.offline) {
+      // Auto-hidden offline banner: wait for the 3-minute return, don't pop back on every socket tick.
+      if (this.offlineSnoozed && !afterFlash) return;
+      this.showOffline();
+      return;
+    }
+    if (this.resuming || this.link === "reconnecting") {
+      this.showReconnecting();
+      return;
+    }
+    this.hideBanner();
   }
 
-  private show(s: Shown): void {
-    if (s === this.shown && s !== "reconnecting") return;
-    this.shown = s;
-    this.root.className = `netstat ${s === "none" ? "" : `visible ${s}`}`;
-    if (s === "none") return;
+  private showOffline(): void {
+    clearTimeout(this.stableTimer);
+    this.resuming = false;
+    if (this.shown !== "offline") {
+      this.offlineSnoozed = false;
+      this.fill("offline");
+      this.root.classList.remove("offline", "reconnecting", "restored");
+      this.root.classList.add("offline");
+      this.shown = "offline";
+      this.slideIn();
+      // Show it for a while, then slide away; come back after OFFLINE_RETURN_MS if still offline.
+      clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => {
+        if (this.shown !== "offline" || !this.offline) return;
+        this.hideBanner();
+        this.offlineSnoozed = true;
+        clearTimeout(this.returnTimer);
+        this.returnTimer = window.setTimeout(() => {
+          if (!this.offline) return;
+          this.offlineSnoozed = false;   // <-- clear the snooze so render() will actually show it
+          this.render();
+        }, OFFLINE_RETURN_MS);
+      }, OFFLINE_SHOW_MS);
+    } else {
+      this.slideIn();
+    }
+  }
+
+  private showReconnecting(): void {
+    clearTimeout(this.timer); // cancel any pending offline auto-hide
+    if (this.shown !== "reconnecting") {
+      this.fill("reconnecting");
+      this.root.classList.remove("offline", "reconnecting", "restored");
+      this.root.classList.add("reconnecting");
+      this.shown = "reconnecting";
+    }
+    this.slideIn();
+  }
+
+  private showRestored(): void {
+    if (this.shown !== "restored") {
+      this.fill("restored");
+      this.root.classList.remove("offline", "reconnecting", "restored");
+      this.root.classList.add("restored");
+      this.shown = "restored";
+    }
+    this.slideIn();
+  }
+
+  /** Bring the banner on screen (no-op if it's already there). */
+  private slideIn(): void {
+    if (this.visible) return;
+    clearTimeout(this.slideTimer);
+    // Force a style flush so the transition plays after a recent slide-out.
+    void this.root.offsetWidth;
+    this.visible = true;
+    this.root.classList.add("visible");
+  }
+
+  /** Slide the banner out of the screen; it stays in the DOM for the transition. */
+  private hideBanner(): void {
+    clearTimeout(this.timer);
+    clearTimeout(this.stableTimer);
+    this.shown = "none";
+    if (!this.visible) return;
+    this.visible = false;
+    this.root.classList.remove("visible");
+    clearTimeout(this.slideTimer);
+    this.slideTimer = window.setTimeout(() => {
+      if (!this.visible) this.root.classList.remove("offline", "reconnecting", "restored");
+    }, SLIDE_MS);
+  }
+
+  private fill(s: Shown): void {
     const [head, sub] =
       s === "offline"
         ? [t("No connection"), t("You're offline. Check your data or Wi-Fi.")]
