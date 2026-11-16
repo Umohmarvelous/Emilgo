@@ -1415,18 +1415,34 @@ export class LobbyStage {
     this.lit = { hemi, sunBack, amb, fill, rim, hemi2 };
     if (spec.shadows) {
       this.key.castShadow = true;
+      // this.key.shadow.mapSize.set(spec.shadowSize, spec.shadowSize);
+      // const c = this.key.shadow.camera;
+      // c.left = -3;
+      // c.right = 3;
+      // c.top = 3;
+      // c.bottom = -1;
+      // c.near = 1;
+      // c.far = 16;
+
+
+
+
       this.key.shadow.mapSize.set(spec.shadowSize, spec.shadowSize);
       const c = this.key.shadow.camera;
-      c.left = -3;
-      c.right = 3;
-      c.top = 3;
-      c.bottom = -1;
+      // Wide enough for the 1.35× lobby character plus its shadow puddle.
+      c.left = -4.5;
+      c.right = 4.5;
+      c.top = 4.5;
+      c.bottom = -1.5;
       c.near = 1;
-      c.far = 16;
+      c.far = 18;
+
+
       this.key.shadow.bias = -0.0008;
       this.key.shadow.normalBias = 0.02;
     }
 
+    
     this.buildStreet();
     this.buildNear();
     this.buildPodium();
@@ -1524,8 +1540,31 @@ export class LobbyStage {
 
   // ── Who stands here ────────────────────────────────────────────────────────
 
-  setLook(look: Look, _pose: PoseId): void {
-    const pose: PoseId = "relaxed";
+  // setLook(look: Look, _pose: PoseId): void {
+  //   const pose: PoseId = "relaxed";
+  //   const tier = this.spec.tier;
+  //   if (this.me && JSON.stringify(this.me.look) === JSON.stringify(look) && this.me.tier === tier) {
+  //     this.me.setPose(pose);
+  //     return;
+  //   }
+  //   const old = this.me;
+  //   this.me = new Human(look, tier, { featured: true, seed: 3, lit: this.spec.pbr ? "standard" : "lambert" });
+  //   this.me.castShadows(this.spec.shadows);
+  //   if (this.operatorKit) this.me.setGear(this.operatorKit, 0);
+  //   this.me.setFigurine(this.fig);
+  //   this.me.setPose(pose);
+  //   if (old) {
+  //     this.me.anim.time = old.anim.time;
+  //     old.dispose();
+  //   }
+  //   this.scene.add(this.me.mesh);
+  // }
+
+
+
+
+  /** The pose from Settings (`lobbyPose`); "relaxed" if none was chosen. */
+  setLook(look: Look, pose: PoseId): void {
     const tier = this.spec.tier;
     if (this.me && JSON.stringify(this.me.look) === JSON.stringify(look) && this.me.tier === tier) {
       this.me.setPose(pose);
@@ -1544,9 +1583,22 @@ export class LobbyStage {
     this.scene.add(this.me.mesh);
   }
 
-  setPose(_pose: PoseId): void {
-    this.me?.setPose("relaxed");
+
+
+
+  // setPose(_pose: PoseId): void {
+  //   this.me?.setPose("relaxed");
+  // }
+
+
+
+
+  setPose(pose: PoseId): void {
+    this.me?.setPose(pose);
   }
+
+
+
 
   /** Show or hide the practice dummy (the waiting screens). */
   setDummy(on: boolean): void {
@@ -1677,10 +1729,27 @@ export class LobbyStage {
   //   this.me.mesh.rotation.y = 0;
   //   const slots: [number, number, number][
 
-  private arrangeLineup(): void {
+  // private arrangeLineup(): void {
+  //   if (!this.me) return;
+  //   // Lobby only: your character reads slightly larger than the squadmates.
+  //   this.me.mesh.scale.setScalar(1.55);
+  //   this.me.mesh.position.set(0, 0, 0);
+  //   this.me.mesh.rotation.y = 0;
+  //   const slots: [number, number, number][] = [
+  //     [-1.5, 0, 0.3],
+  //     [1.5, 0, 0.3],
+  //     [-3.0, 0, 0.7],
+  //     [3.0, 0, 0.7],
+  //   ];
+
+
+
+    private arrangeLineup(): void {
     if (!this.me) return;
-    // Lobby only: your character reads slightly larger than the squadmates.
-    this.me.mesh.scale.setScalar(1.55);
+    // Feet stay at y = 0 on the ground. The character's apparent size comes
+    // from camera distance (frame()), so the background scales with it —
+    // mesh scaling only made the model grow against a fixed scene.
+    this.me.mesh.scale.setScalar(1);
     this.me.mesh.position.set(0, 0, 0);
     this.me.mesh.rotation.y = 0;
     const slots: [number, number, number][] = [
@@ -1689,8 +1758,6 @@ export class LobbyStage {
       [-3.0, 0, 0.7],
       [3.0, 0, 0.7],
     ];
-
-
 
     this.members.forEach((m, i) => {
       const s = slots[i];
@@ -1854,19 +1921,28 @@ export class LobbyStage {
       high = 2.4 + r * (r > 2 ? 2 : 1.3);
       lookY = 0.6;
       lookZ = -r * 0.9;
-    // } else if (this.mode === "podium") {
-    //   dist = 6.4;
-    //   lookY = 1.25;
-      // }
 
     } else if (this.mode === "podium") {
       dist = 6.4;
       lookY = 1.25;
+
+
+    // } else if (this.mode === "lineup") {
+    //   // Clean Ops: see the whole line of people, camera close to the crowd.
+    //   dist = 6.5 / z;
+    //   high = 1.15;
+    //   lookY = 1.05;
+    // }
+
+
     } else if (this.mode === "lineup") {
-      // Clean Ops: see the whole line of people, camera close to the crowd.
-      dist = 6.5 / z;
-      high = 1.15;
-      lookY = 1.05;
+      // Clean Ops: camera framing for the plinth row. Apparent size from
+      // camera distance only (4.81 ≈ 6.5 / 1.35): same on-screen size as the
+      // old 1.35× mesh scale, but the background zooms in too and feet stay
+      // on the ground.
+      dist = 4.81 / z;
+      high = 0.85;
+      lookY = 0.78;
     }
 
 
@@ -1879,10 +1955,46 @@ export class LobbyStage {
     //   lookY -= 0.5;
     // }
 
+    // if (portrait && this.mode !== "podium") {
+    //   dist *= this.mode === "squad" ? 1.7 : this.mode === "lineup" ? 1.55 : 1.25;
+    //   lookY -= this.mode === "lineup" ? 0.15 : 0.5;
+    // }
+
+
+    // if (portrait && this.mode !== "podium") {
+    //   if (this.mode === "lineup") {
+    //     // Portrait lobby: pull the camera close (bigger character) and lift
+    //     // the look-at point (character sits lower in the frame, so the plates
+    //     // below have the room they need).
+    //     dist *= 1.05;   // was 1.55 → character ~35 % larger on screen
+    //     lookY += 0.60;  // was -0.15 → character sits noticeably lower
+    //   } else if (this.mode === "squad") {
+    //     dist *= 1.7;
+    //     lookY -= 0.5;
+    //   } else {
+    //     dist *= 1.25;
+    //     lookY -= 0.5;
+    //   }
+    // }
+
+
     if (portrait && this.mode !== "podium") {
-      dist *= this.mode === "squad" ? 1.7 : this.mode === "lineup" ? 1.55 : 1.25;
-      lookY -= this.mode === "lineup" ? 0.15 : 0.5;
+      if (this.mode === "lineup") {
+        // Portrait lobby: bigger than landscape, character sits lower.
+        // Direct overrides (not multipliers on the landscape numbers).
+        // Feet at y = 0 land ~30 % below the frame's centre; head ~57 % above.
+        dist = 3.8 / z;
+        high = 0.67;
+        lookY = 0.55;
+      } else if (this.mode === "squad") {
+        dist *= 1.7;
+        lookY -= 0.5;
+      } else {
+        dist *= 1.25;
+        lookY -= 0.5;
+      }
     }
+
     this.wantPos.set(side, high + lift * 0.2, dist);
     this.wantLook.set(side, lookY + lift, lookZ);
     const k = 1 - Math.exp(-dt * 5);
@@ -2395,19 +2507,50 @@ export class LobbyStage {
    * everywhere else. The street set behind (the blurred backdrop) still has
    * its own ground; it's what the shadows land "on".
    */
+  // private buildNear(): void {
+  //   const contact = new Mesh(new CircleGeometry(0.55, 24), new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, map: canvasTexture("glow", 64, glow, false), depthWrite: false }));
+  //   contact.rotation.x = -Math.PI / 2;
+  //   contact.position.y = 0.004;
+  //   this.near.add(contact);
+  //   if (this.spec.shadows) {
+  //     const catcher = new Mesh(new PlaneGeometry(8, 8), new ShadowMaterial({ opacity: 0.35 }));
+  //     catcher.rotation.x = -Math.PI / 2;
+  //     catcher.position.y = 0.006;
+  //     catcher.receiveShadow = true;
+  //     this.near.add(catcher);
+  //   }
+  // }
+
+
+
+
   private buildNear(): void {
-    const contact = new Mesh(new CircleGeometry(0.55, 24), new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, map: canvasTexture("glow", 64, glow, false), depthWrite: false }));
+    // Feet blob: enlarged for the 1.35× character, and darker so it reads
+    // as a real shadow on a transparent floor.
+    const contact = new Mesh(
+      new CircleGeometry(0.9, 32),
+      new MeshBasicMaterial({
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.6,
+        map: canvasTexture("glow", 64, glow, false),
+        depthWrite: false,
+      }),
+    );
     contact.rotation.x = -Math.PI / 2;
     contact.position.y = 0.004;
     this.near.add(contact);
+
     if (this.spec.shadows) {
-      const catcher = new Mesh(new PlaneGeometry(8, 8), new ShadowMaterial({ opacity: 0.35 }));
+      // The invisible catcher that shows the real shadow: bumped to match.
+      const catcher = new Mesh(new PlaneGeometry(10, 10), new ShadowMaterial({ opacity: 0.55 }));
       catcher.rotation.x = -Math.PI / 2;
       catcher.position.y = 0.006;
       catcher.receiveShadow = true;
       this.near.add(catcher);
     }
   }
+
 
   private buildPodium(): void {
     const P = this.podiumSet;
