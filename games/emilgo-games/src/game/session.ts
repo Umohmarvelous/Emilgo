@@ -927,7 +927,7 @@ private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "
 
 const drop = nextDrop();
     // Clean Ops lobby: the biome-harbour hero art behind the 3D lineup.
-    const LOBBY_BACKDROP = "concepts/img/biome-harbour.jpg";
+    const LOBBY_BACKDROP = "concepts/img/biome-harbour.webp";
     this.stage.setBackdrop(LOBBY_BACKDROP);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
     if (!this.tryFig) this.stage.setFigurine(this.wornFig());

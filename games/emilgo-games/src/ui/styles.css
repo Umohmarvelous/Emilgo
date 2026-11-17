@@ -1614,6 +1614,8 @@ background: var(--white); color: var(--black); opacity: 1; }
     right: calc(var(--safe-r) + 144px) !important; bottom: calc(var(--safe-b) + 132px); width: 46px; height: 46px; border: .5px solid var(--dim);
   }
 
+  .playscreen .games button, .playscreen .modes button { text-align: left; width: 220px}
+
 .c-weapon { 
   position: absolute; right: calc(var(--safe-r) + -66px); bottom: calc(var(--safe-b) + -20px); min-width: 150px; padding: 4px 8px 6px; text-align: right; background: #14150fb3; border: 1px solid #6b6a52; border-radius: 4px; color: var(--ink); pointer-events: auto; font: inherit; 
 }
@@ -3067,7 +3069,7 @@ border: 1px solid rgba(107, 106, 82, 0.35);
   }
 
   .lobby-cops .cops-ui {
-    grid-template-columns: 12em 1fr;
+    grid-template-columns: 0em 1fr;
     grid-template-areas:
       "top top"
       "left mid"
@@ -3075,7 +3077,8 @@ border: 1px solid rgba(107, 106, 82, 0.35);
       "stats left"
       "stats opts"
       "stats play";
-    column-gap: .8em; 
+    column-gap: 10px;
+
   }
   .lobby-cops .cops-nv {
     position: relative; border: 1px solid var(--cops-line); border-radius:2px; display: flex; flex-direction: column; align-items: center; gap: .2em;
@@ -3084,6 +3087,7 @@ border: 1px solid rgba(107, 106, 82, 0.35);
     color: var(--cops-dim);
   }
 
+  /* border: 2px solid red !important */
   
   .lobby-cops .cops-nav { 
     flex: 1; 
@@ -3092,33 +3096,59 @@ border: 1px solid rgba(107, 106, 82, 0.35);
     gap: .31em; 
     max-width: 52em; 
     padding: 0;
-    flex-wrap: wrap; 
+    flex-wrap: wrap;  
   }
 
-  .lobby-cops .cops-stats { grid-area: stats; align-self: end; display: flex; flex-direction: column; gap: .45em; }
-
-  .lobby-cops .cops-career { display: flex; gap: .9em; position: absolute; top: 160px; right: 13px; display: flex; text-align: center;
+  .lobby-cops .cops-stats { grid-area: stats; align-self: end; display: flex; flex-direction: column; gap: .45em; 
   }
 
-  .lobby-cops .cops-orders { display: flex; flex-direction: column; gap: .15em; }
+  .lobby-cops .cops-career { display: flex; gap: .9em; position: absolute; top: 110px; right: 13px; display: flex; text-align: center; 
+  }
+
+  .lobby-cops .cops-banner{
+    display: none
+  }
+
+  .lobby-cops .cops-orders { 
+    display: flex; flex-direction: column; gap: .15em; min-width: 190px; position: relative; bottom: 40px
+  }
 
   .lobby-cops .cops-orders .lbl {
     display: flex; justify-content: space-between; margin-bottom: .5em; margin-top: 1em;
     font-size: .56em; font-weight: 800; letter-spacing: .2em;
     color: var(--cops-g); text-transform: uppercase;
   }
+
+  .cops-kitln{
+    min-width: 190px
+  }
+
+  .lobby-cops .cops-plate{
+    position: absolute; 
+    top: 160px !important; left: 40px;
+    gap: 5px
+  }
+
+  .lobby-cops .cops-plinth.me .base {
+    top: 145px !important; left: 90px !important;
+  }
+
+  
   .ffa-modes { display: none !important;  }
 
-  .abtn.jump { position: absolute !important; right: 56.5% !important; top: 83% !important; width: 64px; height: 64px; 
-}
+  .abtn.jump { 
+    position: absolute !important; right: 56.5% !important; top: 83% !important; width: 64px; height: 64px; 
+  }
 
-.abtn.crouch { position: absolute !important; right: 48.9% !important; top: 83% !important; width: 64px; height: 64px; 
-}
+  .abtn.crouch { 
+    position: absolute !important; right: 48.9% !important; top: 83% !important; width: 64px; height: 64px; 
+  }
 
-.abtn.sprint { position: absolute !important; right: 41.5% !important; top: 83% !important; width: 64px; height: 64px; 
-}
+  .abtn.sprint { 
+    position: absolute !important; right: 41.5% !important; top: 83% !important; width: 64px; height: 64px; 
+  }
 
-.ppack.ctl { 
+  .ppack.ctl { 
     width: 46px !important; height: 36px !important; border-radius: 5px !important; position: absolute !important; right: 34% !important; top: 83% !important; width: 64px; height: 64px; 
   }
 
