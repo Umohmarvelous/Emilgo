@@ -1226,7 +1226,9 @@ export class Screens {
     // const off = (m: PlayMode) => (m === "solo" ? false : m === "lagos" ? !s.lagosLife || s.online !== "ready" : s.online !== "ready");
 
     const offline = s.online !== "ready";
-    const off = (m: PlayMode) => m === "lagos" ? !s.lagosLife : false;
+    // const off = (m: PlayMode) => m === "lagos" ? !s.lagosLife : false;
+
+    const off = (m: PlayMode) => m === "solo" ? false : s.online !== "ready";
 
 
     const modes = (Object.keys(MODE_INFO) as PlayMode[])

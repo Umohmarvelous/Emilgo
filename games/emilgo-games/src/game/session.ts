@@ -1422,7 +1422,8 @@ const drop = nextDrop();
       this.screens.playFfa({
         mode: this.playMode,
         online: this.onlineAvailability(),
-        lagosLife: !!this.host.matches && modeOn("flag-duel"),
+        // lagosLife: !!this.host.matches && modeOn("flag-duel"),
+        lagosLife: true,
         error: this.playError,
         connecting: this.connecting,
         games: list,
