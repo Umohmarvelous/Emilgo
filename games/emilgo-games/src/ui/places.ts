@@ -10,6 +10,15 @@ import frostlineUrl from "./places/frostline.webp?url";
 import glassUrl from "./places/glass.webp?url";
 import harbourUrl from "./places/harbour.webp?url";
 
+import biomeUrl from "./places/biome-harbour.webp?url";
+
+export const HERO_ART: PlaceArt = {
+  id: "hero-harbour",
+  name: "Harbour Yard",
+  line: "Container canyons · cranes · the water",
+  url: biomeUrl,   // → /assets/biome-harbour-a1b2c3d4.webp on every build
+};
+
 export interface PlaceArt {
   id: string;
   name: string;

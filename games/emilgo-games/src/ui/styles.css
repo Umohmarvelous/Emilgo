@@ -435,8 +435,11 @@ input { font: inherit; color: inherit; }
 .sheet-foot { padding: 10px 12px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
 .sheet-foot .grow { flex: 1; }
 .note { margin: 0 0 10px; font-size: 10px; color: var(--dim); }
-.status { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); border-left: 2px solid var(--white); font-size: 12px; }
-.status.error { border-left-color: var(--red); background: rgba(183, 28, 28, 0.25); }
+
+.status { margin: 0 0 10px; padding: 8px 10px; border-radius: 0px; background: rgba(255, 255, 255, 0.06); font-size: 12px;  position: absolute; top: 50px; left: 0; right: 0; max-width: 20em; display: flex; align-self: center; justify-self: center;}
+
+.status.error { background: rgba(183, 28, 28); }
+
 .status.ok { border-left-color: var(--green-hi); }
 
 
@@ -490,7 +493,7 @@ input { font: inherit; color: inherit; }
 .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--white); transition: transform 0.15s; }
 .switch input:checked + i { background: var(--green); }
 .switch input:checked + i::after { transform: translateX(18px); }
-.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex: none; }
+.seg { display: flex;  border-radius: 6px; overflow: hidden; flex: none; }
 .seg button { height: 30px; padding: 0 10px; font: 700 10px var(--head); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button.on { background: var(--white); color: var(--black); }
@@ -511,7 +514,9 @@ input { font: inherit; color: inherit; }
 .playscreen { position: absolute; inset: 0; display: grid; grid-template-columns: 220px 1fr 260px; grid-template-rows: auto 1fr auto; gap: var(--gap);
   padding: calc(var(--safe-t) + var(--gap)) calc(var(--safe-r) + var(--gap)) calc(var(--safe-b) + var(--gap)) calc(var(--safe-l) + var(--gap)); }
 .playscreen .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
-.playscreen .games, .playscreen .modes, .playscreen .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.playscreen .games, .playscreen .modes, .playscreen .side { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+
+
 .playscreen .games button, .playscreen .modes button { text-align: left;  }
 .gm { display: none; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 6px; background: rgba(0, 0, 0, 0.45); font: 100 12px var(--head); letter-spacing: 0.06em; text-transform: uppercase; }
 .gm.on { background:rgba(20, 21,15,0.82); color: var(--gray); }
@@ -1075,6 +1080,8 @@ background: var(--white); color: var(--black); opacity: 1; }
   .playscreen .games { justify-content: center; flex-wrap: wrap; overflow: visible; }
   .playscreen .games button { text-align: center; justify-content: center; }
   .playscreen .modes, .playscreen .side { justify-content: flex-start; align-items: stretch; overflow: visible; min-height: auto; }
+  
+  
   .playscreen .modes .md, .playscreen .side .md { width: 100%; align-self: center; }
   .playscreen .modes .md .grow { align-items: center; text-align: center; }
   /* .plascreen */
@@ -1088,16 +1095,15 @@ background: var(--white); color: var(--black); opacity: 1; }
   display: none; 
 }
 
-
   .playscreen .gamecard, .party-join { display: flex; text-align: center; flex-direction: row;  flex: 1; align-self: center; align-self: center; flex-wrap:wrap; background:rgba(20, 21,15,0.82);  max-width: 300px; border-radius: var(--radius);}
 
-  .playscreen .gamecard .seg, .playscreen .gamecard .chips, .playscreen .gamecard .row, .playscreen .gamecard form.join { width: 100%; justify-content: center; align-self: center; border:none; }
+  .playscreen .gamecard .seg, .playscreen .gamecard .chips, .playscreen .gamecard .row, .playscreen .gamecard form.join { width: 100%; justify-content: center; align-self: center; border:none;}
 
   .playscreen{  display: flex; flex-direction: column; justify-content: space-between;}
 
 
 
-  .playscreen .gamecard .seg button { text-align: center; justify-content: center; display: none}
+  .playscreen .gamecard .seg button { text-align: center; justify-content: center; display: none;}
 
   .playscreen .start { position: sticky; bottom: 0; justify-content: center; z-index: 2; }
 
@@ -1249,7 +1255,9 @@ background: var(--white); color: var(--black); opacity: 1; }
 .ffa-modes button:nth-child(even) { border-left: 1px solid var(--line); }
 .ffa-modes button:nth-child(-n + 2) { border-top: 0; }
 .ffa-modes button small { display: inline-flex; align-items: center; gap: 2px; font-size: 9px; opacity: 0.8; }
-.gamecard .party-join { margin-top: 2px; }
+
+.gamecard .party-join { margin-top: 0px; }
+
 .ffa-table { width: 100%; border-collapse: collapse; font: 600 11px/1.5 var(--body); }
 .ffa-table th { font: 700 9px var(--head); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; text-align: left; padding: 0 6px 2px; }
 .ffa-table td { padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
@@ -1780,7 +1788,7 @@ background: var(--white); color: var(--black); opacity: 1; }
 .tab:hover { color: var(--dim); }
 .tab.on { color: var(--white); border-bottom-color: var(--fk-amber); }
 .btn { border-radius: var(--radius); font-family: var(--num); font-weight: 800; letter-spacing: 0.1em; }
-.btn.secondary { background: rgba(29, 30, 22, 0.9); border: 1px solid var(--fk-edge); color: var(--white); }
+.btn.secondary { background: rgba(29, 30, 22, 0.9); color: var(--white); }
 .btn.secondary:hover:not([disabled]) { background: #2a2b20; border-color: var(--fk-amber); }
 .btn.gold { background: var(--fk-amber); color: #14150f; }
 .btn.on { border-color: var(--fk-amber); box-shadow: inset 0 0 0 1px var(--fk-amber); }
@@ -1970,7 +1978,7 @@ background: var(--white); color: var(--black); opacity: 1; }
 
 /* ── v7 (appended) ── */
 /* 1.4 icons only: the interact button is a round icon; effects show icon + seconds; the backpack's centre a big icon and two icon buttons. */
-.playhud .pint { width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; display: none !important;}
+.playhud .pint { width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; }
 .playhud .pint .ring { border-radius: 50%; }
 .playhud .pfx .chip { padding: 3px 7px; gap: 5px; }
 .playhud .pradial .centre .big { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.25); }
@@ -3066,6 +3074,28 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 
   .playscreen .start { 
     grid-column: 2; display: flex; align-items: center; justify-content: center;  
+  }
+
+  /* .playscreen > *, .playscreen .head, .playscreen .games, .playscreen .modes, .playscreen .side, .playscreen .start {
+     grid-column: 1; grid-row: auto; width: 100%; border: 2px solid blue !important;
+  } */
+
+/* lll5 */
+  .playscreen .gamecard, .party-join { 
+    display: flex; text-align: center; flex-direction: column;  flex: 1; align-self: flex-start; flex-wrap:wrap; background:rgba(20, 21,15,0.82);  max-width: 250px; border-radius: var(--radius); 
+  }
+
+  .playscreen .gamecard .seg, .playscreen .gamecard .chips, .playscreen .gamecard .row, .playscreen .gamecard form.join {
+     width: auto; justify-content: center; align-self: center; border:none; overflow: hidden; display: flex
+  }
+
+  .join{
+    display: flex;    gap: 12px
+  }
+
+  .join input {
+    flex: 1; display: flex; min-width: 0; max-height: 50px !important; padding: 0 12px; border-radius: 0px; background: #ffffffa6; font: 500 14px var(--num); letter-spacing: 0.3em; text-transform: uppercase; text-align: center;
+    -webkit-user-select: text; user-select: text;
   }
 
   .lobby-cops .cops-ui {
