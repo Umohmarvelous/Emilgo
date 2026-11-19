@@ -28,7 +28,9 @@ import type { MatchFacts } from "../../src/rank/xp";
 import type { WireLook } from "../../src/shop/catalog";
 
 /** The Flag Duel: what a Lagos Life staked match plays (SPEC-V3 Answers, §11). */
-export const STAKED_FFA = "flag-duel";
+// export const STAKED_FFA = "flag-duel";
+export const STAKED_FFA = "treasure-hunt"; // Or "flag-duel" if you prefer
+
 /** Seconds of countdown before a match. */
 export const FFA_COUNTDOWN = 5;
 /** Events kept for a rejoining phone; a match makes a few thousand. */
