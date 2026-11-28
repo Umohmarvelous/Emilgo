@@ -17,6 +17,7 @@
 //
 // With no network (the app offline) the files don't load and there's no score.
 
+import { customUrl } from "../assets/custom";
 import type { Sound } from "./sound";
 
 export type Track = "lobby" | "menu" | "explore" | "explore2" | "rush" | "final" | "dead" | "ending";
@@ -67,7 +68,7 @@ export class Music {
     if (!g) return Promise.resolve(null);
     let p = this.loaded.get(name);
     if (!p) {
-      p = fetch(`${BASE}${name}.mp3`)
+      p = fetch(customUrl("music", name) ?? `${BASE}${name}.mp3`)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((b) => g.ctx.decodeAudioData(b))
         .catch(() => {

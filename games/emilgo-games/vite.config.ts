@@ -17,6 +17,7 @@ import type { OutputAsset, OutputChunk } from "rollup";
 import { defineConfig, type Plugin } from "vite";
 import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
+import { customAssets } from "./tools/customAssets";
 
 export const FRAME_ANCESTORS =
   "frame-ancestors https://vatarverse.com https://www.vatarverse.com https://lagoslife.app https://www.lagoslife.app https://naijalife.app https://www.naijalife.app https://lagoslife.eliysites.com";
@@ -193,6 +194,10 @@ export default defineConfig(({ mode }) => {
     },
     // The app's single file has no public/ (the link card and the site's headers are the site's).
     ...(emilgo ? { publicDir: false as const } : {}),
-    plugins: emilgo ? [stripVatarSdk(), stripSiteLinks(), singleFile()] : web ? [preloadScans(), siteAssets(), siteMeta()] : [preloadScans(), siteAssets(), siteMeta()],
+    plugins: [
+      // v9: custom-assets/ (the owner's drop-in folder: music, sfx, voice, pictures).
+      customAssets({ emilgo, siteBase: "https://milgogames.pages.dev/", dir: resolve(__dirname, "custom-assets") }),
+      ...(emilgo ? [stripVatarSdk(), stripSiteLinks(), singleFile()] : [preloadScans(), siteAssets(), siteMeta()]),
+    ],
   };
 });

@@ -281,6 +281,26 @@ queue, private rooms and practice, and the server refuses it. Saved scores and
 ranks stay. A player who last picked it lands on a mode that's still on. Leave
 at least one mode on.
 
+## Replacing music, sounds and pictures (custom-assets/)
+
+Drop a file into `custom-assets/<kind>/`, named after what it replaces, and it wins over the game's own:
+
+| Folder | Names | Formats |
+|---|---|---|
+| `music/` | `lobby`, `menu`, `explore`, `explore2`, `rush`, `final`, `ending`, `victory`, `defeat` | mp3 m4a ogg wav aac |
+| `sfx/` | any sample name: `gun-pistol`, `gun-rifle`, `gun-smg`, `gun-shotgun`, `reload`, `pump`, `explosion`, `loop-birds`, `loop-water`, footsteps… (the list: `assets-site/lib/sfx/manifest.json`) | mp3 m4a ogg opus wav |
+| `voice/` | an announcer line id (`enemy_down`, `victory`, `start_treasure`… see `src/audio/voice.ts`) | mp3 m4a ogg wav |
+| `pictures/` | `lobby-bg` (lobby and boot screen), `welcome` (boot screen), `harbour` `forest` `dunes` `city` `glass` `frostline` (map cards) | png jpg webp svg |
+
+1. Put the file in (same name replaces; delete it to go back to the game's own).
+2. See it: `npx vite` (restart it after adding a new file; a replaced file shows on reload).
+3. Ship it: `git add custom-assets && git commit`, then `scripts/deploy-site.sh` (and `fly deploy` for the
+   server's copy). Builds come from `git archive HEAD`, so an uncommitted file does not ship.
+
+Every file gets a content-hashed address (`assets/custom/<kind>/<name>-<hash>.<ext>`), so phones and the CDN
+never keep an old copy. The EMILGO app's copy streams them from the site, like the music. Keep music under
+~3 MB a track (128 kbps mp3) and sounds short: they download on phones. How it works: `tools/customAssets.ts`.
+
 ## Sharing on X (one click to play)
 
 Post the site's address with `?play` on the end, for example

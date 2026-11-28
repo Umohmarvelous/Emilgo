@@ -21,6 +21,7 @@
 // the pre-match screen → drop in → play → results. "How to play" opens the
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
+import { customUrl } from "../assets/custom";
 import { avatarInner, shrinkPicture } from "../ui/avatars";
 import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
@@ -632,7 +633,8 @@ export class Game {
   private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "modes" | "selectedMode" | "fill" | "career" | "friendsList"> {
     const drop = nextDrop();
     // Clean Ops lobby: the biome-harbour hero art behind the 3D lineup.
-    const LOBBY_BACKDROP = "concepts/img/biome-harbour.webp";
+    // v9: custom-assets/pictures/lobby-bg (or biome-harbour) replaces it.
+    const LOBBY_BACKDROP = customUrl("pictures", "lobby-bg") ?? customUrl("pictures", "biome-harbour") ?? "concepts/img/biome-harbour.webp";
     this.stage.setBackdrop(LOBBY_BACKDROP);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
     if (!this.tryFig) this.stage.setFigurine(this.wornFig());

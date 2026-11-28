@@ -26,6 +26,7 @@
 // Lines queue (at most two waiting; a stale one is dropped), the same line not
 // twice within its cooldown, the music ducks while she speaks.
 
+import { CUSTOM, customUrl } from "../assets/custom";
 import type { Music } from "./music";
 import type { Sound } from "./sound";
 
@@ -157,10 +158,12 @@ export class Voice {
         .then((r) => (r.ok ? r.json() : null))
         .then((j: unknown) => {
           const ids = Array.isArray(j) ? j.filter((x): x is string => typeof x === "string" && x in LINES) : [];
+          // v9: dropped-in lines (custom-assets/voice/) count even when the site has none.
+          for (const id of Object.keys(CUSTOM.voice)) if (id in LINES && !ids.includes(id)) ids.push(id);
           this.clips = new Set(ids);
           for (const id of ids) this.fetchClip(id);
         })
-        .catch(() => (this.clips = new Set()));
+        .catch(() => (this.clips = new Set(Object.keys(CUSTOM.voice).filter((id) => id in LINES))));
     }, delayMs);
   }
 
@@ -172,7 +175,7 @@ export class Voice {
   private fetchClip(id: string): Promise<ArrayBuffer | null> {
     let p = this.bytes.get(id);
     if (!p) {
-      p = fetch(`${BASE}${id}.mp3`)
+      p = fetch(customUrl("voice", id) ?? `${BASE}${id}.mp3`)
         .then((r) => (r.ok ? r.arrayBuffer() : null))
         .catch(() => null);
       this.bytes.set(id, p);

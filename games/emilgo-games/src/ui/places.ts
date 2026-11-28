@@ -11,12 +11,13 @@ import glassUrl from "./places/glass.webp?url";
 import harbourUrl from "./places/harbour.webp?url";
 
 import biomeUrl from "./places/biome-harbour.webp?url";
+import { customUrl } from "../assets/custom";
 
 export const HERO_ART: PlaceArt = {
   id: "hero-harbour",
   name: "Harbour Yard",
   line: "Container canyons · cranes · the water",
-  url: biomeUrl,   // → /assets/biome-harbour-a1b2c3d4.webp on every build
+  url: customUrl("pictures", "biome-harbour") ?? biomeUrl,   // → /assets/biome-harbour-a1b2c3d4.webp on every build
 };
 
 export interface PlaceArt {
@@ -27,12 +28,12 @@ export interface PlaceArt {
 }
 
 export const PLACE_ART: readonly PlaceArt[] = [
-  { id: "harbour", name: "Harbour Yard", line: "Container canyons · cranes · the water", url: harbourUrl },
-  { id: "forest", name: "Ironwood Forest", line: "Pines thick round a ranger tower", url: forestUrl },
-  { id: "dunes", name: "Dune Sea", line: "Ridges to run over · a plane down", url: dunesUrl },
-  { id: "city", name: "Meridian City", line: "The arcade, the transit hub, the rooftops", url: cityUrl },
-  { id: "glass", name: "Glass District", line: "Towers on every block · a plaza at the crossing", url: glassUrl },
-  { id: "frostline", name: "Frostline", line: "Snow, spruce and a radar post", url: frostlineUrl },
+  { id: "harbour", name: "Harbour Yard", line: "Container canyons · cranes · the water", url: customUrl("pictures", "harbour") ?? harbourUrl },
+  { id: "forest", name: "Ironwood Forest", line: "Pines thick round a ranger tower", url: customUrl("pictures", "forest") ?? forestUrl },
+  { id: "dunes", name: "Dune Sea", line: "Ridges to run over · a plane down", url: customUrl("pictures", "dunes") ?? dunesUrl },
+  { id: "city", name: "Meridian City", line: "The arcade, the transit hub, the rooftops", url: customUrl("pictures", "city") ?? cityUrl },
+  { id: "glass", name: "Glass District", line: "Towers on every block · a plaza at the crossing", url: customUrl("pictures", "glass") ?? glassUrl },
+  { id: "frostline", name: "Frostline", line: "Snow, spruce and a radar post", url: customUrl("pictures", "frostline") ?? frostlineUrl },
 ];
 
 /** Weeks since 5 Jan 2026 (a Monday): the same week everywhere. */
