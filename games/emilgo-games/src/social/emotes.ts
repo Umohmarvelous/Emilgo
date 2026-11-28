@@ -19,7 +19,9 @@
 export type EmoteId =
   | "wave" | "dance" | "laugh" | "cry" | "taunt" | "respect" | "handshake" | "slay" | "flex" | "zanku" | "shaku" | "odogwu"
   // v6 max (3.9): international dances, motion-captured (tools/anim/dances.mjs: the CMU database's real takes).
-  | "charleston" | "twist" | "salsa" | "lambada" | "kazachok" | "breaking" | "ballet";
+  | "charleston" | "twist" | "salsa" | "lambada" | "kazachok" | "breaking" | "ballet"
+  // v8 (B8): seven new ones, keyed (animator.ts), free for everyone.
+  | "salute" | "victory" | "clap" | "facepalm" | "chestbeat" | "shrug" | "hype";
 
 export interface Emote {
   id: EmoteId;
@@ -76,11 +78,20 @@ export const EMOTE_ALL: Emote[] = [
   { id: "breaking", icon: "flex", label: "Breaking", from: "", off: "true" },
   // Disabled — stays in EMOTE_ALL so old saves / lookups still resolve it.
   { id: "ballet", icon: "slay", label: "Pirouette", from: "", off: "true" },
+  // v8 (B8): the new seven (the owner switched every older one off on 14 Nov, ef4cbba). On: set `off` to hide one.
+  { id: "salute", icon: "medal", label: "Salute" },
+  { id: "victory", icon: "trophy", label: "Victory" },
+  { id: "clap", icon: "hand", label: "Slow Clap" },
+  { id: "facepalm", icon: "cry", label: "Facepalm" },
+  { id: "chestbeat", icon: "fist", label: "Chest Beat" },
+  { id: "shrug", icon: "help", label: "Shrug" },
+  { id: "hype", icon: "bolt", label: "Hype" },
 ];
 
 /** v6 base allow-list (what *could* be live). `off` narrows this further. */
 export const LIVE_EMOTES: readonly EmoteId[] = [
   "shaku", "zanku", "charleston", "twist", "salsa", "lambada", "kazachok", "breaking", "ballet",
+  "salute", "victory", "clap", "facepalm", "chestbeat", "shrug", "hype",
 ];
 
 /** v6 max (3.9): dances that play a motion-captured clip (op-dances.bin) over the whole body. */

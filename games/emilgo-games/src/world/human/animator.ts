@@ -1439,15 +1439,160 @@ const LAUGH = clip(0.8, true, [
   { ...LAUGH_A, t: 0.4, hips: [0, -0.04, 0], b: { ...LAUGH_A.b, spine: [0.36, 0, 0], chest: [0.2, 0, 0], head: [-0.05, 0, -0.05], upperArmR: [-0.35, 0, -0.1], foreArmR: [-0.9, 0, 0], shinL: [0.25, 0, 0], shinR: [0.25, 0, 0] } },
 ]);
 
-const CLIPS: Partial<Record<EmoteId, Clip>> = { dance: DANCE, zanku: ZANKU, shaku: SHAKU, odogwu: ODOGWU, slay: SLAY, flex: FLEX, taunt: TAUNT, laugh: LAUGH };
+// ── v8 (B8): the new seven ──────────────────────────────────────────────────────
+
+/** Salute: heels together, the right hand snaps flat to the brow, held, then cut away. */
+const SALUTE_UP: Key = {
+  t: 0.32,
+  curl: [0.5, 0],
+  b: {
+    upperArmR: [-0.95, 0.15, -1.25],
+    foreArmR: [-2.35, 0, 0],
+    handR: [0.15, 0, 0.35],
+    upperArmL: [0.08, 0, 0.06],
+    foreArmL: [-0.1, 0, 0],
+    chest: [-0.08, 0, 0],
+    head: [-0.06, 0, 0],
+    thighL: [0, 0, -0.03],
+    thighR: [0, 0, 0.03],
+  },
+};
+const SALUTE = clip(2.2, false, [
+  { t: 0, curl: [0.5, 0.4], b: { upperArmL: [0.08, 0, 0.06], upperArmR: [0.08, 0, -0.06] } },
+  SALUTE_UP,
+  { ...SALUTE_UP, t: 1.6 },
+  { t: 1.85, curl: [0.5, 0.2], b: { upperArmR: [-0.6, 0, -0.5], foreArmR: [-0.8, 0, 0], upperArmL: [0.08, 0, 0.06] } },
+  { t: 2.2, curl: [0.5, 0.4], b: { upperArmL: [0.08, 0, 0.06], upperArmR: [0.08, 0, -0.06] } },
+]);
+
+/** Victory: both fists pumping over the head, chin up, knees giving with each pump. */
+const VICTORY_UP: Key = {
+  t: 0,
+  curl: [1, 1],
+  b: {
+    upperArmL: [-2.95, 0, 0.4],
+    upperArmR: [-2.95, 0, -0.4],
+    foreArmL: [-0.25, 0, 0],
+    foreArmR: [-0.25, 0, 0],
+    chest: [-0.18, 0, 0],
+    neck: [-0.1, 0, 0],
+    head: [-0.25, 0, 0],
+  },
+};
+const VICTORY = clip(0.7, true, [
+  VICTORY_UP,
+  { t: 0.35, hips: [0, -0.05, 0], curl: [1, 1], b: { upperArmL: [-2.55, 0, 0.55], upperArmR: [-2.55, 0, -0.55], foreArmL: [-1.0, 0, 0], foreArmR: [-1.0, 0, 0], chest: [-0.1, 0, 0], head: [-0.15, 0, 0], thighL: [-0.15, 0, 0], thighR: [-0.15, 0, 0], shinL: [0.3, 0, 0], shinR: [0.3, 0, 0] } },
+]);
+
+/** Slow clap: forearms up in front, the hands meeting at the chest and parting, slow and dry, head tilted. */
+const CLAP_OPEN: Key = {
+  t: 0,
+  curl: [0.1, 0.1],
+  b: {
+    upperArmL: [-0.85, -0.15, 0.4],
+    upperArmR: [-0.85, 0.15, -0.4],
+    foreArmL: [-1.25, 0, 0],
+    foreArmR: [-1.25, 0, 0],
+    head: [0.05, 0, 0.12],
+  },
+};
+const CLAP = clip(0.85, true, [
+  CLAP_OPEN,
+  { t: 0.3, curl: [0.1, 0.1], b: { upperArmL: [-0.95, -0.5, 0.05], upperArmR: [-0.95, 0.5, -0.05], foreArmL: [-1.55, 0, 0], foreArmR: [-1.55, 0, 0], head: [0.08, 0, 0.12] } },
+  { ...CLAP_OPEN, t: 0.55 },
+]);
+
+/** Facepalm: the right palm to the face, the head down into it, shaking slowly; the left hand on the hip. */
+const FACEPALM_A: Key = {
+  t: 0,
+  curl: [0.6, 0.15],
+  b: {
+    upperArmR: [-1.85, -0.1, 0.12],
+    foreArmR: [-2.3, 0, 0],
+    handR: [0.2, 0, 0],
+    upperArmL: [0.05, 0, 0.08],
+    foreArmL: [-0.15, 0, 0],
+    chest: [0.15, 0, 0],
+    neck: [0.15, 0, 0],
+    head: [0.3, 0.14, 0],
+  },
+};
+const FACEPALM = clip(1.1, true, [FACEPALM_A, { ...FACEPALM_A, t: 0.55, b: { ...FACEPALM_A.b, head: [0.34, -0.14, 0], chest: [0.18, 0, 0] } }]);
+
+/** Chest beat: fists pound the chest in turn, chest out, chin up, a little rock on the heels. */
+const BEAT_L: Key = {
+  t: 0,
+  curl: [1, 1],
+  b: {
+    upperArmL: [-0.5, 0.7, 0.05],
+    foreArmL: [-2.15, 0, 0],
+    upperArmR: [-0.2, 0, -0.3],
+    foreArmR: [-0.9, 0, 0],
+    chest: [-0.2, 0.06, 0],
+    head: [-0.2, 0, 0],
+  },
+};
+const CHESTBEAT = clip(0.6, true, [BEAT_L, mirrorKey(BEAT_L, 0.3)]);
+
+/** Shrug: the shoulders up, palms turned up and out, head tipped, an eyebrow of a pause; then it drops. */
+const SHRUG_UP: Key = {
+  t: 0.4,
+  curl: [0.05, 0.05],
+  b: {
+    clavL: [0, 0, 0.32],
+    clavR: [0, 0, -0.32],
+    upperArmL: [-0.1, 0, 0.2],
+    upperArmR: [-0.1, 0, -0.2],
+    foreArmL: [-1.35, 0, 0],
+    foreArmR: [-1.35, 0, 0],
+    handL: [-0.5, 0, 0],
+    handR: [-0.5, 0, 0],
+    head: [0, 0.08, 0.22],
+  },
+};
+const SHRUG = clip(2.2, false, [
+  { t: 0, b: {} },
+  SHRUG_UP,
+  { ...SHRUG_UP, t: 1.35, b: { ...SHRUG_UP.b, head: [0.02, 0.1, 0.25] } },
+  { t: 1.75, b: { upperArmL: [-0.1, 0, 0.15], upperArmR: [-0.1, 0, -0.15], foreArmL: [-0.4, 0, 0], foreArmR: [-0.4, 0, 0] } },
+  { t: 2.2, b: {} },
+]);
+
+/** Hype: bouncing on the balls of the feet, arms swinging up in turn, pumping the crowd, head nodding with it. */
+const HYPE_A: Key = {
+  t: 0,
+  hips: [0, -0.04, 0],
+  curl: [0.9, 0.4],
+  b: {
+    upperArmL: [-2.6, 0, 0.3],
+    foreArmL: [-0.5, 0, 0],
+    upperArmR: [-0.4, 0, -0.3],
+    foreArmR: [-1.4, 0, 0],
+    spine: [0.05, 0.12, 0],
+    head: [0.12, 0, 0],
+    thighL: [-0.25, 0, 0.03],
+    thighR: [-0.25, 0, -0.03],
+    shinL: [0.45, 0, 0],
+    shinR: [0.45, 0, 0],
+    footL: [-0.15, 0, 0],
+    footR: [-0.15, 0, 0],
+  },
+};
+const HYPE_UP: Key = { t: 0.2, hips: [0, 0.03, 0], curl: [0.9, 0.6], b: { upperArmL: [-2.9, 0, 0.35], foreArmL: [-0.2, 0, 0], upperArmR: [-0.6, 0, -0.35], foreArmR: [-1.5, 0, 0], head: [-0.12, 0, 0], footL: [0.35, 0, 0], footR: [0.35, 0, 0] } };
+const HYPE = clip(0.8, true, [HYPE_A, HYPE_UP, mirrorKey(HYPE_A, 0.4), mirrorKey(HYPE_UP, 0.6)]);
+
+const CLIPS: Partial<Record<EmoteId, Clip>> = {
+  dance: DANCE, zanku: ZANKU, shaku: SHAKU, odogwu: ODOGWU, slay: SLAY, flex: FLEX, taunt: TAUNT, laugh: LAUGH,
+  salute: SALUTE, victory: VICTORY, clap: CLAP, facepalm: FACEPALM, chestbeat: CHESTBEAT, shrug: SHRUG, hype: HYPE,
+};
 
 /** Emote poses as functions of time: the keyed ones (CLIPS), the rest upper body. */
 function emotePose(id: EmoteId, t: number, out: Pose, seed: number): void {
   // v6 max (3.9): a mocap dance on a body without the clips (a scan, or before they arrive): the keyed dance.
   const c = CLIPS[id] ?? (MOCAP_DANCES[id] ? DANCE : undefined);
   if (c) {
-    // Everyone starts a dance at their own point in it.
-    play(c, t + (seed % 1) * c.period, out);
+    // Everyone starts a dance at their own point in it (a one-off from its start: v8 B8's salute and shrug).
+    play(c, c.loop ? t + (seed % 1) * c.period : t, out);
     return;
   }
   const set = (b: BoneName, x: number, y = 0, z = 0) => out.set(b, x, y, z);

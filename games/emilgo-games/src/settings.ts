@@ -198,7 +198,8 @@ const KEY = "settings.v1";
 
 // v6: the two emotes left (social/emotes.ts LIVE_EMOTES).
 /** v6 max (3.9): the two the owner kept, and four of the world's dances. */
-export const DEFAULT_WHEEL: EmoteId[] = ["shaku", "zanku", "charleston", "salsa", "twist", "kazachok"];
+/** v8 (B8): the new seven (every older emote is off). */
+export const DEFAULT_WHEEL: EmoteId[] = ["salute", "victory", "clap", "facepalm", "chestbeat", "shrug", "hype"];
 
 export function defaults(host: Host): Settings {
   return {
