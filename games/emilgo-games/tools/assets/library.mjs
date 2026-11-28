@@ -40,6 +40,7 @@ export const TEXTURES = [
   ["cobble", "ph", "cobblestone_floor_08", "cobbles"],
   ["grass", "ph", "leafy_grass", "grass"],
   ["grassSparse", "ph", "sparse_grass", "sparse grass"],
+  ["grassLush", "ph", "grass_ground", "lush grass ground (v9.2: the meadows)"],
   ["dirt", "ph", "park_dirt", "dirt"],
   ["forest", "ph", "forest_ground_04", "the forest floor"],
   ["leaves", "ph", "forest_leaves_02", "fallen leaves"],

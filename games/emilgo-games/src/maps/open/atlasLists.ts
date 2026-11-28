@@ -2,7 +2,7 @@
 // browser, and tools/assets/atlases.ts, which bakes them to KTX2 ahead of time; both must agree).
 //
 //   walls   4 × 2 tiles in TEX_KINDS order (art.ts): plaster, concrete, brick, wood, mud, zinc, glass, thatch
-//   ground  4 × 2 tiles in GROUND_KINDS order (build.ts), the eighth spare
+//   ground  4 × 2 tiles in GROUND_KINDS order (build.ts); v9.2: the eighth is the meadows' lush grass
 
 import type { TexName } from "../../assets/library";
 
@@ -13,10 +13,10 @@ export const WALL_LIB: Record<"day" | "night", (TexName | null)[]> = {
   night: ["plaster", "concrete", "brick", "planks", "paintedConcrete", "rustSheet", "nightOffice", "roofTiles"],
 };
 
-/** The ground atlas's textures (GROUND_KINDS order: asphalt, laterite, paving, grass, earth, sand, snow). */
+/** The ground atlas's textures (GROUND_KINDS order: asphalt, laterite, paving, grass, earth, sand, snow; then lush grass). */
 export const GROUND_LIB: Record<"day" | "night", TexName[]> = {
-  day: ["asphalt", "gravel", "paving", "grass", "dirt", "sand", "snow"],
-  night: ["roadDamaged", "gravel", "paving", "grassSparse", "mud", "sand", "snow"],
+  day: ["asphalt", "gravel", "paving", "grass", "dirt", "sand", "snow", "grassLush"],
+  night: ["roadDamaged", "gravel", "paving", "grassSparse", "mud", "sand", "snow", "grass"],
 };
 
 /** The ground atlas's empty eighth tile, and the flat normal. */

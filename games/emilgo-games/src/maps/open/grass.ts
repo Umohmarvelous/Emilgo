@@ -14,8 +14,8 @@
 //             direction, speed and phase), under a soft shared gust
 //   LOD       each 50 m cell is four 25 m blocks; a block near the camera draws the fine blades (4 segments, a
 //             twist), the rest the plain ones (2 segments, fewer, wider): both share the block's instances
-//   tiers     High: a patch per 1.5 m², fine within 14 m, out to 60 m; Medium: per 3.4 m², fine within 10 m, out
-//             to 42 m; Low: none
+//   tiers     High: a patch per 2.1 m², fine within 12 m, out to 50 m; Medium: per 4.2 m², fine within 9 m, out
+//             to 40 m; Low: none
 
 import {
   BufferGeometry,
@@ -253,9 +253,9 @@ export class GrassField {
     time: { value: number },
     private readonly group: Group,
   ) {
-    this.area = spec.tier >= 2 ? 1.5 : 3.4;
-    this.reach = spec.tier >= 2 ? 60 : 42;
-    this.nearD = spec.tier >= 2 ? 14 : 10;
+    this.area = spec.tier >= 2 ? 2.1 : 4.2;
+    this.reach = spec.tier >= 2 ? 50 : 40;
+    this.nearD = spec.tier >= 2 ? 12 : 9;
     this.n = Math.ceil((L.half * 2) / CELL);
     this.mat = grassMaterial(spec.pbr, time, this.reach);
   }

@@ -11,6 +11,8 @@
 import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
+import { patchField } from "./patches";
+import { PlantField } from "./plants";
 import { impostorMesh, loadImpostors, speciesOf, type ImpostorSet, type Species } from "./impostors";
 import { PROPS } from "./propTable";
 import {
@@ -159,10 +161,11 @@ function* atlasTexture(tile: number, lib: WorldLibrary | null): Generator<void, 
 // (v6 max: WALL_LIB and GROUND_LIB live in atlasLists.ts, shared with the KTX2 bake.)
 /** The ground kinds in the ground atlas's order (4 × 2), their textures, and metres per repeat. */
 export const GROUND_KINDS: GroundKind[] = ["asphalt", "laterite", "paving", "grass", "earth", "sand", "snow"];
+const GRASS_K = GROUND_KINDS.indexOf("grass");
 
-const GROUND_REP = [7, 6, 4, 5, 6, 7, 6];
+const GROUND_REP = [7, 6, 4, 5, 6, 7, 6, 6];
 /** How much of each kind's own colour shows (the photo dirt and gravel are warm; a city's verges are grey). */
-const GROUND_SAT = [1, 0.45, 1, 0.9, 0.4, 1, 1];
+const GROUND_SAT = [1, 0.45, 1, 1.05, 0.4, 1, 1, 1.4];
 
 export interface WorldLibrary {
   /** v6 max (3.4): the scanned trees as impostors (impostors.ts), when they came. */
@@ -731,7 +734,10 @@ function* kindMap(L: OpenLayout, px: number): Generator<void, HTMLCanvasElement>
   for (let y = 0; y < px; y++) {
     const z = -L.half + (y + 0.5) * m;
     for (let x = 0; x < px; x++) {
-      const k = GROUND_KINDS.indexOf(L.groundAt(-L.half + (x + 0.5) * m, z));
+      const wx = -L.half + (x + 0.5) * m;
+      let k = GROUND_KINDS.indexOf(L.groundAt(wx, z));
+      // v9.2: the meadows (where grass.ts grows thick) on lush turf; the drier grass keeps the leafy ground.
+      if (k === GRASS_K && patchField(wx, z, 60, 41) > 0.5) k = 7;
       const o = (y * px + x) * 4;
       img.data[o] = Math.max(0, k) * 30 + 15;
       img.data[o + 3] = 255;
@@ -781,7 +787,7 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
       .replace(
         "#include <common>",
         `#include <common>
-        uniform sampler2D uKind; uniform sampler2D uGA; uniform sampler2D uGN; uniform float uHalf; uniform float uKN; uniform float uRep[7]; uniform float uSat[7];
+        uniform sampler2D uKind; uniform sampler2D uGA; uniform sampler2D uGN; uniform float uHalf; uniform float uKN; uniform float uRep[8]; uniform float uSat[8];
         varying vec2 vGround;
         vec3 gN = vec3(0.0, 0.0, 1.0);
         vec3 desat(vec3 c, int k) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return mix(vec3(l), c, uSat[k]); }
@@ -1159,6 +1165,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const space = layoutSpace(L);
   // v6 max (3.3/3.4): grass tufts round the camera, Medium and up (grass.ts: made as the camera comes near).
   const grass = spec.tier >= 1 ? new GrassField(L, space, spec, uTime, group) : null;
+  // v9.2: Poly Haven's scanned plants among the blades (plants.ts), Medium and up.
+  const plants = spec.tier >= 1 ? new PlantField(L, space, spec, uTime, group) : null;
 
   // ── Light (v4 rework): with the HDR sky, a clear afternoon whose haze is its horizon; without it, the old warm haze. ──
   const photo = lib?.sky ?? null;
@@ -1649,6 +1657,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       uTime.value += dt;
       sky.update(dt, cam);
       grass?.update(cam);
+      plants?.update(cam);
       const here = cellIndex(cam.x, cam.z);
       const usePvs = cam.y < PVS_EYE;
       drawn = 0;
@@ -1686,6 +1695,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     },
     dispose() {
       grass?.dispose();
+      plants?.dispose();
       sky.dispose();
       gtex.dispose();
       group.traverse((o) => (o as Mesh).geometry?.dispose?.());

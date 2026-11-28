@@ -14,7 +14,7 @@ const BASE =
   (__HOST_BUILD__ === "emilgo" ? "https://milgogames.pages.dev/lib/" : `${import.meta.env.BASE_URL}lib/`);
 
 export type TexName =
-  | "asphalt" | "asphaltWorn" | "roadDamaged" | "gravel" | "paving" | "cobble" | "grass" | "grassSparse" | "dirt" | "forest" | "leaves" | "mud"
+  | "asphalt" | "asphaltWorn" | "roadDamaged" | "gravel" | "paving" | "cobble" | "grass" | "grassSparse" | "grassLush" | "dirt" | "forest" | "leaves" | "mud"
   | "dryMud" | "sand" | "snow" | "rock" | "cliff" | "darkRock" | "rockWall"
   | "plaster" | "paintedConcrete" | "concrete" | "panels" | "brick" | "planks" | "metal" | "corrugated" | "rust" | "rustSheet" | "roofTiles"
   | "glassTower" | "glassGrid" | "brickFacade" | "concreteFacade" | "nightOffice" | "nightTower";
