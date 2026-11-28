@@ -3198,3 +3198,14 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 @media (prefers-reduced-motion: reduce) {
   .tr-carry .tk-slot .tk3, .tr-carry .tk-slot::after, .tr-carry .tk-slot.pop { animation: none; }
 }
+
+/* v8 (B7): the HUD's boxes in the Field Kit language (the watch and the plates' olive and amber): a clipped corner
+   top-left and bottom-right like a cut plate, an amber tick in the cut, a hairline inner frame. Pressed: amber. */
+.abtn.ctl.box { clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); background: linear-gradient(180deg, rgba(34, 35, 26, 0.72), rgba(16, 17, 12, 0.72)); border-radius: 0; }
+.abtn.ctl.box::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(135deg, #ffb23a 0 5px, transparent 5.5px), linear-gradient(-45deg, rgba(255, 178, 58, 0.45) 0 5px, transparent 5.5px); box-shadow: inset 0 0 0 1px rgba(184, 179, 154, 0.28); }
+.abtn.ctl.box.on::before { background: none; }
+/* v8 (B7): the side clusters follow the layout (input/layout.ts: round FIRE on the right, up the left edge), and a
+   player's own arrangement of them. (The rule that placed every control this way went in 6e4da2d; the bottom row,
+   FIRE and aim keep the places set in CSS then.) */
+[data-ctl="reload"].ctl, [data-ctl="grab"].ctl, [data-ctl="fist"].ctl, [data-ctl="brace"].ctl, [data-ctl="slap"].ctl, [data-ctl="push"].ctl,
+[data-ctl="emote"].ctl, [data-ctl="quick"].ctl, [data-ctl="chat"].ctl { position: absolute !important; left: var(--cx) !important; top: var(--cy) !important; right: auto !important; bottom: auto !important; }

@@ -82,8 +82,12 @@ export const CTLS: readonly CtlDef[] = [
 ];
 export const CTL = Object.fromEntries(CTLS.map((c) => [c.id, c])) as Record<CtlId, CtlDef>;
 
-const UPPER: CtlId[] = ["fist", "slap", "push", "grab", "brace", "emote", "quick", "chat"];
-const LOWER: CtlId[] = ["sprint", "crouch", "jump", "reload", "pack", "radio"];
+/** The bottom-centre row (the movement boxes, the pack; the radio in a car). */
+const LOWER: CtlId[] = ["sprint", "crouch", "jump", "pack", "radio"];
+/** v8 (B7): the right-hand cluster, COD-style: two arcs round FIRE (inner first, from its left going up). */
+const RIGHT_ARC: CtlId[] = ["reload", "grab", "fist", "brace", "slap", "push"];
+/** v8 (B7): the left-hand cluster: a column up the left edge above the stick. */
+const LEFT_COL: CtlId[] = ["emote", "quick", "chat"];
 
 /** v6: hidden until the player adds them in Arrange buttons. */
 export const DEFAULT_OFF: ReadonlySet<CtlId> = new Set<CtlId>(["fireL", "reload", "radio", "fist", "slap", "push", "grab", "brace", "emote", "quick", "chat"]);
@@ -115,13 +119,10 @@ function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DE
       out[id].s = Math.min(1, step / (BW + GAP));
     });
   };
-  // v6: the shown boxes close up into the rows; hidden ones keep a spot in the same rows for when they're added.
+  // v6: the shown boxes close up into the row; hidden ones keep a spot for when they're added. v8 (B7): one row now
+  // (the movement boxes); the rest went to the side clusters below.
   const lower = LOWER.filter(on);
-  const upper = UPPER.filter(on);
-  const spare = [...LOWER, ...UPPER].filter((id) => !on(id));
-  const rows: CtlId[][] = upper.length ? [lower, [...upper, ...spare]] : [lower, spare];
-  row(rows[0], rowY[0]);
-  if (rows[1].length) row(rows[1], rowY[1]);
+  row([...lower, ...LOWER.filter((id) => !on(id))], rowY[0]);
   if (portrait) {
     const top = rowY[1] - BH / 2;
     const weaponY = top - E - 27;
@@ -140,6 +141,31 @@ function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DE
     at("move", E + 60, h - E - 60);
     at("fireL", E + 26, h - E - 120 - 16 - 26);
     at("interact", w / 2, rowY[1] - BH / 2 - 34);
+  }
+  // v8 (B7, the owner: "place new control elements neatly on the sides of the screen without cluttering the view",
+  // COD Mobile's): the action boxes in two arcs round FIRE, from its left going up (aim sits above it, so the arcs
+  // stop short of it); the shown ones take the inner places first.
+  {
+    const f = out.fire;
+    const fx = f.x * w;
+    const fy = f.y * h;
+    const ids = [...RIGHT_ARC.filter(on), ...RIGHT_ARC.filter((id) => !on(id))];
+    const places: [number, number][] = [
+      [86, 180], [86, 153], [86, 128],
+      [140, 172], [140, 151], [140, 131],
+    ];
+    ids.forEach((id, i) => {
+      const [r, deg] = places[i];
+      const a = (deg * Math.PI) / 180;
+      at(id, Math.max(BW / 2 + E, fx + Math.cos(a) * r), Math.max(BH / 2 + E, fy - Math.sin(a) * r));
+    });
+    // The left: emotes and chat in a column up the edge, above the stick (and the left FIRE when it shows).
+    const m = out.move;
+    let y = m.y * h - 60 - 16 - BH / 2 - (on("fireL") ? 52 + 16 : 0);
+    for (const id of [...LEFT_COL.filter(on), ...LEFT_COL.filter((x) => !on(x))]) {
+      at(id, E + BW / 2 + 4, y);
+      y -= BH + GAP;
+    }
   }
   return out;
 }
@@ -203,6 +229,83 @@ export function applySpots(root: ParentNode, json: string, lefty: boolean): Reco
     el.classList.add("ctl", CTL[id].round ? "round" : "box");
   }
   return spots;
+}
+
+/**
+ * v8 (B7): the side clusters, round where FIRE, aim and the bottom row really are on screen (their CSS places them,
+ * 6e4da2d): the action boxes in two arcs off FIRE towards the middle and up, stepping round aim; emotes and chat in
+ * a column up an edge (landscape: the side away from FIRE, above the stick; portrait: FIRE's side, above aim). A
+ * control the player arranged keeps their spot. Run once the controls are on screen (hidden ones measure nothing).
+ */
+export function placeClusters(roots: readonly ParentNode[], json: string): void {
+  const g = gameSize();
+  const portrait = g.h > g.w;
+  const mine = parse(json)[portrait ? "port" : "land"] ?? {};
+  const find = (id: CtlId): HTMLElement | null => {
+    for (const r of roots) {
+      const e = r.querySelector<HTMLElement>(`[data-ctl="${id}"]`);
+      if (e) return e;
+    }
+    return null;
+  };
+  const box = (e: HTMLElement | null) => {
+    if (!e || e.classList.contains("ctl-off")) return null;
+    const r = e.getBoundingClientRect();
+    return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+  };
+  const fire = box(find("fire"));
+  if (!fire) return;
+  const ads = box(find("ads"));
+  const row = (["jump", "crouch", "sprint", "pack"] as CtlId[]).map((id) => box(find(id))).filter((b) => !!b) as { x: number; y: number; h: number }[];
+  const rowTop = row.length ? Math.min(...row.map((b) => b.y - b.h / 2)) : g.h - 50;
+  const E = 10;
+  const put = (id: CtlId, x: number, y: number) => {
+    if (mine[id]) return;
+    const e = find(id);
+    if (!e) return;
+    e.style.setProperty("--cx", `${Math.min(g.w - BW / 2 - E, Math.max(BW / 2 + E, x)).toFixed(1)}px`);
+    e.style.setProperty("--cy", `${Math.min(rowTop - BH / 2 - GAP, Math.max(BH / 2 + E + 40, y)).toFixed(1)}px`);
+  };
+  // The arcs: towards the middle of the screen from FIRE, from level going up; a place too close to aim steps on.
+  const sx = fire.x > g.w / 2 ? -1 : 1;
+  const fr = fire.w / 2;
+  const ids = [...RIGHT_ARC.filter((id) => !find(id)?.classList.contains("ctl-off")), ...RIGHT_ARC.filter((id) => find(id)?.classList.contains("ctl-off"))];
+  // Every place on two rings, level first, going up and over FIRE; each control takes the first one clear of aim,
+  // of the others, of the bottom row and of the screen's edges (so the crosshair's ammo count stays clear).
+  const cands: [number, number][] = [];
+  for (const R of [fr + 44, fr + 94]) for (let deg = 0; deg <= 150; deg += 6) {
+    const a = (deg * Math.PI) / 180;
+    cands.push([fire.x + sx * Math.cos(a) * R, fire.y - Math.sin(a) * R]);
+  }
+  const taken: { x: number; y: number }[] = [];
+  const ok = (x: number, y: number) =>
+    x - BW / 2 >= E && x + BW / 2 <= g.w - E && y - BH / 2 >= E + 40 && y + BH / 2 <= rowTop - GAP &&
+    (!ads || Math.hypot(x - ads.x, y - ads.y) > ads.w / 2 + 32) &&
+    Math.hypot(x - fire.x, y - fire.y) > fire.w / 2 + 26 &&
+    // the crosshair and its ammo count, mid-screen
+    !(Math.abs(x - g.w / 2) < 112 + BW / 2 && Math.abs(y - g.h / 2) < 46 + BH / 2) &&
+    taken.every((t) => Math.abs(x - t.x) > BW + 2 || Math.abs(y - t.y) > BH + 4);
+  for (const id of ids) {
+    const c = cands.find(([x, y]) => ok(x, y));
+    if (!c) break;
+    taken.push({ x: c[0], y: c[1] });
+    put(id, c[0], c[1]);
+  }
+  // The column.
+  let cx: number;
+  let y: number;
+  if (portrait) {
+    cx = sx > 0 ? E + BW / 2 + 4 : g.w - E - BW / 2 - 4;
+    const top = Math.min(fire.y - fire.h / 2, ads ? ads.y - ads.h / 2 : Infinity);
+    y = top - 16 - BH / 2;
+  } else {
+    cx = sx < 0 ? E + BW / 2 + 4 : g.w - E - BW / 2 - 4;
+    y = g.h - E - 120 - 16 - BH / 2;
+  }
+  for (const id of [...LEFT_COL.filter((x) => !find(x)?.classList.contains("ctl-off")), ...LEFT_COL.filter((x) => find(x)?.classList.contains("ctl-off"))]) {
+    put(id, cx, y);
+    y -= BH + GAP;
+  }
 }
 
 // ── The editor ─────────────────────────────────────────────────────────────────

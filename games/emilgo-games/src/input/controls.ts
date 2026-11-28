@@ -39,7 +39,7 @@
 import { gameSize, toGame } from "../ui/rotate";
 import { ATTACK_KINDS, MOVE, type AttackKind, type Stance } from "../config";
 import { icon } from "../ui/icons";
-import { applySpots, type CtlId, type CtlSpot } from "./layout";
+import { applySpots, placeClusters, type CtlId, type CtlSpot } from "./layout";
 
 export interface Vec2 {
   x: number;
@@ -548,7 +548,10 @@ export class Controls {
 
   /** Put every control where the layout says (after a resize, a rotation, or a new arrangement). */
   arrange(): void {
-    for (const r of [this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots]) this.spots = applySpots(r, this.ctlLayout, this.lefty);
+    const roots = [this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots];
+    for (const r of roots) this.spots = applySpots(r, this.ctlLayout, this.lefty);
+    // v8 (B7): the side clusters, round where FIRE and aim really are (once laid out).
+    requestAnimationFrame(() => placeClusters(roots, this.ctlLayout));
   }
 
   /** The touch look's feel (Settings): sensitivity × each axis, acceleration, dead zone px, the touch point, aim from FIRE. */
@@ -678,6 +681,8 @@ export class Controls {
     this.gunpad.hidden = !on || !(this.guns || this.survivalGun) || !!this.driving;
     if (!on) this.setNear(false, false);
     this.placeMoveHome();
+    // v8 (B7): shown, the side clusters can measure where FIRE is.
+    if (on) requestAnimationFrame(() => placeClusters([this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots], this.ctlLayout));
   }
 
   /** Which bottom-centre buttons apply right now: someone in reach to attack, a ball to grab (Free For All: brace with the attacks). */
