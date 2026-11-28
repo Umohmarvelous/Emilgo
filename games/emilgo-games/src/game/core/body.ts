@@ -93,6 +93,9 @@ export interface Contestant {
   actKind: ActKind;
   /** Seconds left of a slide (sprint, then crouch). */
   slide: number;
+  /** v9: jumps chained so far (bunny-hop), and seconds on the ground since the last landing. */
+  hop: number;
+  ground: number;
   /** Furthest distance past the start line, metres. */
   progress: number;
   /**
@@ -109,12 +112,12 @@ export interface Contestant {
 }
 
 /** A fresh contestant's movement state (shared by the referee and the online client). */
-type Motion = "bst" | "grip" | "y" | "vy" | "h" | "stance" | "inStance" | "stanceT" | "inSprint" | "sprinting" | "tac" | "inTac" | "tacDone" | "swim" | "stamina" | "rested" | "inJump" | "jumpSeen" | "inAttack" | "attackSeen" | "inGrab" | "grabSeen" | "ball" | "stun" | "forgive" | "act" | "cool" | "actKind" | "slide";
+type Motion = "bst" | "grip" | "y" | "vy" | "h" | "stance" | "inStance" | "stanceT" | "inSprint" | "sprinting" | "tac" | "inTac" | "tacDone" | "swim" | "stamina" | "rested" | "inJump" | "jumpSeen" | "inAttack" | "attackSeen" | "inGrab" | "grabSeen" | "ball" | "stun" | "forgive" | "act" | "cool" | "actKind" | "slide" | "hop" | "ground";
 
 export function freshMotion(): Pick<Contestant, Motion> {
   return {
     bst: NO_BOOST, grip: 0, y: 0, vy: 0, h: 0, stance: 0, inStance: 0, stanceT: 0, inSprint: false, sprinting: false, tac: 0, inTac: false, tacDone: false, swim: false, stamina: 1, rested: 9, inJump: 0, jumpSeen: 0,
-    inAttack: 0, attackSeen: 0, inGrab: 0, grabSeen: 0, ball: -1, stun: 0, forgive: 0, act: 0, cool: 0, actKind: "", slide: 0,
+    inAttack: 0, attackSeen: 0, inGrab: 0, grabSeen: 0, ball: -1, stun: 0, forgive: 0, act: 0, cool: 0, actKind: "", slide: 0, hop: 0, ground: 9,
   };
 }
 
@@ -217,10 +220,20 @@ export function moveContestant(c: Contestant, dt: number, course: Course = DEFAU
   }
 
   // ── Jump: standing, on the ground, once per request ──
-  if (c.inJump !== c.jumpSeen) {
+  // v9: a press just before landing (falling, under 0.6 m) waits for the ground, so a chain doesn't need a
+  // frame-perfect tap.
+  const buffered = !grounded && c.vy < 0 && c.y < 0.6;
+  if (c.inJump !== c.jumpSeen && !buffered) {
     c.jumpSeen = c.inJump;
     // (v6 max: not swimming.)
-    if (grounded && c.stance === 0 && c.stanceT === 0 && !c.swim) c.vy = Math.sqrt(2 * MOVE.gravity * MOVE.jumpHeight);
+    if (grounded && c.stance === 0 && c.stanceT === 0 && !c.swim) {
+      // v9 (the owner: "tap the jump button repeatedly while moving forward ... gaining a little more height with
+      // each successive tap up to a cap"): a jump taken within MOVE.hopWindow of landing, at a run or faster,
+      // chains; each link adds MOVE.hopGain of the height, up to MOVE.hopMax links.
+      const chain = c.ground <= MOVE.hopWindow && Math.hypot(c.vx, c.vz) >= MOVE.run * 0.9;
+      c.hop = chain ? Math.min(MOVE.hopMax, c.hop + 1) : 0;
+      c.vy = Math.sqrt(2 * MOVE.gravity * MOVE.jumpHeight * (1 + MOVE.hopGain * c.hop));
+    }
   }
   if (c.y > 0 || c.vy > 0) {
     // Exact for constant gravity, so the peak is the same at any step size.
@@ -230,8 +243,9 @@ export function moveContestant(c: Contestant, dt: number, course: Course = DEFAU
     if (c.y <= 0) {
       c.y = 0;
       c.vy = 0;
+      c.ground = 0;
     }
-  }
+  } else if (c.ground < 9) c.ground += dt;
 
   // ── Speed from the stick, the stance and the sprint ──
   const m = Math.hypot(ix, iz);

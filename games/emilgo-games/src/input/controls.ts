@@ -376,8 +376,13 @@ export class Controls {
         const t = performance.now();
         const dbl = t - this.sprintPressAt < DOUBLE_TAP_MS;
         this.sprintPressAt = t;
-        if (dbl && this.stance === 0) this.goTac();
-        else if (this.sprintMode === "hold") this.setSprint(true);
+        // v9 (the owner: "pressing that same sprint/slide input again while sprinting should trigger a smooth,
+        // low tactical slide"): sprinting, sprint again is the slide (hold mode: a quick second press).
+        if (this.sprint && this.sprintMode !== "hold" && this.slideFromSprint()) return;
+        if (dbl && this.sprintMode === "hold" && this.stance === 0) {
+          this.setSprint(true);
+          this.slideFromSprint();
+        } else if (this.sprintMode === "hold") this.setSprint(true);
         else this.setSprint(!this.sprint);
       },
       () => this.sprintMode === "hold" && this.setSprint(false),
@@ -1010,10 +1015,9 @@ export class Controls {
       if (down(0)) this.jump();
       // L3: sprint (a second click soon after: the tactical sprint); it ends when the stick stops.
       if (down(10) && this.stance === 0) {
-        const dbl = now - this.sprintPressAt < DOUBLE_TAP_MS;
         this.sprintPressAt = now;
-        if (dbl) this.goTac();
-        else this.setSprint(true);
+        // v9: sprinting, a second click is the slide.
+        if (!(this.sprint && this.slideFromSprint())) this.setSprint(true);
       }
       // B / ○: crouch on release (held: prone); while sprinting, a slide.
       if (down(1)) {
@@ -1250,8 +1254,9 @@ export class Controls {
       const dbl = t - this.sprintPressAt < DOUBLE_TAP_MS;
       this.sprintPressAt = t;
       if (this.stance === 0) {
-        if (dbl) this.goTac();
-        else this.setSprint(true);
+        // v9: Shift tapped twice while running: the slide.
+        if (dbl && this.slideFromSprint()) return;
+        this.setSprint(true);
       }
     } else if (k === "c") {
       if (e.repeat || this.slideFromSprint()) return;

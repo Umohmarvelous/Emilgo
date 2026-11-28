@@ -268,6 +268,13 @@ export const MOVE = {
    */
   slideTime: 0.95,
   slideBoost: 1.1,
+  /**
+   * v9, the bunny-hop: a jump within `hopWindow` s of landing, moving at a run or faster, chains on; each link
+   * adds `hopGain` of the jump's height, at most `hopMax` links (2.0 m → 2.24 → 2.48 → 2.72 m). A stop resets it.
+   */
+  hopWindow: 0.22,
+  hopGain: 0.12,
+  hopMax: 3,
 } as const;
 
 /** Stance: 0 standing, 1 crouching, 2 prone. */
