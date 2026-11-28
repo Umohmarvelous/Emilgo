@@ -234,7 +234,7 @@ export class WorldSound {
         pan.positionX.value = e.x;
         pan.positionY.value = e.y;
         pan.positionZ.value = e.z;
-        src.connect(filter).connect(gain).connect(pan).connect(g.sfx);
+        src.connect(filter).connect(gain).connect(pan).connect(g.ambience);
         src.start(t, Math.random() * buf.duration);
         this.voices.push({ e, src, filter, gain, pan });
       }

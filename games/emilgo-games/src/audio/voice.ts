@@ -24,7 +24,8 @@
 // eliminated" and the name shows on screen, as COD does.
 //
 // Lines queue (at most two waiting; a stale one is dropped), the same line not
-// twice within its cooldown, the music ducks while she speaks.
+// twice within its cooldown. v9: no ducking: the voice has its own bus (EQ +
+// compression, sound.ts) and the music never dips under it.
 
 import { CUSTOM, customUrl } from "../assets/custom";
 import type { Music } from "./music";
@@ -112,7 +113,7 @@ export class Voice {
 
   constructor(
     private readonly sound: Sound,
-    private readonly music: Music,
+    _music?: Music,
   ) {
     this.synth?.addEventListener?.("voiceschanged", () => (this.picked = null));
   }
@@ -143,7 +144,6 @@ export class Voice {
     this.queue = [];
     this.synth?.cancel();
     this.speaking = false;
-    this.music.duck(false);
   }
 
   /**
@@ -201,10 +201,8 @@ export class Voice {
     while ((s = this.queue.shift()) && performance.now() - s.at > STALE_MS && !s.urgent);
     if (!s) return;
     this.speaking = true;
-    this.music.duck(true);
     const done = () => {
       this.speaking = false;
-      if (!this.queue.length) this.music.duck(false);
       this.next();
     };
     if (this.clips?.has(s.clip)) void this.playClip(s.clip).then((ok) => (ok ? done() : this.speak(s!.text, done)));
@@ -280,7 +278,7 @@ export class Voice {
           if (!buf) return ok(false);
           const src = g.ctx.createBufferSource();
           src.buffer = buf;
-          src.connect(g.sfx);
+          src.connect(g.voice);
           // A suspended audio context (a phone call, iOS after an interruption) never ends a clip: the queue moves on anyway.
           const guard = window.setTimeout(() => ok(true), buf.duration * 1000 + 600);
           src.onended = () => {

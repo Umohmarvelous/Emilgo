@@ -77,12 +77,20 @@ const VOICES: Record<VoiceKind, Voice> = {
   crowd: { wave: "sawtooth", transpose: -12, gain: 0.22, attack: 0.03, formant: 0.95, vibrato: 0.01, vibratoHz: 5, unison: 3, spread: 14 },
 };
 
+/** v9: the layers' fixed balance under the player's sliders (music was 0.55: "way too loud"). */
+const MUSIC_BUS = 0.32;
+const VOICE_BUS = 1.15;
+const AMBIENCE_BUS = 0.22;
+
 export class Sound {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
   private music: GainNode | null = null;
   /** Sound effects (everything but the songs and the warning hum). */
   private sfx: GainNode | null = null;
+  /** v9: the announcer's own bus (clear, never muffled) and the ambience bed's (far under everything). */
+  private voiceBus: GainNode | null = null;
+  private ambience: GainNode | null = null;
   /** v7: the world's sound through a low-pass (near death, muffled); the body's own sounds skip it (`body`). */
   private muffleF: BiquadFilterNode | null = null;
   private body: GainNode | null = null;
@@ -100,8 +108,10 @@ export class Sound {
   }
 
   /** The engine's context and buses (v4: the world's emitters and the music states plug in here), or null before the first tap. */
-  get graph(): { ctx: Ctx; sfx: GainNode; music: GainNode } | null {
-    return this.ctx && this.sfx && this.music ? { ctx: this.ctx, sfx: this.sfx, music: this.music } : null;
+  get graph(): { ctx: Ctx; sfx: GainNode; music: GainNode; voice: GainNode; ambience: GainNode } | null {
+    return this.ctx && this.sfx && this.music && this.voiceBus && this.ambience
+      ? { ctx: this.ctx, sfx: this.sfx, music: this.music, voice: this.voiceBus, ambience: this.ambience }
+      : null;
   }
 
   /**
@@ -153,12 +163,52 @@ export class Sound {
     this.muffleF.frequency.value = 20000;
     this.muffleF.Q.value = 0.7;
     this.muffleF.connect(this.master);
-    this.music = this.ctx.createGain();
-    this.music.gain.value = 0.55 * this.levels.music;
-    this.music.connect(this.muffleF);
-    this.sfx = this.ctx.createGain();
+    // v9 (the owner: "no audio muddiness ... every sound in its own frequency pocket ... NO DUCKING"): each layer
+    // has its own EQ and compression, set once; the layers never turn each other down.
+    //   music     no sub rumble (HP 45 Hz), carved where the voice and the guns speak (−4.5 dB at 2.8 kHz,
+    //             −2 dB at 300 Hz), glued by a slow, gentle compressor; quieter than before (MUSIC_BUS)
+    //   effects   HP 30 Hz (the room for the music's bass is above it)
+    //   voice     HP 130 Hz, +3.5 dB presence at 3.2 kHz, levelled by its own compressor, past the muffle
+    //   ambience  a narrow band (180 Hz – 6.5 kHz), far below the rest
+    const c = this.ctx;
+    const biquad = (type: BiquadFilterType, f: number, gain = 0, q = 0.7) => {
+      const b = c.createBiquadFilter();
+      b.type = type;
+      b.frequency.value = f;
+      b.gain.value = gain;
+      b.Q.value = q;
+      return b;
+    };
+    const squeeze = (threshold: number, ratio: number, attack: number, release: number, knee = 8) => {
+      const k = c.createDynamicsCompressor();
+      k.threshold.value = threshold;
+      k.ratio.value = ratio;
+      k.attack.value = attack;
+      k.release.value = release;
+      k.knee.value = knee;
+      return k;
+    };
+    this.music = c.createGain();
+    this.music.gain.value = MUSIC_BUS * this.levels.music;
+    this.music
+      .connect(biquad("highpass", 45))
+      .connect(biquad("peaking", 300, -2, 0.8))
+      .connect(biquad("peaking", 2800, -4.5, 1.1))
+      .connect(squeeze(-22, 2.5, 0.03, 0.35))
+      .connect(this.muffleF);
+    this.sfx = c.createGain();
     this.sfx.gain.value = this.levels.sfx;
-    this.sfx.connect(this.muffleF);
+    this.sfx.connect(biquad("highpass", 30)).connect(this.muffleF);
+    this.voiceBus = c.createGain();
+    this.voiceBus.gain.value = VOICE_BUS * this.levels.sfx;
+    this.voiceBus
+      .connect(biquad("highpass", 130))
+      .connect(biquad("peaking", 3200, 3.5, 1))
+      .connect(squeeze(-20, 3.5, 0.005, 0.18, 6))
+      .connect(this.master);
+    this.ambience = c.createGain();
+    this.ambience.gain.value = AMBIENCE_BUS * this.levels.sfx;
+    this.ambience.connect(biquad("highpass", 180)).connect(biquad("lowpass", 6500)).connect(this.muffleF);
     this.body = this.ctx.createGain();
     this.body.gain.value = this.levels.sfx;
     this.body.connect(this.master);
@@ -179,8 +229,10 @@ export class Sound {
     if (!this.ctx || !this.master || !this.music || !this.sfx) return;
     const t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(this.hushed ? 0 : this.levels.master, t, 0.02);
-    this.music.gain.setTargetAtTime(0.55 * this.levels.music, t, 0.02);
+    this.music.gain.setTargetAtTime(MUSIC_BUS * this.levels.music, t, 0.02);
     this.sfx.gain.setTargetAtTime(this.levels.sfx, t, 0.02);
+    this.voiceBus?.gain.setTargetAtTime(VOICE_BUS * this.levels.sfx, t, 0.02);
+    this.ambience?.gain.setTargetAtTime(AMBIENCE_BUS * this.levels.sfx, t, 0.02);
     this.body?.gain.setTargetAtTime(this.levels.sfx, t, 0.02);
   }
 
@@ -250,7 +302,11 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     osc.connect(g).connect(opts.bus ?? this.sfx ?? this.master);
     this.voices++;
-    osc.onended = this.voiceEnded;
+    // v9: a finished one-shot lets go of its bus at once (no node chain kept alive by the graph).
+    osc.onended = () => {
+      this.voiceEnded();
+      g.disconnect();
+    };
     osc.start(at);
     osc.stop(at + dur + 0.02);
     if (opts.track) this.songNodes.push(osc);
@@ -269,7 +325,10 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     src.connect(f).connect(g).connect(opts.bus ?? this.sfx ?? this.master);
     this.voices++;
-    src.onended = this.voiceEnded;
+    src.onended = () => {
+      this.voiceEnded();
+      g.disconnect();
+    };
     src.start(at, Math.random() * 0.5);
     src.stop(at + dur + 0.02);
     if (opts.track) this.songNodes.push(src);
@@ -1096,14 +1155,20 @@ export class Sound {
       head = f;
     }
     let out: AudioNode = o.bus ?? this.sfx;
+    let panner: StereoPannerNode | null = null;
     if (o.pan) {
-      const p = ctx.createStereoPanner();
-      p.pan.value = Math.max(-1, Math.min(1, o.pan));
-      p.connect(out);
-      out = p;
+      panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, o.pan));
+      panner.connect(out);
+      out = panner;
     }
     g.connect(out);
     src.connect(head);
+    // v9: let go of the bus once it's done (only this sound's own nodes: never the shared bus).
+    src.onended = () => {
+      g.disconnect();
+      panner?.disconnect();
+    };
     src.start(ctx.currentTime + (o.delay ?? 0));
     return true;
   }

@@ -34,6 +34,8 @@ export interface Settings {
   /** The songs on/off (her warning hum stays); their volume. */
   music: boolean;
   musicVol: number;
+  /** v9: the quieter mix was applied to this save's music volume. */
+  mixV9: boolean;
   /** Master volume, 0…1 (§7.2). */
   master: number;
   /** The billboards' films (SPEC-V3 §8): sound on/off (off unless turned on), and its volume. */
@@ -208,7 +210,8 @@ export function defaults(host: Host): Settings {
     sfxVol: 1,
     voice: true,
     music: true,
-    musicVol: 0.8,
+    musicVol: 0.4,
+    mixV9: true,
     master: 1,
     adsAudio: false,
     adsVol: 0.5,
@@ -345,6 +348,11 @@ export function loadSettings(host: Host): Settings {
     const out = { ...base };
     for (const k of Object.keys(base) as (keyof Settings)[]) {
       if (typeof saved[k] === typeof base[k] && !Array.isArray(base[k])) (out as Record<string, unknown>)[k] = saved[k];
+    }
+    // v9 (the owner: "the current music is way too loud"): an older save's music slider comes down once.
+    if (saved.mixV9 !== true) {
+      out.musicVol = Math.min(Number(out.musicVol) || 0, base.musicVol);
+      out.mixV9 = true;
     }
     // One choice now: whatever an older save chose becomes the default.
     out.song = base.song;
