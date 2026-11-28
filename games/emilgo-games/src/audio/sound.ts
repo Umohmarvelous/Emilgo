@@ -17,6 +17,7 @@ import type { Surface } from "../maps/registry";
 import { RADIO_TRACK, type RadioId } from "./radio";
 import type { GunKind } from "../config";
 import { Music } from "./music";
+import { Ambience } from "./ambience";
 import { Voice as Announcer } from "./voice";
 import type { Hit, Song, SungNote, VoiceKind } from "./songs";
 
@@ -91,6 +92,7 @@ export class Sound {
   /** v9: the announcer's own bus (clear, never muffled) and the ambience bed's (far under everything). */
   private voiceBus: GainNode | null = null;
   private ambience: GainNode | null = null;
+  private bed: Ambience | null = null;
   /** v7: the world's sound through a low-pass (near death, muffled); the body's own sounds skip it (`body`). */
   private muffleF: BiquadFilterNode | null = null;
   private body: GainNode | null = null;
@@ -209,6 +211,9 @@ export class Sound {
     this.ambience = c.createGain();
     this.ambience.gain.value = AMBIENCE_BUS * this.levels.sfx;
     this.ambience.connect(biquad("highpass", 180)).connect(biquad("lowpass", 6500)).connect(this.muffleF);
+    // v9: the wind, the leaves and the far-off world, always on (ambience.ts).
+    this.bed = new Ambience(c, this.ambience);
+    this.bed.start();
     this.body = this.ctx.createGain();
     this.body.gain.value = this.levels.sfx;
     this.body.connect(this.master);
