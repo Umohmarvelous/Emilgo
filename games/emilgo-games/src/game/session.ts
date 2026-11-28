@@ -22,7 +22,7 @@
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
 import { shrinkPicture } from "../ui/avatars";
-import { ACESFilmicToneMapping, BackSide, Mesh, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
 import { Sound } from "../audio/sound";
 import { familyOn, modeOn, setLiveOff, NET } from "../config";
@@ -3214,6 +3214,32 @@ const drop = nextDrop();
     this.settings.played++;
     saveSettings(this.host, this.settings);
     this.rotator.prompt();
+    this.warmScene();
+  }
+
+  /**
+   * v8 (B12, the launch check): every shader the match can need, compiled as it starts, not on first use. On a
+   * throttled phone the first power-up, the first pickup's glass, the map's far cells each stalled a frame for a
+   * quarter to over a second as their programs built. Everything hidden is shown for the compile's walk of the
+   * scene (synchronous: nothing is drawn meanwhile) and hidden again; the programs link in the background.
+   */
+  private warmScene(): void {
+    requestAnimationFrame(() => {
+      const hidden: Object3D[] = [];
+      this.scene.traverse((o) => {
+        if (!o.visible) {
+          hidden.push(o);
+          o.visible = true;
+        }
+      });
+      try {
+        void this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+      } catch {
+        /* a compile failure shows on first use, as before */
+      } finally {
+        for (const o of hidden) o.visible = false;
+      }
+    });
   }
 
   // ── v6 max (3.1): Horde Dash ────────────────────────────────────────────────
@@ -3254,6 +3280,7 @@ const drop = nextDrop();
     this.settings.played++;
     saveSettings(this.host, this.settings);
     this.rotator.prompt();
+    this.warmScene();
   }
 
   /** The dash is over (caught: v8 B9, it's endless): pay CP, the device XP (never the rank), the best, the history. */
