@@ -14,6 +14,8 @@ import { icon } from "./icons";
 
 export interface ProfileView {
   name: string;
+  /** v8 (re-check): your avatar's own markup (a drawn one or a picture), or null: your initial. */
+  avatar: string | null;
   rank: { name: string; into: number; need: number; top: boolean; saved: boolean };
   awards: AwardState;
   history: readonly MatchRecord[];
@@ -68,8 +70,9 @@ export function profileBody(p: ProfileView): string {
         .join("")
     : `<li class="li"><span class="grow"><b>${esc(t("No matches yet"))}</b><small>${esc(t("Your last 30 matches show here."))}</small></span></li>`;
   const unread = p.inbox.reduce((s, x) => s + x.unread, 0);
+  // v8 (re-check, the owner: "bring back the avatar selecting in the profile screen"): your avatar, tap to change it.
   return `<div class="pf-head">
-      <span class="avatar pf-av">${esc(p.name.trim().charAt(0).toUpperCase() || "?")}</span>
+      <button class="avatar pf-av pf-av-pick" data-act="avatar" aria-label="${esc(t("Change your avatar"))}">${p.avatar ?? esc(p.name.trim().charAt(0).toUpperCase() || "?")}<i class="pf-av-edit">${icon("customize", "", 12)}</i></button>
       <span class="grow"><b class="pf-name">${esc(p.name)}</b>
         <span class="pf-rank"><b>${esc(p.rank.name.toUpperCase())}</b>${p.rank.saved ? "" : ` <small>(${esc(t("this device"))})</small>`}</span>
         <span class="aw-bar"><i style="width:${p.rank.top ? 100 : Math.round((p.rank.into / Math.max(1, p.rank.need)) * 100)}%"></i></span>

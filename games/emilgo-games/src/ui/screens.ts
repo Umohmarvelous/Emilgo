@@ -523,7 +523,7 @@ export class Screens {
       <div class="cops-ui">
         <div class="cops-top">
           <button class="cops-prof" data-act="profile" aria-label="${esc(t("Profile"))}">
-            <div class="cops-av">${esc((host.player.name || "Y").charAt(0).toUpperCase())}<span class="lvl">${lvl}</span></div>
+            <div class="cops-av"><span class="cops-av-in" data-avatar>${esc((host.player.name || "Y").charAt(0).toUpperCase())}</span><span class="lvl">${lvl}</span></div>
             <div class="cops-who">
               <div class="nm" data-name>${esc(host.player.name || "You")}</div>
               <div class="rk">${esc(rk.name.toUpperCase())} · ${xpPct}%</div>
@@ -664,7 +664,7 @@ export class Screens {
   avatarPick = "";
 
   /** Pick an avatar: the drawn ones, or a picture from your phone. */
-  avatarSheet(pick: string, platform: string | null = null): void {
+  avatarSheet(pick: string, platform: string | null = null, back = "back"): void {
     // v6: your platform's picture (Lagos Life's) first, when there is one: it's the default.
     const own = platform ? `<button class="tile av-tile ${pick === "" ? "on" : ""}" data-act="avatar-pick" data-id="" aria-label="${esc(t("Your Lagos Life picture"))}"><img alt="" src="${platform.replace(/"/g, "")}"></button>` : "";
     const tiles = own + AVATARS.map((a) => `<button class="tile av-tile ${pick === a.id ? "on" : ""}" data-act="avatar-pick" data-id="${a.id}" aria-label="${esc(t("Avatar"))}">${a.svg}</button>`).join("");
@@ -673,6 +673,7 @@ export class Screens {
       "Avatar",
       `<div class="grid av-grid">${tiles}</div>
        <label class="md av-up" style="margin:12px auto 0">${icon("user", "", 18)}<span class="grow"><b>${esc(t("Use a picture from your phone"))}</b><small>${esc(t("It stays on this phone. Other players don't see it."))}</small></span><input type="file" accept="image/*" data-avatar-file hidden></label>`,
+      { back },
     );
   }
 

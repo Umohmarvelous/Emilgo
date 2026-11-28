@@ -21,7 +21,7 @@
 // the pre-match screen → drop in → play → results. "How to play" opens the
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
-import { shrinkPicture } from "../ui/avatars";
+import { avatarInner, shrinkPicture } from "../ui/avatars";
 import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
 import { Sound } from "../audio/sound";
@@ -881,8 +881,16 @@ export class Game {
     this.settings.avatarSet = pick !== "";
     saveSettings(this.host, this.settings);
     this.screens.avatarPick = pick;
+    // v8 (re-check): picked from the profile: back to the profile, showing it.
+    if (this.avatarFromProfile) {
+      this.avatarFromProfile = false;
+      this.showProfile();
+      return;
+    }
     this.closePanel();
   }
+  /** v8 (re-check): the avatar sheet was opened from the profile (its back and a pick return there). */
+  private avatarFromProfile = false;
 
   /** The sheet's file input: a picture from the phone, shrunk and kept here. */
   private watchAvatarFile(): void {
@@ -927,6 +935,7 @@ export class Game {
     const rk = rankOf(this.rankXp);
     return {
       name: this.host.player.name || t("You"),
+      avatar: avatarInner(this.settings.avatar || (this.host.player.avatar ? "" : "op-black"), this.host.player.avatar, "x"),
       rank: { name: rk.name, into: rk.into, need: rk.need, top: rk.top, saved: this.settings.rankKnown },
       awards: this.settings.awards,
       history: this.settings.history,
@@ -1938,7 +1947,8 @@ export class Game {
         this.lobbyTab(d.tab as LobbyTab);
         break;
       case "avatar":
-        this.screens.avatarSheet(this.settings.avatar, this.host.player.avatar);
+        this.avatarFromProfile = this.screens.name === "profile";
+        this.screens.avatarSheet(this.settings.avatar, this.host.player.avatar, this.avatarFromProfile ? "profile" : "back");
         this.frame("left-panel");
         this.watchAvatarFile();
         break;
