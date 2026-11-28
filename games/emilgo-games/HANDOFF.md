@@ -4,7 +4,9 @@
 > brief, 18 rows lighter → heavier, built without waiting). Done: the Vatar sandbox fix, drop-in assets
 > (`custom-assets/`, README "Replacing music, sounds and pictures"), items without glow, money pickups, the mix
 > (no ducking, EQ buses), the ambience bed, the owner's layout restored + the profile plate, combat juice,
-> sprint-again slide + bunny-hop, the runner deleted. **Next: row 10 part 2 (Dead Streets out), then 11 → 18.**
+> sprint-again slide + bunny-hop, the runner and Dead Streets deleted, realistic grass + scanned plants (rows 11, 20),
+> the living lobby + its golden-hour backdrop (12, 23), nobody in the water (19), speedboats (22), realistic buildings
+> and zoning (21: family houses, apartment/factory facades, factory yards). **Next: rows 13 → 18.**
 >
 > **The owner's steps for v9 so far:**
 > 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
@@ -13,6 +15,14 @@
 >    frame it), `fly deploy`, then open it from `vatarverse.com/developers/sandbox/<draft>`.
 > 2. **Your own assets:** drop files into `custom-assets/<music|sfx|voice|pictures>/`, `git add custom-assets`,
 >    commit, deploy (README).
+> 3. **The new library assets** are in this checkout's `assets-site/` (git-ignored; `scripts/deploy-site.sh` ships it):
+>    the plants (`tools/assets/pipeline.mjs` → `assets-site/lib/models`), the family houses (`tools/assets/houses.mjs`,
+>    from the OpenGameArt zip in its header), the apartment/factory facades and the chain-link panel
+>    (`dev/facades.html` + `tools/assets/facades.mjs`), the lush ground (`library.mjs`), then the atlases
+>    (`npx tsx tools/assets/atlases.ts`). Deploying from another checkout: run those first, or the world falls back
+>    to its drawn look (no houses, no facades).
+> 4. **The real K1 boat scan** (optional): a Sketchfab API token in `SKETCHFAB_TOKEN`, then
+>    `node tools/assets/sketchfab.mjs ce4d6915e1d041459e08f2d8da521e86`; the built-in wooden speedboat works without it.
 
 > **28 Nov 2026: v8 is built. Tier B (B1–B12) is done and pushed, then the owner's re-check.** Status per row:
 > [docs/SPEC-V8.md](../../docs/SPEC-V8.md). The re-check (395717a, a5d65b2, 18a308c): the Clean Ops lobby (the
