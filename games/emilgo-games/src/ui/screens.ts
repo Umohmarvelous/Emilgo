@@ -28,7 +28,6 @@ import { LOOK_PRESETS, type Settings } from "../settings";
 import { BOOSTS, BOOST_BY_ID, BOOST_ROUNDS, BOOST_SLOTS, type Boost, type BoostId } from "../shop/boosts";
 import { PRODUCTS, PRODUCT_BY_ID } from "../shop/catalog";
 import type { FriendState } from "../social/friends";
-// import { EMOTES, EMOTE_BY_ID, type EmoteId } from "../social/emotes";
 import { HOODIE_COLORS, HOODIE_DESIGNS, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import { awardTitle, awardsBody, emblem } from "./awards";
 import { FIGURINES, type FigurineDef } from "../shop/figurines";
@@ -272,13 +271,6 @@ export interface LobbyState {
 
 
   /** v4 Lobby A: the week's next drop (full-bleed behind), this week's rotation, your squad, your loadout. */
-  // drop?: { name: string; line: string };
-  // rotation?: { name: string; url: string; on: boolean }[];
-  // squad?: { name: string; me: boolean }[];
-  // loadout?: { kit: string; armour: number; dead: string };
-
-
-  /** v4 Lobby A: the week's next drop (full-bleed behind), this week's rotation, your squad, your loadout. */
   drop?: { name: string; line: string; img?: string };
   rotation?: { name: string; url: string; on: boolean }[];
   squad?: { name: string; me: boolean; ready?: boolean; empty?: boolean }[];
@@ -337,8 +329,6 @@ export interface FriendsState {
 }
 
 /** Naija World's thumbnail: a market skyline at midday. */
-// const NAIJA_THUMB = { ...mapOf("market-square"), id: "naijaworld", colors: ["#6fa8dc", "#f3d9a4", "#8a7a5c", "#3b2a1e", "#f4a259"] } as const satisfies ReturnType<typeof mapOf>;
-
 
 
 export class Screens {
@@ -437,72 +427,6 @@ export class Screens {
 
   // ── Lobby ──────────────────────────────────────────────────────────────────
 
-  // lobby(s: LobbyState): void {
-  //   const { host, settings } = s;
-  //   const exit = host.can.exit ? `<button class="ibtn glass" data-act="exit" aria-label="Close game">${icon("close")}</button>` : "";
-  //   const rk = s.rank;
-  //   const node = this.mount(
-  //     "lobby",
-  //     `<div class="vignette-lobby"></div>
-  //     <div class="lb-tl profile" data-act="profile" role="button" tabindex="0" aria-label="Your profile">
-  //       <button class="avatar" data-avatar data-act="avatar" aria-label="${esc(t("Change your avatar"))}"></button>
-  //       <div class="who">
-  //         <span class="nm" data-name></span>
-
-
-  //         <span class="lv" title="${rk.into.toLocaleString()} / ${rk.need.toLocaleString()} XP${s.rankSaved ? "" : " (this device)"}"><b>${esc(rk.name.toUpperCase())}</b><span class="bar gold"><i style="width:${rk.top ? 100 : Math.round((rk.into / rk.need) * 100)}%"></i></span>${settings.founder ? `<span class="founder">FOUNDER</span>` : ""}${honourTitle(settings.honour) ? `<span class="founder honour">${esc(t(honourTitle(settings.honour)!).toUpperCase())}</span>` : ""}</span>
-
-
-  //         <span class="meta">${settings.form ? `<span class="form" title="${esc(t("Form: your last five online matches"))}">FORM <b>${[...settings.form].map((x) => `<i class="${x === "W" ? "w" : "l"}">${x}</i>`).join("")}</b></span>` : ""}${settings.streak >= 2 ? `<span class="streak">STREAK <b>${settings.streak}</b></span>` : ""}${liveRun(settings.awards) >= 2 ? `<span class="dayrun" title="${esc(t("Days in a row played"))}">${icon("fire", "", 11)}<b>${liveRun(settings.awards)}</b>${settings.awards.shield ? icon("shield", "", 10) : ""}</span>` : ""}${s.board ? `<span>BOARD <b>${esc(s.board)}</b></span>` : ""}${s.dms ? `<span class="dm-new">${icon("chat", "", 11)}<b>${s.dms > 9 ? "9+" : s.dms}</b></span>` : ""}<span>BEST <b>${settings.best || 0}</b></span><span>CP <b>${settings.cp}</b></span><span class="money" data-act="money" role="button" tabindex="0" aria-label="${esc(t("Your Lagos Life money"))}">${icon("wallet", "", 11)}<b data-money>${s.money === null ? "₦ —" : naira(s.money)}</b></span></span>
-  //       </div>
-  //     </div>
-  //     <div class="lb-topbar">${navHtml(s)}
-  //       <div class="lb-tr">
-  //         <button class="ibtn" data-act="tutorial" aria-label="Tutorial">${icon("help")}</button>
-  //         <button class="ibtn" data-act="emote-quick" aria-label="${esc(t("Emote"))}" title="${esc(t("Emote"))}">${icon("emote", "", 18)}</button>
-  //         ${host.kind !== "lagoslife" && s.advertise ? `<button class="ibtn adv" data-act="advertise" aria-label="${esc(t("Advertise on our billboards"))}" title="${esc(t("Advertise on our billboards"))}">${icon("billboard", "", 18)}<span>${esc(t("Advertise"))}</span></button>` : ""}
-
-  //         <button class="ibtn" data-act="settings" aria-label="Settings">${icon("gear", "ico-spin")}</button>
-  //         ${exit}
-  //       </div>
-  //     </div>
-  //     <div class="lb-center-right">${s.daily
-  //       .map(
-  //         (d) => `<div class="challenge ${d.progress >= d.def.goal ? "done" : ""}">
-  //           <div class="top">${icon(d.progress >= d.def.goal ? "check" : "target", "", 14)}<span>${esc(d.def.label)}</span><b>${Math.min(d.progress, d.def.goal)}/${d.def.goal}</b></div>
-  //           <div class="bar"><i style="width:${Math.round((Math.min(d.progress, d.def.goal) / d.def.goal) * 100)}%"></i></div>
-  //         </div>`,
-  //       )
-  //       .join("")}
-  //       <div class="label pdesc" style="text-align:center">Daily · resets at midnight</div>
-  //       ${careerHtml(settings)}
-  //     </div>
-  //     <button class="lb-bl friends-w" data-act="friends" aria-label="Friends">
-  //       <div class="row"><span class="label">Friends</span>${icon("friends", "", 16)}</div>
-  //       <div class="row"><i class="dot ${s.friends.online ? "on" : ""}"></i>Online<b class="num" data-fon>${s.friends.online ?? "—"}</b></div>
-  //       <div class="row"><i class="dot busy"></i>In match<b class="num" data-fin>${s.friends.inMatch ?? "—"}</b></div>
-  //     </button>
-
-  //     <button class="lb-br glass-fill store-w" data-act="store" aria-label="Store">
-  //       <span class="art">${icon("store", "ico-bob")}</span>
-  //       <span class="art-t"><span class="h" style="display:block">Store</span><span class="small pdesc">${s.shop ? "Boosts · outfits · emotes" : "Boosts · try the looks"}</span></span>
-  //     </button>
-
-  //     <div class="lb-name glass">${s.awards?.wear ? badgeEmblem(s.awards.wear, 20, "lb-emb") : ""}<span data-name></span>${s.badge ? `<span class="badge-star">${icon("star", "", 12)}</span>` : ""}</div>
-  //     ${this.modeCard(s)}
-  //     ${this.lobbyA(s)}
-  //     <button class="lb-play" data-act="start" aria-label="Play">PLAY</button>`,
-  //     "lobby",
-  //   );
-  //   node.classList.add("lobby-a");
-  //   this.setPlayer(node, host);
-  // }
-
-
-
-
-
-
 
   lobby(s: LobbyState): void {
     const { host, settings } = s;
@@ -510,7 +434,6 @@ export class Screens {
     const xpPct = rk.top ? 100 : Math.round((rk.into / rk.need) * 100);
     const lvl = Math.max(1, Math.round((s.rank.into || 1) / 100));
 
-    // <button class="cops-ib" data-act="tutorial" aria-label="${esc(t("How to play"))}">${icon("help")}</button>
     
     // Util (help, emote, advertise, settings, exit).
     const util = `
@@ -594,11 +517,6 @@ export class Screens {
     // Loadout summary line.
     const kitLine = s.loadout?.kit ? `${s.loadout.kit} · ${esc(t("loot primary"))} · ${esc(t("melee"))}` : "Pistol · loot primary · melee";
 
-    //   <div class="cops-right">
-    //         <span class="cops-cur"><i class="dot"></i>${settings.cp} CP</span>
-    //         ${s.money !== null ? `<span class="cops-cur n"><i class="dot n"></i>${naira(s.money)}</span>` : ""}
-    //         ${util}
-    // </div>
           
     const html = `
       <div class="cops-shade"></div>
@@ -637,18 +555,12 @@ export class Screens {
         </div>
 
 
-
-
-
         
         <div class="cops-orders">
           <span class="lbl">${esc(t("Daily orders"))} <em>${ordersDone}/${orders.length || 5}</em></span>
           ${orders || ""}
         </div>
       </div>
-
-
-
 
 
       <div class="cops-friends" aria-label="${esc(t("Friends"))}">
@@ -687,8 +599,6 @@ export class Screens {
                 </div>`
           }
         </div>
-
-
 
 
         <div class="cops-mid">${plinths}</div>
@@ -732,72 +642,11 @@ export class Screens {
           </div>
           </div>`;
 
-          // <button class="cops-play" data-act="go" aria-label="${esc(t("Play"))}">
-
-
-          // <button class="cops-opt" data-act="size" data-s="${solo ? "squad" : "solo"}">${esc(t("Player")).toUpperCase()}<b>${solo ? "SOLO" : "MULTIPLAYER"}</b>
-          // </button>
 
     const node = this.mount("lobby", html, "lobby-cops");
     this.setPlayer(node, host);
   }
 
-
-
-
-
-
-
-
-
-  /**
-   * v4 Lobby A's own parts: the next drop's name over its picture; the
-   * loadout in HUD A's Field Kit style (sidearm, primary, melee, Dead
-   * Streets' weapon, the suit: black, no armour, v4 rework); your squad's four slots (an empty
-   * one invites); this week's rotation.
-   */
-  // private lobbyA(s: LobbyState): string {
-  //   const lo = s.loadout;
-  //   const card = (slot: string, name: string, rar: string, col: string) => `<div class="fk-card" style="--c:${col}"><span class="s">${esc(t(slot)).toUpperCase()} · <b>${esc(t(rar)).toUpperCase()}</b></span><span class="n">${esc(t(name)).toUpperCase()}</span></div>`;
-  //   const squad = s.squad ?? [];
-  //   const slots = Array.from({ length: 4 }, (_, i) => {
-  //     const m = squad[i];
-  //     if (m) return `<div class="sq${m.me ? " me" : ""}"><span class="ini">${esc(m.name.trim().charAt(0).toUpperCase() || "?")}</span><span class="nm">${esc(m.name)}</span></div>`;
-  //     return `<button class="sq empty" data-act="invite" ${s.online !== "ready" ? "disabled" : ""} aria-label="Invite"><span class="ini">+</span><span class="nm">${esc(t("Invite"))}</span></button>`;
-  //   }).join("");
-  //   return `${s.drop ? `<div class="lb-drop"><span class="k">${esc(t("Next drop"))}</span><b>${esc(t(s.drop.name)).toUpperCase()}</b><span class="l pdesc">${esc(t(s.drop.line))}</span></div>` : ""}
-  //     ${lo ? `<div class="lb-kit">
-  //       <span class="h">${esc(t("Loadout"))}</span>
-  //       ${card("Sidearm", "Pistol", "Common", "#b9bcc2")}
-  //       ${card("Primary", "Loot: rifle, SMG, shotgun", "Up to Mythic", "#ffb020")}
-  //       ${card("Melee", "Close quarters", "Backup", "#3a9bff")}
-  //       ${lo.dead ? card("Dead Streets", lo.dead, "Run weapon", "#ff5a4a") : ""}
-  //       ${card("Suit", "Black, gloves, boots", "No armour worn", "#8a8f94")}
-  //     </div>` : ""}
-  //     <div class="lb-squad">${slots}</div>
-  //     ${s.rotation?.length ? `<button class="lb-rot" data-act="mode" aria-label="${esc(t("Change mode"))}"><span class="h pdesc">${esc(t("Rotation · this week"))}</span><span class="row">${s.rotation.map((r) => `<span class="th${r.on ? " on" : ""}" style="background-image:url(${r.url})"><b>${esc(t(r.name))}</b></span>`).join("")}</span><span class="pick">${icon("swap", "", 12)}<b>${esc(t(s.rotation.find((r) => r.on)?.name ?? s.ffa ?? "Dead Streets")).toUpperCase()}</b></span></button>` : ""}`;
-  // }
-
-  // private modeCard(s: LobbyState): string {
-  //   if (s.ffa !== null) {
-  //     return `<button class="modecard glass" data-act="mode" aria-label="Change mode">
-  //     <span class="thumb">${thumbSvg(NAIJA_THUMB)}</span>
-  //     ${icon("swap", "", 18)}
-  //     <span class="txt art-t"><span class="label">${s.ffa === "Dead Streets" ? "Survival" : "Free For All"}</span>
-  //     <b>${esc(s.ffa)}</b>
-  //     <span class="small">${t(s.ffa === "Dead Streets" ? "Spooky World" : "Meridian Max")}</span></span>
-  //   </button>`;
-  //   }
-  //   const map = mapOf(s.settings.map);
-  //   const mode = MODE_INFO[s.mode];
-  //   return `<button class="modecard glass" data-act="mode" aria-label="Change mode and map">
-  //     <span class="thumb">${thumbSvg(map)}</span>
-  //     ${icon("swap", "", 18)}
-  //     <span class="txt art-t"><span class="label">Ball Haunt</span>
-  //     <b>${mode.name}</b>
-  //     <span class="small">${esc(map.name)}</span></span>
-  //   </button>`;
-  // }
 
   /** Refresh the name/avatar if identity arrived after the lobby drew. */
   setPlayer(node: HTMLElement | null, host: Host): void {
@@ -1004,7 +853,6 @@ export class Screens {
       "loadout",
       "Loadout",
 
-      // <button class="md" style="margin: auto" data-act="emotes">${icon("wheel", "", 18)}<span class="grow" ><b>Edit the wheel</b><small>${s.wheel.map((id) => EMOTE_BY_ID[id].label).join(" · ")}</small></span>${icon("next", "", 16)}</button>
 
       `
     
@@ -1269,8 +1117,9 @@ export class Screens {
             <div class="row"><b>${esc(t("Horde Dash"))}</b></div>
             <span class="small pdesc">${esc(t("The horde is out and the road through Meridian City never ends. Three lanes, faster and faster: go round the danfos (some pull out at you), jump the barriers and the rolling tyres, slide under the gantries, grab the Owo. Stumble twice and the horde has you."))}</span>
           </div>
-          <div class="glass gamecard"><div class="label">${esc(t("Your best"))}</div><b class="num" style="font-size:22px">${s.best || "—"}</b>
-            <span class="small pdesc">${esc(t("Score: metres run plus 5 an Owo. Power-ups: Owo Magnet, Jet Pack, Shield. Runs pay CP and XP (not rank)."))}</span></div>
+          <div class="glass gamecard dashbest"><div class="label">${esc(t("Your best"))}</div><b class="num">${s.best || "—"}</b>
+            <span class="small">${esc(t("Metres run, plus 5 an Owo. Endless."))}</span>
+            <span class="small pdesc">${esc(t("Power-ups: Owo Magnet, Jet Pack, Shield. Runs pay CP and XP (not rank)."))}</span></div>
         </div>
         <div class="start"><button class="btn primary" data-act="go">${icon("play", "", 16)}${esc(t("Run"))}</button></div>
       </div>`,
@@ -1348,9 +1197,6 @@ export class Screens {
     const blocked = off(s.mode) || s.connecting || (s.mode !== "lagos" && !picked) || (s.mode === "new" && !lead);
 
 
-      // <button class="cops-play" data-act="go" aria-label="${esc(t("Play"))}">
-      //     ${icon("play", "", 20)}<b>${esc(t("Start")).toUpperCase()}</b>
-      // </button>
       
         
     const node = this.mount(
@@ -1372,8 +1218,7 @@ export class Screens {
 
         </div>
         <div class="start">
-          <button class="btn" style="background: none; color: #ffb23a;" data-act="ffa-tutorial">${icon("help", "", 16)}How to play
-          </button>
+          <button class="btn secondary howto" data-act="ffa-tutorial">${icon("help", "", 16)}How to play</button>
 
           <button class="btn primary cops-play" data-act="go" ${blocked ? "disabled" : ""}>${label}
           </button>
@@ -1900,7 +1745,6 @@ export class Screens {
          <div class="sq-bar glass"><button class="btn secondary" data-act="leave-room">Cancel</button></div>`,
       );
     }
-    // <button class="btn secondary" data-act="dummy">${icon("hand", "", 16)}Shove the dummy</button>
 
 
   /**
@@ -1944,19 +1788,6 @@ export class Screens {
     );
   }
 
-
-  // <div class="sq-bar glass" >
-  //        <button class="btn secondary" data-act="leave-room">${icon("exit", "", 16)}Leave</button>
-
-  //         ${room.kind !== "private" ? `<button class="btn secondary" data-act="dummy" aria-label="Shove the practice dummy">${icon("hand", "", 16)}Dummy</button>` : ""}
-
-  //        <button class="btn secondary" data-act="emote-quick" aria-label="${esc(t("Emote"))}">${icon("emote", "", 16)}${esc(t("Emote"))}</button>
-  //        ${canReady ? `<button class="btn ${me?.ready ? "secondary" : "primary"}" data-act="ready" data-on="${me?.ready ? "0" : "1"}">${icon("check", "", 16)}${me?.ready ? "Not ready" : "Ready"}</button>` : ""}
-  //      </div>
-
-
-
-  // <button class="btn secondary" data-act="dummy" aria-label="Shove the practice dummy">${icon("hand", "", 16)}Dummy</button>
 
   /** Name tags over the room members (screen px), by player id. */
   placeTags(pos: Map<string, { x: number; y: number }>): void {
@@ -2005,15 +1836,24 @@ export class Screens {
 
   // ── Lagos Life matches ─────────────────────────────────────────────────────
 
-  matchMenu(stake: number, seats: number, error: string | null, busy: boolean): void {
-    const off = busy ? "disabled" : "";
+  matchMenu(stake: number, seats: number, error: string | null, busy: boolean, closed: "nohost" | "closed" | null = null, dev = false): void {
+    // v8 (re-check): staked matches that can't run here say so up front, calmly, and offer a friendly match.
+    const off = busy || closed ? "disabled" : "";
+    const why =
+      closed === "nohost"
+        ? `<div class="status vclosed"><b>Staked matches run inside Lagos Life.</b> Open LOOTLINE from Lagos Life to stake your game money against other players.${dev ? " Testing here? Start the fake platform (server/scripts/mockvatar.ts, port 8790) and open the game with ?mockvatar." : ""}</div>`
+        : closed === "closed"
+          ? `<div class="status vclosed"><b>Not open yet.</b> Lagos Life hasn't switched staked matches on for LOOTLINE. They open here as soon as it does.</div>`
+          : "";
     const chips = STAKES.map((n) => `<button class="chip ${n === stake ? "on" : ""}" data-act="vstake" data-stake="${n}" ${off}>${n === 0 ? "Free" : naira(n)}</button>`).join("");
     const segs = [2, 3, 4].map((n) => `<button class="${n === seats ? "on" : ""}" data-act="vseats" data-seats="${n}" ${off}>${n} players</button>`).join("");
     const node = this.sheet(
       "vmenu",
       "Lagos Life match",
       `<p class="note">Every staked match is Treasure Hunt on Meridian Max: find the 4 hidden treasures and upload them at the machine. The first to upload all 4 takes the pot. Nobody does before the zone shuts? It's a draw and every stake goes back.</p>
-       ${error ? `<div class="status error" role="alert">${esc(error)}</div>` : ""}
+       ${why}
+       ${error && !closed ? `<div class="status error" role="alert">${esc(error)}</div>` : ""}
+       ${closed ? `<button class="btn primary" data-act="vfriendly" style="margin:4px 0 10px">${icon("play", "", 16)}Play a friendly match instead</button>` : ""}
        <div class="label" style="margin-bottom:6px">Stake each</div>
        <div style="display:flex;flex-wrap:wrap;gap:6px">${chips}</div>
        <p class="note" style="margin-top:6px">${esc(stakeTier(stake))}${stake ? ` · winner takes ${naira(payoutOf(stake, seats))} of a ${naira(stake * seats)} pot` : ""}</p>
@@ -2056,38 +1896,6 @@ export class Screens {
  * the top"): one bar at the top with every section and action: a strip in landscape, a 5 × 2 grid of big buttons in
  * portrait (easy to reach).
  */
-// function navHtml(s: LobbyState): string {
-//   const badge = (n: number | undefined) => (n ? `<i class="dot-badge">${n > 9 ? "9+" : n}</i>` : "");
-//   const items: { label: string; ico: string; act: string; tab?: LobbyTab; extra?: string; off?: boolean }[] = [
-//     { label: "Lobby", ico: "home", act: "tab", tab: "lobby" },
-//     { label: "Loadout", ico: "loadout", act: "loadout" },
-//     { label: "Customize", ico: "customize", act: "customize" },
-//     { label: "Emotes", ico: "emote", act: "emotes" },
-//     { label: "Store", ico: "store", act: "tab", tab: "store" },
-//     { label: "Friends", ico: "friends", act: "tab", tab: "friends", extra: badge(s.dms) },
-//     { label: "Clan", ico: "clan", act: "tab", tab: "clan", extra: `<span class="soon">Coming Soon</span>` },
-//     { label: "Awards", ico: "medal", act: "awards", extra: badge(s.awards?.fresh) },
-//     { label: "Leaderboard", ico: "trophy", act: "tab", tab: "board" },
-//     { label: "Invite", ico: "invite", act: "invite", off: s.online !== "ready" },
-//   ];
-//   return `
-//       <nav class="lb-nav" aria-label="${esc(t("Sections"))}">${items
-//         .map(
-//           (it) =>
-//             `<button class="nv${it.tab === "lobby" ? " on" : ""}" data-act="${it.act}"${it.tab ? ` data-tab="${it.tab}"` : ""}${it.off ? " disabled" : ""} aria-label="${esc(t(it.label))}">${icon(it.ico, "", 18)}<span>${esc(t(it.label))}</span>${it.extra ?? ""}</button>`,
-//         )
-//           .join("")}
-//       </nav>
-//     `;
-// }
-
-/** v7 (3.1): the lobby's career line: matches, wins, the win rate, kills (the last 30 matches), the day streak. */
-// function careerHtml(st: Settings): string {
-//   const played = st.played || 0;
-//   const kills = st.history.reduce((a, h) => a + (h.kills || 0), 0);
-//   const cell = (v: string, label: string, title = label) => `<span title="${esc(t(title))}"><b>${esc(v)}</b><i>${esc(t(label))}</i></span>`;
-//   return `<div class="lb-career"><div class="row">${cell(String(played), "Matches")}${cell(String(st.wins || 0), "Wins")}${cell(played ? `${Math.round(((st.wins || 0) / played) * 100)}%` : "—", "Win rate")}${cell(String(kills), "Kills", "Kills, last 30 matches")}${cell(String(liveRun(st.awards)), "Days", "Days in a row played")}</div></div>`;
-// }
 
 function ago(at: number): string {
   const m = Math.max(0, Math.round((Date.now() - at) / 60000));
@@ -2144,57 +1952,5 @@ function designSwatch(id: HoodieDesign, main: string, alt: string): string {
       return main;
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 

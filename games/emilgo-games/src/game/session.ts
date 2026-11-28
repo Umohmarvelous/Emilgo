@@ -53,7 +53,6 @@ import { getLang, setLang, t, translateTree } from "../ui/i18n";
 import { Rotator, gameSize } from "../ui/rotate";
 import { EMOTE_PACK, PRODUCT_BY_ID, fromWire, toWireLook } from "../shop/catalog";
 import { ShopClient } from "../shop/client";
-// import { EMOTE_BY_ID, EMOTES, type EmoteId } from "../social/emotes";
 import { Hud } from "../ui/hud";
 import { QuickChat } from "../ui/quickchat";
 import { Scoreboard } from "../ui/scoreboard";
@@ -64,10 +63,8 @@ import { artForMap, nextDrop } from "../ui/places";
 import { KITS } from "../world/human/gear";
 
 
-
 import {
   DISABLED_EMOTES,
-  // EMOTE_ALL,
   EMOTE_BY_ID,
   EMOTES,
   canSendEmote,
@@ -75,7 +72,6 @@ import {
   isEmoteOff,
   type EmoteId,
 } from "../social/emotes";
-
 
 
 /** Dead Streets' run weapons, as the lobby's loadout names them. */
@@ -132,6 +128,9 @@ type View = "lobby" | "game";
 
 const _size = new Vector2();
 
+
+/** The mode every Lagos Life staked match plays (server/src/ffa.ts STAKED_FFA: Treasure Hunt since 8da3197). */
+const STAKED_MODE = "treasure-hunt";
 export class Game {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
@@ -170,11 +169,6 @@ export class Game {
 
   // The match flow
   private readonly flow = new MatchFlow();
-
-  // Lobby state
-  // private playMode: PlayMode = "new";
-  // private playError: string | null = null;
-
 
 
   private playMode: PlayMode = "new";
@@ -272,6 +266,13 @@ export class Game {
   private vSeats = 2;
   private vBusy = false;
   private vError: string | null = null;
+  /**
+   * v8 (re-check, the owner's screenshot: a red "aren't open" box on tapping a stake). Why staked matches can't run
+   * here, found before anyone taps: "nohost" outside Lagos Life (the button is shown anyway: 3ee9388), "closed"
+   * when Lagos Life answers that matches aren't switched on for this game; null: they can run (or not asked yet).
+   */
+  private vClosed: "nohost" | "closed" | null = null;
+  private vProbed = false;
   private vPlaying: string | null = null;
   private vRetries = 0;
   private vOutcome: string | null = null;
@@ -393,9 +394,6 @@ export class Game {
       else if (a.kind === "report") this.net?.send({ t: "report", id: a.seat, reason: a.reason });
       else this.chat.add({ from: "", name: "", text: this.chat.isMuted(a.seat) ? `Muted ${a.name}.` : `Unmuted ${a.name}.`, mine: false, system: true });
     });
-
-    // this.wheel.onEmote((id) => this.sendEmote(id));
-    // this.wheel.onLocked(() => this.hud.pushFeed("Owambe emote pack: in the Store", "info"));
 
 
     this.wheel.onEmote((id) => {
@@ -571,18 +569,6 @@ export class Game {
   }
 
   /** Ask the host for the player's money, at most every 30 s (a lobby can redraw often); the slot updates when it answers. */
-  // private refreshMoney(): void {
-  //   if (Date.now() - this.moneyAt < 30_000) return;
-  //   this.moneyAt = Date.now();
-  //   void this.host.money().then((n) => {
-  //     this.moneyNow = n;
-  //     if (this.screens.name === "lobby") this.screens.setMoney(n);
-  //   });
-  // }
-
-
-
-
   private refreshMoney(): void {
     // Re-fetch at most every 10 s. On success we push the number into the
     // lobby's [data-money] chip; on failure we leave it showing the placeholder.
@@ -600,44 +586,7 @@ export class Game {
   }
 
 
-
-
-
-  // private showLobby(): void {
-  //   this.screens.avatarPick = this.settings.avatar;
-  //   this.refreshMoney();
-  //   // The lobby's track (v4 rework: a downloaded CC0 track, streamed).
-  //   this.sound.score.play("lobby");
-  //   // The announcer's recorded lines (v6 2.12), fetched once, a beat after the lobby shows.
-  //   this.sound.voice.prefetch();
-  //   const daily = ensureDaily(this.settings.daily);
-  //   this.stage.setDummy(false);
-  //   this.screens.lobby({
-  //     advertise: this.boardsOpen,
-  //     money: this.moneyNow,
-  //     host: this.host,
-  //     settings: this.settings,
-  //     online: this.onlineAvailability(),
-  //     shop: !!this.shop,
-  //     rank: rankOf(this.rankXp),
-  //     rankSaved: this.settings.rankKnown,
-  //     board: this.rank,
-  //     friends: { ...this.friendCounts(), recent: this.settings.recent.map((r) => r.name) },
-  //     daily: daily.map((def, i) => ({ def, progress: this.settings.daily.progress[i] ?? 0 })),
-  //     mode: this.playMode,
-  //     badge: this.settings.badge && !!this.shop?.owned.has("badge_gold"),
-  //     awards: { wear: badgeOf(this.settings.awards), fresh: this.settings.awards.fresh.length },
-  //     dms: unreadDms(this.settings.dms),
-  //     ...this.lobbyA(),
-  //   });
-  //   this.stage.setFraming("center");
-  // }
-
-
-
-
-
-private showLobby(): void {
+  private showLobby(): void {
     this.screens.avatarPick = this.settings.avatar;
     this.refreshMoney();
     this.sound.score.play("lobby");
@@ -680,51 +629,16 @@ private showLobby(): void {
   }
 
 
-
-
-
   /** v4 Lobby A's parts: the next drop (also full-bleed behind you), this week's rotation, your squad, your loadout. */
-  // private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout"> {
-  //   const drop = nextDrop();
-  //   this.stage.setBackdrop(drop.url);
-  //   this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
-  //   if (!this.tryFig) this.stage.setFigurine(this.wornFig());
-  //   const pick = this.ffaPick();
-  //   const rotation = (familyOn("ffa") ? this.content.manifest.rotation : [])
-  //     .filter(modeOn)
-  //     .map((id) => this.content.manifest.modes.find((d) => d.id === id))
-  //     .filter((d): d is NonNullable<typeof d> => !!d)
-  //     .map((d) => ({ name: d.name.en, url: artForMap(d.map).url, on: d.id === pick?.id }));
-  //   const me = this.seatId ?? this.net?.id ?? "";
-  //   const squad = this.party ? this.party.members.map((m) => ({ name: m.name, me: m.id === me })) : [{ name: this.host.player.name || "You", me: true }];
-  //   const kit = KITS[this.myLook().hoodie % KITS.length];
-  //    return { drop, rotation, squad, loadout: { kit: kit.id[0].toUpperCase() + kit.id.slice(1), armour: 0, dead: !familyOn("survival") ? "" : RUN_WEAPON_NAME[this.settings.runWeapon] ?? "Pistol" } };
-  // }
-
-
-
-
-private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "modes" | "selectedMode" | "fill" | "career" | "friendsList"> {
-    // const drop = nextDrop();
-    // this.stage.setBackdrop(drop.url);
-    // this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
-    // if (!this.tryFig) this.stage.setFigurine(this.wornFig());
-
-
-
-
-const drop = nextDrop();
+  private lobbyA(): Pick<LobbyState, "drop" | "rotation" | "squad" | "loadout" | "modes" | "selectedMode" | "fill" | "career" | "friendsList"> {
+    const drop = nextDrop();
     // Clean Ops lobby: the biome-harbour hero art behind the 3D lineup.
     const LOBBY_BACKDROP = "concepts/img/biome-harbour.webp";
     this.stage.setBackdrop(LOBBY_BACKDROP);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
     if (!this.tryFig) this.stage.setFigurine(this.wornFig());
 
-
-
-
-
-  // Rotation (unchanged).
+    // Rotation (unchanged).
     const pick = this.ffaPick();
     const rotation = (familyOn("ffa") ? this.content.manifest.rotation : [])
       .filter(modeOn)
@@ -1187,7 +1101,7 @@ const drop = nextDrop();
       this.screens.playFfa({
         mode: this.playMode,
         online: this.onlineAvailability(),
-        // lagosLife: !!this.host.matches && modeOn("flag-duel"),
+        // The owner's choice (3ee9388): the Lagos Life button always shows; outside Lagos Life its menu says why it can't stake.
         lagosLife: true,
         error: this.playError,
         connecting: this.connecting,
@@ -1308,12 +1222,6 @@ const drop = nextDrop();
   }
 
   /** Connect, then run `then` (or show the error on the play screen). */
-  // private online(then: (net: NetClient) => void): void {
-  //   const net = this.ensureNet();
-  //   if (!net) return;
-
-
-  /** Connect, then run `then` (or show the error on the play screen). */
   private online(then: (net: NetClient) => void): void {
     const net = this.ensureNet();
     if (!net) {
@@ -1346,12 +1254,37 @@ const drop = nextDrop();
 
   private showMatchMenu(): void {
     this.frame("full");
-    this.screens.matchMenu(this.vStake, this.vSeats, this.vError, this.vBusy);
+    if (!this.host.matches) this.vClosed = "nohost";
+    this.screens.matchMenu(this.vStake, this.vSeats, this.vError, this.vBusy, this.vClosed, import.meta.env.DEV);
+    // Once a visit: ask Lagos Life whether this game's matches are on (a game it hasn't switched on is refused).
+    const mh = this.host.matches;
+    if (mh && !this.vProbed) {
+      this.vProbed = true;
+      mh.current().then(
+        () => {
+          if (this.vClosed === "closed") {
+            this.vClosed = null;
+            if (this.screens.name === "vmenu") this.showMatchMenu();
+          }
+        },
+        (e) => {
+          const code = errorCode(e);
+          if (code === "error" || code === "not_available") {
+            this.vClosed = "closed";
+            if (this.screens.name === "vmenu") this.showMatchMenu();
+          }
+        },
+      );
+    }
   }
 
   /** create / quick / join through the world. Stakes go on the world's own sheet. */
   private async matchCall(run: () => Promise<MatchView>): Promise<void> {
     if (this.vBusy) return;
+    if (!this.host.matches || this.vClosed) {
+      this.showMatchMenu();
+      return;
+    }
     this.vBusy = true;
     this.vError = null;
     this.showMatchMenu();
@@ -1362,12 +1295,9 @@ const drop = nextDrop();
     } catch (e) {
       this.vBusy = false;
       const code = errorCode(e);
-      this.vError =
-        code === "cancelled"
-          ? "No wahala. Nothing was staked."
-          : code === "error" || code === "not_available"
-            ? "Lagos Life matches aren't open for this game yet. Try a friendly match for now."
-            : errorText(e);
+      // (Matches not switched on: said calmly on the menu itself, not as an error.)
+      if (code === "error" || code === "not_available") this.vClosed = "closed";
+      this.vError = code === "cancelled" ? "No wahala. Nothing was staked." : code === "error" || code === "not_available" ? null : errorText(e);
       if (this.screens.name === "vmenu") this.showMatchMenu();
     }
   }
@@ -1644,43 +1574,13 @@ const drop = nextDrop();
   }
 
 
-  // private showWaiting(text: string): void {
-  //   this.view = "lobby";
-  //   this.stage.setMode("lobby");
-  //   // "Play with friends" has no practice dummy: no 3D object, no button.
-  //   const inFriends = this.playMode === "friends";
-  //   this.stage.setDummy(!inFriends);
-  //   this.stage.setLook(this.myLook(), this.settings.lobbyPose);
-  //   this.stage.setFraming("center");
-  //   this.screens.waiting(text, !inFriends);
-  // }
-
-
   /** The squad room: everyone in it standing around you on the street. */
-  // private showRoom(): void {
-  //   const net = this.net;
-  //   if (!net || !this.room) return;
-  //   this.view = "lobby";
-  //   this.stage.setMode("squad");
-  //   this.stage.setDummy(true);
-  //   this.stage.setLook(this.myLook(), this.settings.lobbyPose);
-  //   const me = this.seatId ?? net.id;
-  //   this.stage.setSquad(this.room.players.filter((p) => p.id !== me).map((p) => ({ id: p.id, name: p.name, look: fromWire(p.look) })));
-  //   this.stage.setFraming("center");
-  //   this.stage.interactive = true;
-  //   this.loop.setFpsCap(30);
-  //   this.screens.room(this.room, me, net.serverNow(), this.onlineError);
-  // }
-
-
   private showRoom(): void {
     const net = this.net;
     if (!net || !this.room) return;
     this.view = "lobby";
     this.stage.setMode("squad");
-    // A private room is "Play with friends": the practice dummy is off there.
-    // this.stage.setDummy(this.room.kind !== "private");
-    // Multiplayer: no dummy anywhere (button removed in screens.ts).
+    // No practice dummy in any room (its button went in the redesign).
     this.stage.setDummy(false);
     this.stage.setLook(this.myLook(), this.settings.lobbyPose);
     const me = this.seatId ?? net.id;
@@ -2101,21 +2001,6 @@ const drop = nextDrop();
       case "emotes":
         this.showEmotes();
         break;
-      // case "emote-pick": {
-      //   const id = d.id as EmoteId;
-      //   this.emoteSel = id;
-      //   this.stage.emote(id);
-      //   const e = EMOTE_BY_ID[id];
-      //   const free = !e.pack || this.owned().has(EMOTE_PACK);
-      //   if (this.wheelSlot >= 0 && free) {
-      //     this.settings.wheel[this.wheelSlot] = id;
-      //     this.wheelSlot = -1;
-      //     saveSettings(this.host, this.settings);
-      //     this.wheel.setSlots(this.settings.wheel);
-      //   }
-      //   this.showEmotes();
-      //   break;
-      // }
       case "emote-pick": {
         const id = d.id as EmoteId;
         const e = EMOTE_BY_ID[id];
@@ -2432,20 +2317,6 @@ const drop = nextDrop();
         break;
 
 
-      // case "pick-mode":
-      //   this.playMode = d.mode as PlayMode;
-      //   this.playError = null;
-      //   // If the picked mode needs the server but it isn't there, say so
-      //   // immediately (instead of a silent button that does nothing).
-      //   if ((this.playMode === "new" || this.playMode === "friends") && this.onlineAvailability() !== "ready") {
-      //     this.playError =
-      //       this.onlineAvailability() === "offline"
-      //         ? "You're offline. Connect to the internet to play with other people."
-      //         : "Online play isn't set up in this build. Use Practice.";
-      //   }
-      //   this.showPlay();
-      //   break;
-
       // Clean Ops lobby: the three mode tabs set the family directly.
       case "setmode": {
         const i = Number(d.i);
@@ -2546,20 +2417,11 @@ const drop = nextDrop();
         break;
       case "ffa-tutorial": {
         const def = this.ffaPick();
-        if (this.playMode === "lagos") this.cards.show("flag-duel");
+        if (this.playMode === "lagos") this.cards.show(STAKED_MODE);
         else if (def) this.cards.show(def.id);
         break;
       }
 
-      // case "dummy": {
-      //   // No dummy in "Play with friends": the friends room and its pre-room wait.
-      //   if (this.playMode === "friends" || this.room?.kind === "private") break;
-      //   // The queue mini-game (§10.17): practice shoves while you wait.
-      //   const r = this.stage.shoveDummy();
-      //   this.sound.strike("push", true);
-      //   if (r.down) this.screens.toast(`${t("Down in")} ${r.hits} ${t("shoves")}`);
-      //   break;
-      // }
 
       case "photo": {
         // Photo mode (§3.4 #20): the results away, the camera turning slowly round you; a tap brings them back.
@@ -2646,9 +2508,6 @@ const drop = nextDrop();
         else if (this.host.kind === "web") this.adSheet.intro();
         break;
 
-      // case "money":
-      //   this.screens.toast(this.moneyNow === null ? "Your Lagos Life money shows here once Lagos Life shares it with games." : "Your Lagos Life money.", 3200);
-      //   break;
 
       case "money":
         this.screens.toast(
@@ -2840,6 +2699,12 @@ const drop = nextDrop();
         this.stage.setMode("lobby");
         this.showMatchMenu();
         break;
+      case "vfriendly":
+        // v8 (re-check): staked matches can't run here: a friendly Free For All (online if the server's up, else solo).
+        this.playMode = this.onlineAvailability() === "ready" ? "new" : "solo";
+        this.vError = null;
+        this.showPlay();
+        break;
       case "vstake":
         this.vStake = Number(d.stake) || 0;
         this.showMatchMenu();
@@ -3018,13 +2883,14 @@ const drop = nextDrop();
     if (this.playMode === "lagos") {
       void this.ensureNaija("naija-world");
       const seen = this.settings.ffaSeen.split(",").filter(Boolean);
-      if (!seen.includes("flag-duel")) {
-        this.settings.ffaSeen = [...seen, "flag-duel"].join(",");
+      if (!seen.includes(STAKED_MODE)) {
+        this.settings.ffaSeen = [...seen, STAKED_MODE].join(",");
         saveSettings(this.host, this.settings);
-        this.cards.show("flag-duel", () => this.goFfa());
+        this.cards.show(STAKED_MODE, () => this.goFfa());
         return;
       }
       this.vError = null;
+      this.vProbed = false;
       this.showMatchMenu();
       return;
     }

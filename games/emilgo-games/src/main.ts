@@ -91,20 +91,13 @@ function showArt(): void {
   // the picture would arrive after the lobby and take bandwidth from it.
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   const slow = performance.now() > 2000 || !!conn?.saveData;
-  showHow(!slow);
+  // v8 (re-check): the three how-to pictures are small (58 KB together): shown unless data saver is on (a slow start
+  // left three dark, empty boxes on the welcome screen).
+  showHow(!conn?.saveData);
   if (slow) return;
   // v4 Welcome A: this week's place, full-bleed (lobby B's background), named top right.
 
 
-  // const drop = nextDrop();
-
-
-  // const img = new Image();
-  // img.onload = () => {
-  //   art.style.backgroundImage = `url(${img.src})`;
-  //   art.classList.add("in");
-  // };
-  // img.src = drop.url;
 }
 
 function fail(title: string, message: string): void {
