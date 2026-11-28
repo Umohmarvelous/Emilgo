@@ -17,7 +17,8 @@ trap 'rm -rf "$SRC" "$OUT"' EXIT
 git -C "$G" archive --format=tar HEAD . | tar -x -C "$SRC"
 ln -s "$G/node_modules" "$SRC/node_modules"
 # BUILD=web (the default): the game on its own, split (the matches' code loads
-# after the lobby), no Lagos Life SDK. BUILD=lagoslife: the build Lagos Life
+# after the lobby); v9: the Vatar SDK tag is kept, so this site also works as the
+# Game URL in the Vatar sandbox. BUILD=lagoslife: the build Lagos Life
 # frames (its SDK tag included); use it for the site registered as the Game URL.
 BUILD="${BUILD:-web}"
 if [ "$BUILD" = "lagoslife" ]; then MODE=production; else MODE=web; fi

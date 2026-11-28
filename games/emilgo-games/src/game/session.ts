@@ -272,7 +272,6 @@ export class Game {
    * when Lagos Life answers that matches aren't switched on for this game; null: they can run (or not asked yet).
    */
   private vClosed: "nohost" | "closed" | null = null;
-  private vProbed = false;
   private vPlaying: string | null = null;
   private vRetries = 0;
   private vOutcome: string | null = null;
@@ -1265,32 +1264,15 @@ export class Game {
     this.frame("full");
     if (!this.host.matches) this.vClosed = "nohost";
     this.screens.matchMenu(this.vStake, this.vSeats, this.vError, this.vBusy, this.vClosed, import.meta.env.DEV);
-    // Once a visit: ask Lagos Life whether this game's matches are on (a game it hasn't switched on is refused).
-    const mh = this.host.matches;
-    if (mh && !this.vProbed) {
-      this.vProbed = true;
-      mh.current().then(
-        () => {
-          if (this.vClosed === "closed") {
-            this.vClosed = null;
-            if (this.screens.name === "vmenu") this.showMatchMenu();
-          }
-        },
-        (e) => {
-          const code = errorCode(e);
-          if (code === "error" || code === "not_available") {
-            this.vClosed = "closed";
-            if (this.screens.name === "vmenu") this.showMatchMenu();
-          }
-        },
-      );
-    }
+    // v9: no up-front probe. A failed match.current() (startup, a slow world, or the SDK's catch-all "error") used to
+    // lock every button, so Create never reached Vatar, even in the sandbox, where test matches always work
+    // (docs, Multiplayer matches). Each tap now asks Vatar itself and the menu shows what it actually answered.
   }
 
   /** create / quick / join through the world. Stakes go on the world's own sheet. */
   private async matchCall(run: () => Promise<MatchView>): Promise<void> {
     if (this.vBusy) return;
-    if (!this.host.matches || this.vClosed) {
+    if (!this.host.matches) {
       this.showMatchMenu();
       return;
     }
@@ -1304,9 +1286,17 @@ export class Game {
     } catch (e) {
       this.vBusy = false;
       const code = errorCode(e);
-      // (Matches not switched on: said calmly on the menu itself, not as an error.)
-      if (code === "error" || code === "not_available") this.vClosed = "closed";
-      this.vError = code === "cancelled" ? "No wahala. Nothing was staked." : code === "error" || code === "not_available" ? null : errorText(e);
+      // The v1 SDK turns not_available (matches not approved for this version) into "error": the menu says both,
+      // calmly, and keeps every button live so the next tap asks again. Sandbox (test) matches always work.
+      if (code === "error" || code === "not_available") this.vClosed = this.host.mode === "test" ? null : "closed";
+      this.vError =
+        code === "cancelled"
+          ? "No wahala. Nothing was staked."
+          : code === "error" || code === "not_available"
+            ? this.host.mode === "test"
+              ? `Vatar answered "${code}". In the sandbox test matches always work: check that the game is listed as multiplayer in your dashboard, then try again.`
+              : null
+            : errorText(e);
       if (this.screens.name === "vmenu") this.showMatchMenu();
     }
   }
@@ -2900,7 +2890,7 @@ export class Game {
         return;
       }
       this.vError = null;
-      this.vProbed = false;
+      this.vClosed = null;
       this.showMatchMenu();
       return;
     }

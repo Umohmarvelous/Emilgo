@@ -4,7 +4,7 @@
 # NOT send X-Frame-Options: DENY or SAMEORIGIN (Vatar docs, Quick start 02).
 
 /*
-  Content-Security-Policy: frame-ancestors https://lagoslife.app https://www.lagoslife.app https://naijalife.app https://www.naijalife.app https://lagoslife.eliysites.com
+  Content-Security-Policy: frame-ancestors https://vatarverse.com https://www.vatarverse.com https://lagoslife.app https://www.lagoslife.app https://naijalife.app https://www.naijalife.app https://lagoslife.eliysites.com
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()

@@ -23,7 +23,7 @@ export const VATAR_ERROR_TEXT: Record<string, string> = {
   limit: "That's over a stake limit for today.",
   not_found: "No open match with that code.",
   not_open: "That match is full, started or over.",
-  not_multiplayer: "Matches aren't on for this game.",
+  not_multiplayer: "This game isn't listed as multiplayer on Vatar yet.",
   bad_request: "That request didn't go through. Try again.",
   error: "Something went wrong on Lagos Life's side. Try again.",
 };

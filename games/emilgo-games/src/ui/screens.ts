@@ -1839,12 +1839,13 @@ export class Screens {
 
   matchMenu(stake: number, seats: number, error: string | null, busy: boolean, closed: "nohost" | "closed" | null = null, dev = false): void {
     // v8 (re-check): staked matches that can't run here say so up front, calmly, and offer a friendly match.
-    const off = busy || closed ? "disabled" : "";
+    // v9: only "no Vatar here at all" disables the buttons; "not open yet" still lets the player ask again.
+    const off = busy || closed === "nohost" ? "disabled" : "";
     const why =
       closed === "nohost"
         ? `<div class="status vclosed"><b>Staked matches run inside Lagos Life.</b> Open LOOTLINE from Lagos Life to stake your game money against other players.${dev ? " Testing here? Start the fake platform (server/scripts/mockvatar.ts, port 8790) and open the game with ?mockvatar." : ""}</div>`
         : closed === "closed"
-          ? `<div class="status vclosed"><b>Not open yet.</b> Lagos Life hasn't switched staked matches on for LOOTLINE. They open here as soon as it does.</div>`
+          ? `<div class="status vclosed"><b>Not open yet.</b> Lagos Life hasn't switched matches on for this version of LOOTLINE. They open here as soon as it does: tap again any time, or play a friendly.</div>`
           : "";
     const chips = STAKES.map((n) => `<button class="chip ${n === stake ? "on" : ""}" data-act="vstake" data-stake="${n}" ${off}>${n === 0 ? "Free" : naira(n)}</button>`).join("");
     const segs = [2, 3, 4].map((n) => `<button class="${n === seats ? "on" : ""}" data-act="vseats" data-seats="${n}" ${off}>${n} players</button>`).join("");

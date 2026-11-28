@@ -293,7 +293,7 @@ export const ERROR_TEXT: Record<ErrorCode, string> = {
   started: "That round has already started.",
   rate: "Easy! Too many taps. Try again small.",
   busy: "The server is busy. Try again in a moment.",
-  vatar_off: "Lagos Life matches aren't switched on for this game yet.",
+  vatar_off: "The game server has no Vatar keys yet (VATAR_SECRET and VATAR_RESULTS_SECRET), so it can't referee this match. Every stake goes back automatically.",
   verify: "Lagos Life couldn't confirm who you are. Try again.",
   not_in_match: "You're not in that match.",
   match_state: "That match isn't being played right now.",

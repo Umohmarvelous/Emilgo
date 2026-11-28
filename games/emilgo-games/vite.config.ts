@@ -5,7 +5,9 @@
 //                                             the EMILGO app embeds (offline play)
 //   vite build --mode web     → dist-web/      the game on its own web site: split
 //                                             like dist/ (the matches' code comes
-//                                             after the lobby), no Lagos Life SDK
+//                                             after the lobby). v9: the Vatar SDK tag
+//                                             stays, so the same site works when the
+//                                             Vatar sandbox frames it (it acts only framed)
 //
 // The Lagos Life build must be served with the frame-ancestors header below and
 // never with X-Frame-Options DENY/SAMEORIGIN (docs, Quick start 02). The dev and
@@ -17,7 +19,7 @@ import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 
 export const FRAME_ANCESTORS =
-  "frame-ancestors https://lagoslife.app https://www.lagoslife.app https://naijalife.app https://www.naijalife.app https://lagoslife.eliysites.com";
+  "frame-ancestors https://vatarverse.com https://www.vatarverse.com https://lagoslife.app https://www.lagoslife.app https://naijalife.app https://www.naijalife.app https://lagoslife.eliysites.com";
 
 /** The EMILGO copy never talks to Lagos Life: drop the SDK tag entirely. */
 function stripVatarSdk(): Plugin {
@@ -191,6 +193,6 @@ export default defineConfig(({ mode }) => {
     },
     // The app's single file has no public/ (the link card and the site's headers are the site's).
     ...(emilgo ? { publicDir: false as const } : {}),
-    plugins: emilgo ? [stripVatarSdk(), stripSiteLinks(), singleFile()] : web ? [stripVatarSdk(), preloadScans(), siteAssets(), siteMeta()] : [preloadScans(), siteAssets(), siteMeta()],
+    plugins: emilgo ? [stripVatarSdk(), stripSiteLinks(), singleFile()] : web ? [preloadScans(), siteAssets(), siteMeta()] : [preloadScans(), siteAssets(), siteMeta()],
   };
 });
