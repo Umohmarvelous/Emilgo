@@ -37,7 +37,7 @@ const decode = async (buf: Uint8Array) => {
   return { width: r.info.width, height: r.info.height, data: new Uint8Array(r.data) };
 };
 
-/** One atlas: 4 × 2 tiles of `tile` px from the library's pictures (a fill where one is missing). */
+/** One atlas: 4 across, as many rows as it needs (walls 3, ground 2), `tile` px each, from the library's pictures (a fill where one is missing). */
 async function compose(names: (string | null)[], kind: "a" | "n", tile: number, fill: { r: number; g: number; b: number }): Promise<Buffer | null> {
   const layers: sharp.OverlayOptions[] = [];
   let found = 0;
@@ -50,7 +50,7 @@ async function compose(names: (string | null)[], kind: "a" | "n", tile: number, 
     layers.push({ input: await sharp(file).resize(tile, tile).toBuffer(), left: (i % 4) * tile, top: Math.floor(i / 4) * tile });
   }
   if (!found) return null;
-  return sharp({ create: { width: tile * 4, height: tile * 2, channels: 3, background: fill } }).composite(layers).png().toBuffer();
+  return sharp({ create: { width: tile * 4, height: tile * Math.max(2, Math.ceil(names.length / 4)), channels: 3, background: fill } }).composite(layers).png().toBuffer();
 }
 
 const made: Record<string, { file: string; kb: number }> = {};

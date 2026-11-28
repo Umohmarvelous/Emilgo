@@ -240,8 +240,10 @@ async function main() {
       const r = await evaluate(s.saveEval);
       const m = /^data:[^;]+;base64,(.*)$/.exec(String(r.value ?? ""));
       if (m) {
-        writeFileSync(s.file, Buffer.from(m[1], "base64"));
-        console.log(`saved ${s.file} (${Math.round(Buffer.byteLength(m[1], "base64") / 1024)} KB)`);
+        // A bare name lands in the run's out dir.
+        const file = s.file.startsWith("/") ? s.file : join(outDir, s.file);
+        writeFileSync(file, Buffer.from(m[1], "base64"));
+        console.log(`saved ${file} (${Math.round(Buffer.byteLength(m[1], "base64") / 1024)} KB)`);
       } else console.log(`saveEval failed: ${JSON.stringify(r.error ?? r.value).slice(0, 200)}`);
     }
     // {"heap": 25}: what's holding the JS heap now, by the function that allocated it (the top 25).

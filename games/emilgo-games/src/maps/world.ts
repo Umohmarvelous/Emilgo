@@ -85,7 +85,7 @@ export interface World {
   dispose(): void;
 }
 
-const TEX: Record<TexKind, Painter> = { brick, plaster, glass: glassFacade, concrete, wood, mud, thatch, zinc };
+const TEX: Record<TexKind, Painter> = { brick, plaster, glass: glassFacade, concrete, wood, mud, thatch, zinc, apartment: plaster, factory: brick };
 /** Ground and wall textures per tier (SPEC-V2 §6.3: 256 / 512 / 1024). */
 const TEX_SIZE = [256, 512, 1024] as const;
 

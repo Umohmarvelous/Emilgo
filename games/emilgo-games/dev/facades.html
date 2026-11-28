@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- v9, dev only: bakes the apartment and factory facade textures from Poly Haven's modular kits (tools/assets/facades.mjs
+     says how). One 3 m bay of each, square on: the lit colour (aptA, facA) and the relief as normals (aptN, facN). -->
+<html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as T from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+const S = 1024;
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(S, S); r.setPixelRatio(1); r.outputColorSpace = T.SRGBColorSpace; document.body.append(r.domElement);
+const load = (id) => new GLTFLoader().loadAsync(`/tools/assets/in/${id}/${id}.gltf`);
+const out = {};
+async function bay(id, windowName, key, tall = 3) {
+  const g = await load(id);
+  const win = g.scene.getObjectByName(windowName);
+  const at = win.position.clone();
+  const grp = new T.Group();
+  // Every piece at the window's spot: the wall with its hole, the window, its frame.
+  for (const o of [...g.scene.children]) if (o.position.distanceTo(at) < 0.01) { const c = o.clone(); c.position.sub(at); grp.add(c); }
+  const box = new T.Box3().setFromObject(grp);
+  console.log(key, grp.children.map((c) => c.name).join(","), JSON.stringify(box));
+  const sc = new T.Scene();
+  sc.add(grp);
+  const cx = (box.min.x + box.max.x) / 2;
+  const y0 = box.min.y, y1 = y0 + tall;
+  // Looking at the front (+z) face, square on.
+  const cam = new T.OrthographicCamera(cx - 1.5, cx + 1.5, y1, y0, 0.01, 50);
+  cam.position.set(0, 0, 10); cam.lookAt(0, 0, 0); cam.position.set(0, 0, 10);
+  // Albedo with soft light: a bright sky, the sun high and a little to the left (the recesses keep a little shade).
+  const hemi = new T.HemisphereLight(0xffffff, 0x9a9890, 2.2); sc.add(hemi);
+  const sun = new T.DirectionalLight(0xffffff, 1.0); sun.position.set(-3, 6, 8); sc.add(sun);
+  sc.background = new T.Color(0x808080);
+  r.render(sc, cam);
+  out[key + "A"] = r.domElement.toDataURL("image/png");
+  // The relief: view-space normals (the camera looks down −z, so they're the wall's tangent-space normals).
+  const keep = new Map();
+  grp.traverse((o) => { if (o.isMesh) { keep.set(o, o.material); o.material = new T.MeshNormalMaterial(); } });
+  sc.background = new T.Color(0x8080ff);
+  r.outputColorSpace = T.LinearSRGBColorSpace;
+  r.render(sc, cam);
+  out[key + "N"] = r.domElement.toDataURL("image/png");
+  r.outputColorSpace = T.SRGBColorSpace;
+}
+await bay("modular_urban_apartments_facade", "window_centered_large_01", "apt");
+await bay("modular_factory_facade", "window_tall_large_01", "fac");
+window.out = out; window.done = 1;
+</script></body></html>

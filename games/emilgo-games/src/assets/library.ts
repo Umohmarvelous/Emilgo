@@ -19,7 +19,9 @@ export type TexName =
   | "asphalt" | "asphaltWorn" | "roadDamaged" | "gravel" | "paving" | "cobble" | "grass" | "grassSparse" | "grassLush" | "dirt" | "forest" | "leaves" | "mud"
   | "dryMud" | "sand" | "snow" | "rock" | "cliff" | "darkRock" | "rockWall"
   | "plaster" | "paintedConcrete" | "concrete" | "panels" | "brick" | "planks" | "metal" | "corrugated" | "rust" | "rustSheet" | "roofTiles"
-  | "glassTower" | "glassGrid" | "brickFacade" | "concreteFacade" | "nightOffice" | "nightTower";
+  | "glassTower" | "glassGrid" | "brickFacade" | "concreteFacade" | "nightOffice" | "nightTower"
+  // v9: baked from Poly Haven's modular facade kits (dev/facades.html, tools/assets/facades.mjs).
+  | "aptFacade" | "facFacade";
 
 export type SkyName = "day" | "clear" | "afternoon" | "dusk" | "sunset" | "overcast" | "misty" | "wasteland" | "snowfield" | "high" | "moon" | "night";
 

@@ -32,7 +32,7 @@ import type { Collider } from "../world/camera";
 import { matrixOf, merge, moved, paint, part, type V3, type Xform } from "../world/geo";
 
 export type Level = "mass" | "main" | "detail" | "foliage" | "glow";
-export type TexKind = "brick" | "plaster" | "glass" | "concrete" | "wood" | "mud" | "thatch" | "zinc";
+export type TexKind = "brick" | "plaster" | "glass" | "concrete" | "wood" | "mud" | "thatch" | "zinc" | "apartment" | "factory";
 
 export const CHUNK = 50;
 /** First chunk's near edge (behind the start). */
@@ -163,8 +163,9 @@ export class Kit {
     this.put(part(BOX, color, { p, r, s: size }), "glow", p[2]);
   }
 
-  /** A textured box: UVs in metres / `tile` so the pattern keeps its size. */
-  texBox(kind: TexKind, tint: string | number, size: V3, p: V3, tile = 4, r?: V3): void {
+  /** A textured box: UVs in metres / `tile` so the pattern keeps its size (v9: [across, up] for a facade's bay and storey). */
+  texBox(kind: TexKind, tint: string | number, size: V3, p: V3, tile: number | readonly [number, number] = 4, r?: V3): void {
+    const [tu, tv] = typeof tile === "number" ? [tile, tile] : tile;
     const g = BOX.clone();
     const uv = g.attributes.uv as Float32BufferAttribute;
     const [sx, sy, sz] = size;
@@ -173,7 +174,8 @@ export class Kit {
     for (let f = 0; f < 6; f++) {
       for (let v = 0; v < 4; v++) {
         const i = f * 4 + v;
-        uv.setXY(i, uv.getX(i) * (dims[f][0] / tile), uv.getY(i) * (dims[f][1] / tile));
+        // (The top and bottom faces take the bay's width both ways.)
+        uv.setXY(i, uv.getX(i) * (dims[f][0] / tu), uv.getY(i) * (dims[f][1] / (f === 2 || f === 3 ? tu : tv)));
       }
     }
     const ng = g.toNonIndexed();

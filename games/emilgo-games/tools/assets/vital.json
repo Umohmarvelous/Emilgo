@@ -878,6 +878,39 @@
         0.025
       ],
       "error": 0.03
+    },
+    {
+      "id": "modular_urban_apartments_facade",
+      "source": "polyhaven",
+      "use": "facade",
+      "lods": [
+        0.6,
+        0.25,
+        0.1
+      ],
+      "error": 0.002
+    },
+    {
+      "id": "modular_factory_facade",
+      "source": "polyhaven",
+      "use": "facade",
+      "lods": [
+        0.6,
+        0.25,
+        0.1
+      ],
+      "error": 0.002
+    },
+    {
+      "id": "modular_chainlink_fence",
+      "source": "polyhaven",
+      "use": "fence",
+      "lods": [
+        0.6,
+        0.25,
+        0.1
+      ],
+      "error": 0.002
     }
   ]
 }

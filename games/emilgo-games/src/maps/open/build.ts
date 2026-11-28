@@ -58,7 +58,7 @@ import { merge, type V3 } from "../../world/geo";
 import { canvasTexture, concrete, glassFacade, mud, plaster, thatch, wood, zinc, brick, sand, type Painter } from "../../world/tex";
 import { Sky } from "../sky";
 import type { TexKind } from "../kit";
-import { emptyChunk, PrefabKit, TEX_KINDS, TEX_STRIDE, type OpenChunk, type TreeAt } from "./art";
+import { ATLAS_ROWS, emptyChunk, PrefabKit, TEX_KINDS, TEX_STRIDE, type OpenChunk, type TreeAt } from "./art";
 import { EDGE, GUTTER, layoutSpace, pondRadius, type GroundKind, type OpenLayout, type Pond } from "./naija";
 import { sky as librarySky, texAlbedo, texSet, texSize, type SkyName, type TexName } from "../../assets/library";
 import { modelFor, type CdnModel } from "../../assets/cdn";
@@ -109,7 +109,7 @@ export interface OpenWorld {
   dispose(): void;
 }
 
-const PAINTERS: Record<TexKind, Painter> = { plaster, concrete, brick, wood, mud, zinc, glass: glassFacade, thatch };
+const PAINTERS: Record<TexKind, Painter> = { plaster, concrete, brick, wood, mud, zinc, glass: glassFacade, thatch, apartment: plaster, factory: brick };
 
 // ── The atlas ─────────────────────────────────────────────────────────────────
 
@@ -121,13 +121,13 @@ const PAINTERS: Record<TexKind, Painter> = { plaster, concrete, brick, wood, mud
 function* atlasTexture(tile: number, lib: WorldLibrary | null): Generator<void, { map: CanvasTexture; normal: CanvasTexture | null }> {
   const c = document.createElement("canvas");
   c.width = tile * 4;
-  c.height = tile * 2;
+  c.height = tile * ATLAS_ROWS;
   const g = c.getContext("2d")!;
   const nc = lib?.walls.some((w) => w?.n) ? document.createElement("canvas") : null;
   const ng = nc?.getContext("2d") ?? null;
   if (nc && ng) {
     nc.width = tile * 4;
-    nc.height = tile * 2;
+    nc.height = tile * ATLAS_ROWS;
     ng.fillStyle = "rgb(128,128,255)";
     ng.fillRect(0, 0, nc.width, nc.height);
   }
@@ -398,7 +398,7 @@ function atlasMaterial(spec: TierSpec, map: Texture, normal: Texture | null = nu
           {
             vec3 tn = textureGrad(uWallN, gAuv, gDx, gDy).xyz * 2.0 - 1.0;
             vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
-            vec2 st0 = gDx * vec2(4.0, 2.0), st1 = gDy * vec2(4.0, 2.0);
+            vec2 st0 = gDx * vec2(4.0, ${ATLAS_ROWS.toFixed(1)}), st1 = gDy * vec2(4.0, ${ATLAS_ROWS.toFixed(1)});
             vec3 N = normal;
             vec3 q1perp = cross(q1, N), q0perp = cross(N, q0);
             vec3 T = q1perp * st0.x + q0perp * st1.x;
@@ -417,15 +417,15 @@ function atlasMaterial(spec: TierSpec, map: Texture, normal: Texture | null = nu
         vec2 tileAt = vec2(mod(kind, 4.0), floor(kind / 4.0));
         vec2 inset = vec2(0.5 / ${(map.image as HTMLCanvasElement).width.toFixed(1)}, 0.5 / ${(map.image as HTMLCanvasElement).height.toFixed(1)});
         vec2 f = clamp(fract(local), inset * 4.0, 1.0 - inset * 4.0);
-        // Row 0 is the canvas's top half (flipY: v = 1 at the top).
-        vec2 auv = vec2((tileAt.x + f.x) / 4.0, (1.0 - tileAt.y + f.y) / 2.0);
-        vec4 sampledDiffuseColor = textureGrad(map, auv, dFdx(local) / vec2(4.0, 2.0), dFdy(local) / vec2(4.0, 2.0));
+        // Row 0 is the canvas's top row (flipY: v = 1 at the top).
+        vec2 auv = vec2((tileAt.x + f.x) / 4.0, (${(ATLAS_ROWS - 1).toFixed(1)} - tileAt.y + f.y) / ${ATLAS_ROWS.toFixed(1)});
+        vec4 sampledDiffuseColor = textureGrad(map, auv, dFdx(local) / vec2(4.0, ${ATLAS_ROWS.toFixed(1)}), dFdy(local) / vec2(4.0, ${ATLAS_ROWS.toFixed(1)}));
         diffuseColor *= sampledDiffuseColor;
-        ${normal && spec.pbr ? "gAuv = auv; gDx = dFdx(local) / vec2(4.0, 2.0); gDy = dFdy(local) / vec2(4.0, 2.0);" : ""}
+        ${normal && spec.pbr ? `gAuv = auv; gDx = dFdx(local) / vec2(4.0, ${ATLAS_ROWS.toFixed(1)}); gDy = dFdy(local) / vec2(4.0, ${ATLAS_ROWS.toFixed(1)});` : ""}
       #endif`,
     );
   };
-  m.customProgramCacheKey = () => (normal && spec.pbr ? "open-atlas-n" : "open-atlas");
+  m.customProgramCacheKey = () => (normal && spec.pbr ? `open-atlas-n${ATLAS_ROWS}` : `open-atlas${ATLAS_ROWS}`);
   return m;
 }
 
@@ -1289,6 +1289,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   // v9: the Family House models stand in for the drawn houses (their garden walls and gates still drawn).
   const houseSet = lib?.houses ?? null;
   kit.houses = !!houseSet;
+  // v9: the baked facades, when the library's atlas carries them (the baked KTX2 one, or the pictures).
+  kit.facades = !!lib && (!!lib.atlases?.walls || !!lib.walls[TEX_KINDS.indexOf("apartment")]);
   const housesIn: Placement[][] = [];
   let houseMat: Material | null = null;
   let drawn0 = 0;

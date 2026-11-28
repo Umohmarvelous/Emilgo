@@ -1,0 +1,22 @@
+[
+ {
+  "until": "window.done===1",
+  "timeout": 60000
+ },
+ {
+  "saveEval": "window.out.aptA",
+  "file": "aptA.png"
+ },
+ {
+  "saveEval": "window.out.aptN",
+  "file": "aptN.png"
+ },
+ {
+  "saveEval": "window.out.facA",
+  "file": "facA.png"
+ },
+ {
+  "saveEval": "window.out.facN",
+  "file": "facN.png"
+ }
+]

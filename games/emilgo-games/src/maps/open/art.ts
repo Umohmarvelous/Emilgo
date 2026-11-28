@@ -14,8 +14,10 @@ import { Kit, type Chunk, type Level, type TexKind } from "../kit";
 import { merge, part, type V3 } from "../../world/geo";
 import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, PINE_CLEAR, propOf, shopsP, storeyP, type Part, type Placement } from "./prefabs";
 
-/** The atlas's tiles, in order (4 × 2). */
-export const TEX_KINDS: TexKind[] = ["plaster", "concrete", "brick", "wood", "mud", "zinc", "glass", "thatch"];
+/** The atlas's tiles, in order (4 across; v9: 4 × 3). */
+export const TEX_KINDS: TexKind[] = ["plaster", "concrete", "brick", "wood", "mud", "zinc", "glass", "thatch", "apartment", "factory"];
+/** The atlas's rows of four tiles (v9: three: the apartment and factory facades on the third). */
+export const ATLAS_ROWS = Math.ceil(TEX_KINDS.length / 4);
 /** The UV's integer offset per atlas tile. */
 export const TEX_STRIDE = 1000;
 
@@ -25,6 +27,8 @@ export const TEX_STRIDE = 1000;
  * grey, stone, sand, slate, pale blue-grey, off-white.
  */
 export const WALLS = ["#eeeeec", "#d6d6d4", "#cfc8bc", "#d8d0c0", "#e0d8c8", "#b8bcc0", "#c8d0d8", "#f2f0ea"];
+/** v9: the apartment facade's renders (its baked picture is near white): cream, peach, pale blue, butter, stone, white, sage, sand. */
+const RENDERS = ["#efe2c6", "#ecd2bc", "#cdd8e2", "#ece2b2", "#d6d0c6", "#f2f0ea", "#d4dcc8", "#e2d2b4"];
 /** Metal roofs: charcoal and dark greys. */
 const ZINC = ["#5a5e62", "#4c5054", "#64686c", "#46494c"];
 const TILES = "#5a5c60";
@@ -72,6 +76,8 @@ export class PrefabKit extends Kit {
   skip: ReadonlySet<string> = new Set();
   /** v9: the Family House models stand in for the drawn houses (build.ts): only their garden walls and gates are drawn here. */
   houses = false;
+  /** v9: the library's baked facades are in the atlas (apartment, factory): blocks wear them instead of drawn windows. */
+  facades = false;
   /** The props (by table index) whose CC0 model is drawn instead (build.ts): the rest get a plain box for their solid. */
   props: ReadonlySet<number> = new Set();
   readonly localLamps: V3[] = [];
@@ -153,7 +159,7 @@ export class PrefabKit extends Kit {
 // ── Shared pieces ─────────────────────────────────────────────────────────────
 
 /** A part drawn as itself: a box (textured or plain) or a flight of stairs. */
-function solidPart(k: PrefabKit, q: Part, look: { tex?: TexKind; color: string; tile?: number; level?: Level }): void {
+function solidPart(k: PrefabKit, q: Part, look: { tex?: TexKind; color: string; tile?: number | readonly [number, number]; level?: Level }): void {
   if (q.kind === "ramp") {
     stairs(k, q, look.color);
     return;
@@ -362,10 +368,16 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       const wall = WALLS[q.wall];
       const bx = q.stairs ? -0.8 : 0;
       const h = q.floors * q.fh + 0.3;
-      solidPart(k, ps[0], { tex: "plaster", color: wall });
-      facade(k, bx, 0, q.w, q.d, q.floors, q.fh, { night, shopFront: q.shop ? Math.max(2, Math.floor(q.w / 4)) : 0, bars: true });
-      // A band between floors.
-      for (let f = 1; f < q.floors; f++) k.box("#d8d0c0", [q.w + 0.12, 0.22, q.d + 0.12], [bx, f * q.fh, 0], "main");
+      if (k.facades) {
+        // v9: the apartment facade (Poly Haven's kit, baked), a bay every 3 m, a storey every fh; a shop front below.
+        solidPart(k, ps[0], { tex: "apartment", color: RENDERS[(q.wall + (v >> 5)) % RENDERS.length], tile: [3, q.fh] });
+        if (q.shop) facade(k, bx, 0, q.w, q.d, 1, q.fh, { night, shopFront: Math.max(2, Math.floor(q.w / 4)), bars: true });
+      } else {
+        solidPart(k, ps[0], { tex: "plaster", color: wall });
+        facade(k, bx, 0, q.w, q.d, q.floors, q.fh, { night, shopFront: q.shop ? Math.max(2, Math.floor(q.w / 4)) : 0, bars: true });
+        // A band between floors.
+        for (let f = 1; f < q.floors; f++) k.box("#d8d0c0", [q.w + 0.12, 0.22, q.d + 0.12], [bx, f * q.fh, 0], "main");
+      }
       k.box("#cfc6b4", [q.w + 0.2, 0.2, q.d + 0.2], [bx, h, 0], "main");
       // v4 rework: the outside stair in black steel (a fire escape), the parapet in the wall's own render.
       allParts(k, ps.slice(1), (s) => (s.surface === "metal" ? null : s.kind === "ramp" ? { color: "#2c3034" } : { tex: "plaster", color: wall }));
@@ -396,6 +408,9 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
         // A glass curtain wall (the photo facade's panels run about ten to a tile).
         k.texBox("glass", "#e8eef2", [q.w, h, q.d], [0, h / 2, 0], 16);
         for (let f = 0; f <= q.floors; f += 4) k.box("#b8bcc0", [q.w + 0.15, 0.3, q.d + 0.15], [0, f * 3.3 + 0.2, 0], "main");
+      } else if (k.facades) {
+        // v9: a mid-rise of flats and offices in the apartment facade.
+        solidPart(k, ps[0], { tex: "apartment", color: RENDERS[(q.wall + 3 + (v >> 5)) % RENDERS.length], tile: [3, 3.3] });
       } else {
         solidPart(k, ps[0], { tex: "concrete", color: WALLS[q.wall] });
         facade(k, 0, 0, q.w, q.d, q.floors, 3.3, { night, lit: 0.5 });
@@ -944,7 +959,9 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       break;
     }
     case "warehouse":
-      k.texBox("zinc", "#8a9096", [30, 9, 22], [0, 4.5, 0], 3);
+      // v9: a brick factory hall (the factory facade: tall steel windows, three rows up its 9 m), or a zinc shed.
+      if (k.facades) k.texBox("factory", ["#ffffff", "#e8dcd0", "#d8d0c8"][v % 3], [30, 9, 22], [0, 4.5, 0], [3, 3]);
+      else k.texBox("zinc", "#8a9096", [30, 9, 22], [0, 4.5, 0], 3);
       k.box("#6a7076", [31, 0.5, 23], [0, 9.2, 0], "main");
       k.box("#3a3e42", [8, 6, 0.1], [0, 3, 11.05], "detail");
       break;
