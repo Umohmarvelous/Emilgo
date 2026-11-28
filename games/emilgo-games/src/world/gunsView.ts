@@ -580,7 +580,7 @@ export class GunsView {
       }
     }
 
-    // Loot on the ground: guns turning over their pillar; ammo and plates.
+    // Loot on the ground: guns turning (v9: no pillar of light); ammo and plates still.
     const view = VIEW[tier];
     let ammo = 0;
     let plates = 0;
@@ -602,23 +602,14 @@ export class GunsView {
         _m.compose(_p, _q, _s.set(1.15, 1.15, 1.15));
         mesh.setMatrixAt(n, _m);
         mesh.setColorAt(n, tintOf(p.rarity));
-        if (pillars < this.pillars.instanceMatrix.count) {
-          _m.compose(_p.set(p.x, p.h, p.z), _q.identity(), _s.set(1, 1, 1));
-          this.pillars.setMatrixAt(pillars, _m);
-          this.pillars.setColorAt(pillars++, _c.set(RARITY_HEX[p.rarity]).multiplyScalar(0.45 + p.rarity * 0.08));
-        }
       } else {
         const mesh = p.kind === "ammo" ? this.ammo : this.plates;
         const n = p.kind === "ammo" ? ammo++ : plates++;
         if (n >= mesh.instanceMatrix.count) continue;
-        _q.setFromAxisAngle(_up, p.index * 1.7 + (p.kind === "plate" ? spin * 0.5 : 0));
+        // v9: ammo and plates rest still, no light under them (guns still turn).
+        _q.setFromAxisAngle(_up, p.index * 1.7);
         _m.compose(_p.set(p.x, p.h, p.z), _q, _s.set(1, 1, 1));
         mesh.setMatrixAt(n, _m);
-        if (pillars < this.pillars.instanceMatrix.count) {
-          _m.compose(_p, _q.identity(), _s.set(0.55, 0.45, 1));
-          this.pillars.setMatrixAt(pillars, _m);
-          this.pillars.setColorAt(pillars++, p.kind === "ammo" ? _c.setRGB(0.4, 0.36, 0.18) : _c.setRGB(0.18, 0.32, 0.5));
-        }
       }
     }
     this.finish(this.ammo, ammo);

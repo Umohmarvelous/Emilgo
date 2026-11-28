@@ -1,9 +1,8 @@
 // Items on the ground, loot bags and Airfall crates, drawn (SPEC-V3 §6.2, §7,
 // §10.3). One instanced draw per kind of thing ("one draw per prefab"), only
 // for what is near: beyond the tier's item distance nothing is drawn (the
-// compass points to the nearest). Each item turns and floats over a pillar of
-// light so it reads from across a street, the light in the kind's own colour
-// (v6: GLOW), green for a loot bag while it glows.
+// compass points to the nearest). v9: no pillars of light; small items turn and
+// float, heavy ones rest on the ground (STILL). GLOW stays for the pickup's own light.
 //
 // Airfall: a red flare column stands where the crate will land from the moment
 // it is announced; the crate drops the last few seconds under an Ankara-cloth
@@ -32,8 +31,7 @@ import {
   Vector3,
 } from "three";
 
-import { LOOT } from "../config";
-import { ITEM_DEFS, type ItemId } from "../content/items";
+import type { ItemId } from "../content/items";
 import type { Tier } from "../graphics/tiers";
 import { merge, part } from "./geo";
 import { canvasTexture, shaft } from "./tex";
@@ -56,6 +54,12 @@ const FALL_H = 70;
 type Look = "kola" | "zobo" | "big-bag" | "zone-shield" | "titan-serum" | "map-print" | "smoke-pot" | "decoy-flag" | "talking-drum" | "aso-ebi" | "strength-booster" | "speed-booster" | "med-kit" | "fools-gold" | "bundle";
 const LOOKS: Look[] = ["kola", "zobo", "big-bag", "zone-shield", "titan-serum", "map-print", "smoke-pot", "decoy-flag", "talking-drum", "aso-ebi", "strength-booster", "speed-booster", "med-kit", "fools-gold", "bundle"];
 const lookOf = (k: ItemId): Look => ((LOOKS as string[]).includes(k) ? (k as Look) : "bundle");
+/**
+ * v9 (the owner: "remove the glow in every item ... let every item rotate or some can stay in one position"):
+ * no light pillars any more. Small things (drinks, serums, boosters, the print, the shield, the flag) turn and
+ * float; heavy or flat things (bags, the med kit, cloth, the drum, pots, the pouch, bundles) rest on the ground.
+ */
+const STILL: ReadonlySet<Look> = new Set<Look>(["big-bag", "med-kit", "bundle", "aso-ebi", "talking-drum", "smoke-pot", "fools-gold"]);
 
 /**
  * v6 (the owner: "use other colours for the glow around the items depending on the type"): each kind's light,
@@ -355,12 +359,17 @@ export class ItemsView {
   private readonly view: number;
   private time = 0;
   private readonly counts = new Map<Look, number>();
+  /** v9: how far each look's model reaches below its origin (a resting item sits on the ground). */
+  private readonly foot = new Map<Look, number>();
 
   constructor(tier: Tier) {
     this.view = ITEM_VIEW[tier];
     const solid = new MeshLambertMaterial({ vertexColors: true });
     for (const l of LOOKS) {
-      const m = instanced(itemGeometry(l), solid, MAX_ITEMS);
+      const geo = itemGeometry(l);
+      geo.computeBoundingBox();
+      this.foot.set(l, -(geo.boundingBox?.min.y ?? 0));
+      const m = instanced(geo, solid, MAX_ITEMS);
       this.kinds.set(l, m);
       this.group.add(m);
     }
@@ -425,13 +434,15 @@ export class ItemsView {
       const mesh = this.kinds.get(l)!;
       // v6 (the owner: "make items spin around or move up and down constantly ... like the guns"): turning and
       // floating above the ground like a gun on the ground, the glow pulsing in the item's own colour.
-      _q.setFromAxisAngle(_up, t * 1.6 + i * 1.7);
-      mesh.setMatrixAt(n, _m.compose(_p.set(it.x, it.h + 0.32 + Math.sin(t * 2.4 + i) * 0.09, it.z), _q, _s.set(1.4, 1.4, 1.4)));
+      // v9: no light pillar; small things turn and float, heavy ones rest still on the ground.
+      if (STILL.has(l)) {
+        _q.setFromAxisAngle(_up, i * 1.7);
+        mesh.setMatrixAt(n, _m.compose(_p.set(it.x, it.h + this.foot.get(l)! * 1.3 + 0.01, it.z), _q, _s.set(1.3, 1.3, 1.3)));
+      } else {
+        _q.setFromAxisAngle(_up, t * 1.6 + i * 1.7);
+        mesh.setMatrixAt(n, _m.compose(_p.set(it.x, it.h + 0.32 + Math.sin(t * 2.4 + i) * 0.09, it.z), _q, _s.set(1.4, 1.4, 1.4)));
+      }
       this.counts.set(l, n + 1);
-      // v5: pick-ups catch the eye: a tall shaft you can see from across a street, taller for the rare ones.
-      const g = GLOW[it.kind] ?? GLOW_DEFAULT;
-      const k = 0.85 + 0.15 * Math.sin(t * 3 + i * 0.7);
-      pillar(it.x, it.h, it.z, g[0] * k, g[1] * k, g[2] * k, ITEM_DEFS[it.kind].rare ? 2.4 : 1.7);
     }
     for (const l of LOOKS) {
       const mesh = this.kinds.get(l)!;
@@ -450,11 +461,6 @@ export class ItemsView {
       if (dx * dx + dz * dz > v2 * 1.5) continue;
       _q.setFromAxisAngle(_up, i * 2.1);
       this.bagMesh.setMatrixAt(bags++, _m.compose(_p.set(b.x, b.h, b.z), _q, _s.set(1, 1, 1)));
-      const age = s.elapsed - b.at;
-      if (age < LOOT.bagGlow) {
-        const k = 0.7 + 0.3 * Math.sin(t * 4 + i);
-        pillar(b.x, b.h, b.z, 0.2 * k, 0.9 * k, 0.4 * k, 1.4);
-      }
     }
     this.bagMesh.count = bags;
     this.bagMesh.visible = bags > 0;
