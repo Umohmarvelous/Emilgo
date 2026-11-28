@@ -55,8 +55,8 @@ export function playable(manifest: Manifest, family: Family, o: CatalogOptions):
 }
 
 export interface GameEntry {
-  /** A family of modes, or (v6 max, 3.1) the runner: Horde Dash, played alone, on the phone. */
-  id: Family | "runner";
+  /** A family of modes. */
+  id: Family;
   name: string;
   state: ModeState;
   /** "10 modes", "Unlocks at Pro I". */

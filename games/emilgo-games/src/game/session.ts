@@ -81,7 +81,7 @@ import { Bubbles, ChatPanel, EmoteWheel } from "../ui/social";
 import { CameraRig } from "../world/camera";
 import { Crowd } from "../world/crowd";
 import { Effects } from "../world/fx";
-import { ensureScanLevels, loadOperators, setMaxAnisotropy, warmLook } from "../world/human";
+import { ensureScanLevels, setMaxAnisotropy, warmLook } from "../world/human";
 import { cleanLook, ownedOnly, randomLook, wearProduct, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import type { PoseId } from "../world/human/animator";
 import { LobbyStage, type Framing } from "../world/lobbyStage";
@@ -92,8 +92,6 @@ import { addProgress, ensureDaily, today } from "./progress";
 
 import { badgeOf, countDay, liveRun, nextStreakReward, recordMatch, type AwardState } from "../rank/awards";
 import { initKtx2 } from "../assets/ktx";
-import { dashCp, dashXp } from "./runner/dash";
-import { DashMode, type DashResult } from "../modes/dash";
 import { FIGURINE_BY_ID, figurineLook, type FigurineDef } from "../shop/figurines";
 import { addHistory, myCard, unreadDms } from "../social/profile";
 import { divisionName, type ProfileView } from "../ui/profile";
@@ -227,8 +225,6 @@ export class Game {
   // Naija World (built once per graphics tier, in slices while the menus are
   // up), a start that arrived before the world was ready, your party, the results.
   private gm: FfaMode | null = null;
-  /** v6 max (3.1): Horde Dash, while it runs. */
-  private dash: DashMode | null = null;
   /** The open world for Free For All: Naija World, or (v4) Naija Max, the big world; one at a time. */
   private naija: { tier: Tier; id: string; p: Promise<OpenWorld>; w: OpenWorld | null } | null = null;
   /** Spooky World (Dead Streets), built when a run is first asked for. */
@@ -662,7 +658,7 @@ export class Game {
     const kit = KITS[this.myLook().hoodie % KITS.length];
     const loadout = { kit: kit.id[0].toUpperCase() + kit.id.slice(1), armour: 0, dead: !familyOn("survival") ? "" : RUN_WEAPON_NAME[this.settings.runWeapon] ?? "Pistol" };
 
-    // Mode families for Clean Ops: Free For All · Survival · Horde Dash.
+    // Mode families for Clean Ops: Free For All · Survival.
     const ffaDef = pick;
     const ffaMapId = ffaDef?.map ?? "naija-world";
     const modes = [
@@ -682,16 +678,8 @@ export class Game {
         goal: "Survive the night",
         map: "Spooky World",
       },
-      {
-        tab: "Dash",
-        name: "Horde Dash",
-        line: "Run the street, ahead of the horde",
-        img: artForMap("spooky-world")?.url ?? "",
-        goal: this.settings.dash.score ? `Best ${this.settings.dash.score}` : "Endless",
-        map: "The Dash",
-      },
     ];
-    const selectedMode = this.settings.game === "survival" ? 1 : this.settings.game === "runner" ? 2 : 0;
+    const selectedMode = this.settings.game === "survival" ? 1 : 0;
 
     // Career line.
     const played = this.settings.played || 0;
@@ -1079,15 +1067,9 @@ export class Game {
 
   private showPlay(): void {
     this.frame("full");
-    // v6 max (3.1): Horde Dash beside the families of modes (played alone, on the phone: always on).
-    const list = [...games(this.content.manifest, { xp: this.rankXp }), { id: "runner" as const, name: "Horde Dash", state: "play" as const, sub: "" }];
+    const list = games(this.content.manifest, { xp: this.rankXp });
     // A game switched off in code (FEATURES) can't stay picked: the first one left takes over.
     if (!list.some((g) => g.id === this.settings.game) && list[0]) this.settings.game = list[0].id;
-    if (this.settings.game === "runner") {
-      const d = this.settings.dash;
-      this.screens.playDash({ games: list, error: this.playError, best: d.score ?? 0 });
-      return;
-    }
     if (this.settings.game === "survival") {
       const k = rankOf(this.rankXp).k;
       const st = this.settings;
@@ -1162,7 +1144,6 @@ export class Game {
   /** Stop whatever round is running and put the world back to idle. */
   private endRound(): void {
     this.endFfa();
-    this.endDash();
     this.loop.timeScale = 1;
     this.loop.setStepping(false);
     this.sound.stopSong();
@@ -1201,10 +1182,6 @@ export class Game {
   // ── Fixed step ────────────────────────────────────────────────────────────
 
   private update(dt: number): void {
-    if (this.dash) {
-      this.dash.update(dt);
-      return;
-    }
     if (this.gm) {
       if (!(this.paused && this.mode === "practice")) this.gm.update(dt);
       return;
@@ -1638,11 +1615,6 @@ export class Game {
       return;
     }
 
-    if (this.dash) {
-      this.dash.render(frameDt);
-      this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
-      return;
-    }
     if (this.gm) {
       this.gm.render(frameDt);
       this.updateSocial();
@@ -2322,7 +2294,7 @@ export class Game {
       // Clean Ops lobby: the three mode tabs set the family directly.
       case "setmode": {
         const i = Number(d.i);
-        const games = ["ffa", "survival", "runner"] as const;
+        const games = ["ffa", "survival"] as const;
         if (games[i] && this.settings.game !== games[i]) {
           this.settings.game = games[i];
           saveSettings(this.host, this.settings);
@@ -2384,7 +2356,7 @@ export class Game {
         this.go();
         break;
       case "pick-game":
-        this.settings.game = d.g === "runner" ? "runner" : d.g === "survival" && familyOn("survival") ? "survival" : familyOn("ffa") ? "ffa" : "survival";
+        this.settings.game = d.g === "survival" && familyOn("survival") ? "survival" : familyOn("ffa") ? "ffa" : "survival";
         saveSettings(this.host, this.settings);
         this.showPlay();
         break;
@@ -3110,91 +3082,6 @@ export class Game {
     });
   }
 
-  // ── v6 max (3.1): Horde Dash ────────────────────────────────────────────────
-
-  /** A dash, from the start (Run, or Run again on its end card). */
-  private goDash(): void {
-    this.leaveOnline();
-    this.endRound();
-    this.mode = "practice";
-    if (this.world) this.scene.remove(this.world.group);
-    this.hud.clearCourse();
-    const st = this.settings.dash;
-    void loadOperators().catch(() => {});
-    this.dash = new DashMode(this.modeHost(), {
-      seed: randomSeed(),
-      // v8 (B9): endless: one best, the score (old saves kept times per level: not comparable, not shown).
-      best: st.score ?? 0,
-      onEnd: (r) => this.onDashEnd(r),
-      onAgain: () => this.goDash(),
-      onLeave: () => {
-        this.toLobby();
-        this.showLobby();
-      },
-    });
-    this.paused = false;
-    this.view = "game";
-    this.stage.interactive = false;
-    this.flow.reset("play");
-    this.screens.hide();
-    this.sound.hush(false);
-    this.touch.classList.add("live");
-    this.setActions(false);
-    this.loop.setStepping(true);
-    this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);
-    if (!this.loop.isRunning && !this.hostPaused) this.loop.start();
-    this.board.show(false);
-    this.quick.toggle(false);
-    this.settings.played++;
-    saveSettings(this.host, this.settings);
-    this.rotator.prompt();
-    this.warmScene();
-  }
-
-  /** The dash is over (caught: v8 B9, it's endless): pay CP, the device XP (never the rank), the best, the history. */
-  private onDashEnd(r: DashResult): void {
-    const st = this.settings;
-    const pay = dashCp({ z: r.metres, coins: r.coins });
-    st.cp += pay.cp;
-    // v8 (B9, the owner: "XP but not rank"): the level's XP on this device; the rank ladder never moves for a run.
-    const xp = dashXp({ z: r.metres, coins: r.coins });
-    st.xp += xp;
-    const best = r.score > (st.dash.score ?? 0);
-    if (best) st.dash.score = r.score;
-    let day: ReturnType<typeof countDay> = null;
-    const got = recordMatch(st.awards, {
-      mode: "horde-dash", online: false, ranked: false, won: best, place: best ? 1 : 0, sides: 1, seconds: r.seconds,
-      kills: 0, heads: 0, deaths: 1, treasures: 0, uploads: 0, crates: 0, items: 0, boosters: [], downs: 0, helps: 0, swum: 0, hour: new Date().getHours(),
-    }, (a: AwardState) => (day = countDay(a)));
-    // v7 (2.7): a day streak's reward, if today reached one.
-    const dayCp = (day as ReturnType<typeof countDay>)?.cp ?? 0;
-    st.cp += dayCp;
-    const awardCp = got.reduce((a, u) => a + u.cp, 0) + dayCp;
-    st.cp += awardCp;
-    st.history = addHistory(st.history, { mode: "Horde Dash", won: best, place: 0, sides: 1, kills: 0, cp: pay.cp + awardCp, online: false, at: Date.now() });
-    saveSettings(this.host, st);
-    const parts = [...pay.parts.map((p) => `${t(p.label)} +${p.cp}`), ...(awardCp ? [`${t(got.length > 1 ? "Awards" : "Award")} +${awardCp}`] : [])];
-    this.dash?.showPay(`${pay.cp + awardCp ? `+${pay.cp + awardCp} CP · ${parts.join(" · ")} · ` : ""}+${xp} XP${best ? ` · ${t("New best!")}` : ""}`);
-  }
-
-  private endDash(): void {
-    const d = this.dash;
-    if (!d) return;
-    this.dash = null;
-    d.dispose();
-    if (this.world) {
-      this.scene.add(this.world.group);
-      this.scene.fog = this.world.fog;
-      this.renderer.setClearColor(this.world.clear);
-      this.rig.colliders = this.world.colliders;
-    }
-    this.camera.far = 900;
-    this.camera.updateProjectionMatrix();
-    this.controls.enabled = false;
-    this.setActions(false);
-    this.touch.classList.remove("live");
-  }
-
   /** Free For All is over, or left: put Red Light, Green Light's world back as it was. */
   private endFfa(): void {
     this.ffaWait = null;
@@ -3405,7 +3292,6 @@ export class Game {
 
   /** START on the play screen. */
   private go(): void {
-    if (this.settings.game === "runner") return this.goDash();
     // A saved pick of a game now switched off falls through to one that's on.
     if (this.settings.game === "survival" && familyOn("survival")) return this.goRun();
     if (!familyOn("ffa") && familyOn("survival")) return this.goRun();

@@ -83,8 +83,6 @@ const MAPS: Record<string, () => { boards?: { id: string }[] }> = {
   "naija-world": () => buildNaijaWorld(),
   "max-world": () => buildMaxWorld(),
   "spooky-world": () => buildSpookyWorld(),
-  // v8 (B9): the endless runner's roadside boards (modes/dash.ts: dash-00 to dash-23, repeating up the road).
-  dash: () => ({ boards: Array.from({ length: 24 }, (_, k) => ({ id: `dash-${String(k).padStart(2, "0")}` })) }),
 };
 const slotSets = new Map<string, ReadonlySet<string>>();
 

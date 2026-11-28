@@ -502,7 +502,6 @@ export class Screens {
     const modes = s.modes ?? [
       { tab: "Free For All", name: "Free For All", line: "", img: "", goal: "", map: "" },
       { tab: "Survival", name: "Dead Streets", line: "", img: "", goal: "", map: "" },
-      { tab: "Dash", name: "Horde Dash", line: "", img: "", goal: "", map: "" },
     ];
     const sel = Math.max(0, Math.min(modes.length - 1, s.selectedMode ?? 0));
     const m = modes[sel];
@@ -1097,32 +1096,6 @@ export class Screens {
             <span class="small">${s.best > 0 ? `Your best: <b class="num">${fmtTime(s.best)}</b>` : "No finished run yet."}</span></div>
         </div>
         <div class="start"><button class="btn secondary" data-act="tutorial">${icon("help", "", 16)}How to play</button><button class="btn primary" data-act="go">${icon("play", "", 16)}Start a run</button></div>
-      </div>`,
-      "dim",
-    );
-  }
-
-  /** v6 max (3.1): Horde Dash's start: the level, your best, how it plays. */
-  playDash(s: { games: GameEntry[]; error: string | null; best: number }): void {
-    const games = s.games
-      .map((g) => `<button class="gm ${g.id === "runner" ? "on" : ""}" data-act="pick-game" data-g="${g.id}" ${g.state === "play" ? "" : "disabled"}>${esc(g.name)}${g.state === "play" ? "" : `<span class="soon">${g.state === "locked" ? "Locked" : "Soon"}</span>`}</button>`)
-      .join("");
-    this.mount(
-      "play",
-      `<div class="playscreen">
-        <div class="head"><button class="ibtn glass" data-act="back" aria-label="Back">${icon("back")}</button><span class="h">Play</span><span class="grow"></span></div>
-        <div class="games">${games}</div>
-        <div class="modes">${s.error ? `<div class="status error" role="alert">${esc(s.error)}</div>` : ""}</div>
-        <div class="side">
-          <div class="glass mapcard">
-            <div class="row"><b>${esc(t("Horde Dash"))}</b></div>
-            <span class="small pdesc">${esc(t("The horde is out and the road through Meridian City never ends. Three lanes, faster and faster: go round the danfos (some pull out at you), jump the barriers and the rolling tyres, slide under the gantries, grab the Owo. Stumble twice and the horde has you."))}</span>
-          </div>
-          <div class="glass gamecard dashbest"><div class="label">${esc(t("Your best"))}</div><b class="num">${s.best || "—"}</b>
-            <span class="small">${esc(t("Metres run, plus 5 an Owo. Endless."))}</span>
-            <span class="small pdesc">${esc(t("Power-ups: Owo Magnet, Jet Pack, Shield. Runs pay CP and XP (not rank)."))}</span></div>
-        </div>
-        <div class="start"><button class="btn primary" data-act="go">${icon("play", "", 16)}${esc(t("Run"))}</button></div>
       </div>`,
       "dim",
     );
