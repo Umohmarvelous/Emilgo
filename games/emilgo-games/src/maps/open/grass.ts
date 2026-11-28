@@ -1,14 +1,21 @@
-// Grass, close to (v6 max, 3.3/3.4: "the mangrove's stones, river and grass", the v4 forest's meadow). Tufts of
-// blades on the grass ground round the camera: patches of single blades of geometry, scattered.
+// Grass, close to (v6 max, 3.3/3.4: "the mangrove's stones, river and grass", the v4 forest's meadow): patches of
+// single blades of geometry round the camera, on the grass ground.
 //
 //   where     the grass ground only (the layout's groundAt), where nothing stands (space.topNear), not in
 //             standing water; the forest's floor thicker, the savanna's thinner and drier
-//   when      a cell's tufts are made the first time the camera comes near it (a few hundred tests: about a
-//             millisecond), one cell a frame, and dropped again far off: the world's build pays nothing
-//   the look  each patch its own size, turn and green (drier where the noise says so); lit as the ground is
-//             (the normals point up); v9.1: real blades, each standing alone, bright weed greens, no dark root,
-//             the shared wind's gusts; far off they sink into the ground instead of popping out
-//   tiers     High: a tuft every 1.7 m, out to 60 m; Medium: every 2.4 m, out to 42 m; Low: none
+//   when      a cell's patches are made the first time the camera comes near it, one cell every third frame, and
+//             dropped again far off: the world's build pays nothing
+//   the look  v9.2 (the owner: "a random realistic color ... sizes (not all of them will have the same height),
+//             and some will be clustered ... placed close to each other randomly ... not neatly arranged ... they
+//             will move randomly and in different directions like codm ... more poly ... small and hard to notice
+//             the low-poly look"): blades grow in little tillers (2–4 from one root, fanning out), scattered
+//             through each patch; realistic greens from fresh to olive to straw, per blade and per patch; patches
+//             strewn at random (no grid), a third of them in clumps; every blade sways on its own (its own
+//             direction, speed and phase), under a soft shared gust
+//   LOD       each 50 m cell is four 25 m blocks; a block near the camera draws the fine blades (4 segments, a
+//             twist), the rest the plain ones (2 segments, fewer, wider): both share the block's instances
+//   tiers     High: a patch per 1.5 m², fine within 14 m, out to 60 m; Medium: per 3.4 m², fine within 10 m, out
+//             to 42 m; Low: none
 
 import {
   BufferGeometry,
@@ -31,90 +38,121 @@ import { inPond, type OpenLayout } from "./naija";
 import { patchField } from "./patches";
 
 const CELL = 50;
+const BLOCK = 25;
+
+/** Realistic grass greens (sRGB 0–255): fresh, mid, deep, yellow-green, olive; and two dry ones. */
+const GREENS: readonly (readonly [number, number, number])[] = [
+  [100, 132, 54],
+  [88, 122, 48],
+  [76, 108, 42],
+  [122, 142, 62],
+  [110, 118, 58],
+];
+const DRY: readonly (readonly [number, number, number])[] = [
+  [172, 158, 100],
+  [150, 140, 84],
+];
+const lin = (v: number) => Math.pow(Math.min(255, Math.max(0, v)) / 255, 2.2);
 
 /**
- * v9.1 (the owner: "the base of the grass should not be dark or black because it makes it look like a 2d grass
- * ... each strand of grasses can stand alone in any place ... these are weeds so lighten their colours, very
- * bright"): no picture cards any more. A patch is BLADES real blades of geometry, each standing alone at its own
- * spot in a 0.75 m disc (no shared root line), its own height, turn, lean and curve, tapering to a point; bright
- * weed greens (a few straw ones), the root only a touch deeper than the tip. Opaque (no alpha test: cheaper on
- * phones, no overdraw); 5 triangles a blade.
+ * A patch of blades in a 0.6 m disc: `tillers` little groups (2–4 blades from one root, fanning out) scattered at
+ * random, so no two share a line and nothing looks planted. Each blade: its own height (short to tall), width,
+ * lean, curve and twist, tapering to a point; coloured per blade, the root only a touch deeper than the tip.
+ * `seg` segments a blade (5: fine, near; 2: plain, far). Attributes: aTip (0 root → 1 tip), aSeed (the blade's own
+ * random, for its sway).
  */
-const BLADES = 14;
-const SEG = 3;
-
-export function tuftGeometry(): BufferGeometry {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+function patchGeometry(tillers: number, seg: number, widthK: number, seed: number): BufferGeometry {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const pos: number[] = [];
   const col: number[] = [];
   const tipA: number[] = [];
+  const seedA: number[] = [];
   const idx: number[] = [];
-  // Bright weed greens (sRGB 0–255), and straw.
-  const greens = [
-    [150, 196, 72],
-    [172, 210, 86],
-    [128, 182, 64],
-    [190, 214, 98],
-  ];
-  const straw = [214, 200, 128];
-  const lin = (v: number) => Math.pow(v / 255, 2.2);
-  for (let b = 0; b < BLADES; b++) {
-    // Anywhere in the disc (uniform), so no two share a line.
-    const r = Math.sqrt(rnd()) * 0.75;
+  for (let t = 0; t < tillers; t++) {
+    const r = Math.sqrt(rnd()) * 0.6;
     const a = rnd() * Math.PI * 2;
-    const ox = Math.cos(a) * r;
-    const oz = Math.sin(a) * r;
-    const h = 0.32 + rnd() * 0.42;
-    const w = 0.011 + rnd() * 0.011;
-    const yaw = rnd() * Math.PI * 2;
-    const fx = Math.cos(yaw);
-    const fz = Math.sin(yaw);
-    // The lean: the blade's spine curves over toward its facing (a weed's leaf droops).
-    const lean = (0.1 + rnd() * 0.3) * h;
-    const dry = rnd() < 0.1;
-    const c = dry ? straw : greens[Math.floor(rnd() * greens.length)];
-    const v0 = pos.length / 3;
-    for (let k = 0; k <= SEG; k++) {
-      const t = k / SEG;
-      const y = h * t;
-      const off = lean * t * t;
-      const cx = ox - fz * off;
-      const cz = oz + fx * off;
-      // A leaf's shape: full at the root, a slight belly, then the point.
-      const half = k === SEG ? 0 : w * (1 - t * 0.85) * (k === 1 ? 1.05 : 1);
-      // The root only a little deeper than the tip (never dark), the tip a touch paler.
-      const m = 0.86 + 0.14 * t;
-      const add = t * t * 10;
-      const rgb = [lin(c[0] * m + add), lin(c[1] * m + add), lin(c[2] * m + add * 0.4)];
-      if (k === SEG) {
-        pos.push(cx, y, cz);
-        col.push(...rgb);
-        tipA.push(t);
-      } else {
-        pos.push(cx - fx * half, y, cz - fz * half, cx + fx * half, y, cz + fz * half);
-        col.push(...rgb, ...rgb);
-        tipA.push(t, t);
+    const rx = Math.cos(a) * r;
+    const rz = Math.sin(a) * r;
+    const n = 2 + Math.floor(rnd() * 3);
+    // A tiller's own colour; its blades vary a little round it.
+    const dry = rnd() < 0.12;
+    const base = dry ? DRY[Math.floor(rnd() * DRY.length)] : GREENS[Math.floor(rnd() * GREENS.length)];
+    // Short, medium or tall (the tall ones fewer).
+    const hk = rnd();
+    const hBase = hk < 0.45 ? 0.12 + rnd() * 0.12 : hk < 0.85 ? 0.22 + rnd() * 0.14 : 0.34 + rnd() * 0.16;
+    for (let b = 0; b < n; b++) {
+      const h = hBase * (0.75 + rnd() * 0.5);
+      const w = (0.008 + rnd() * 0.008) * widthK;
+      // Fanning out from the root: each leans its own way.
+      const yaw = rnd() * Math.PI * 2;
+      const fx = Math.cos(yaw);
+      const fz = Math.sin(yaw);
+      const lean = (0.12 + rnd() * 0.38) * h;
+      const twist = (rnd() - 0.5) * 1.2;
+      const ox = rx + (rnd() - 0.5) * 0.03;
+      const oz = rz + (rnd() - 0.5) * 0.03;
+      const jit = (rnd() - 0.5) * 14;
+      const c = [base[0] + jit, base[1] + jit, base[2] + jit * 0.5];
+      const bs = rnd();
+      const v0 = pos.length / 3;
+      for (let k = 0; k <= seg; k++) {
+        const u = k / seg;
+        const y = h * u * (1 - 0.18 * u * u);
+        const off = lean * u * u;
+        const cx = ox + fx * off;
+        const cz = oz + fz * off;
+        // The blade's flat turns slowly up its length (a twist), facing across its lean.
+        const ang = yaw + Math.PI / 2 + twist * u;
+        const wx = Math.cos(ang);
+        const wz = Math.sin(ang);
+        const half = k === seg ? 0 : w * (1 - u * 0.82) * (k === 1 ? 1.08 : 1);
+        // Root a touch deeper (never dark), tip a touch paler and warmer.
+        const m = 0.84 + 0.16 * u;
+        const add = u * u * 8;
+        const rgb = [lin(c[0] * m + add), lin(c[1] * m + add), lin(c[2] * m + add * 0.3)];
+        if (k === seg) {
+          pos.push(cx, y, cz);
+          col.push(...rgb);
+          tipA.push(u);
+          seedA.push(bs);
+        } else {
+          pos.push(cx - wx * half, y, cz - wz * half, cx + wx * half, y, cz + wz * half);
+          col.push(...rgb, ...rgb);
+          tipA.push(u, u);
+          seedA.push(bs, bs);
+        }
       }
+      for (let k = 0; k < seg - 1; k++) {
+        const i0 = v0 + k * 2;
+        idx.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
+      }
+      const i0 = v0 + (seg - 1) * 2;
+      idx.push(i0, i0 + 1, i0 + 2);
     }
-    for (let k = 0; k < SEG - 1; k++) {
-      const i0 = v0 + k * 2;
-      idx.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
-    }
-    const i0 = v0 + (SEG - 1) * 2;
-    idx.push(i0, i0 + 1, i0 + 2);
   }
   const g = new BufferGeometry();
   g.setAttribute("position", new Float32BufferAttribute(pos, 3));
   g.setAttribute("color", new Float32BufferAttribute(col, 3));
   g.setAttribute("aTip", new Float32BufferAttribute(tipA, 1));
+  g.setAttribute("aSeed", new Float32BufferAttribute(seedA, 1));
   // Lit as the ground under it: every normal up.
-  const n = new Float32Array(pos.length);
-  for (let i = 1; i < n.length; i += 3) n[i] = 1;
-  g.setAttribute("normal", new Float32BufferAttribute(n, 3));
+  const nrm = new Float32Array(pos.length);
+  for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+  g.setAttribute("normal", new Float32BufferAttribute(nrm, 3));
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;
+}
+
+/** The fine patch (near the camera, the lobby): 7 tillers, 4-segment blades (about 20 blades, 140 triangles). */
+export function tuftGeometry(): BufferGeometry {
+  return patchGeometry(7, 4, 1, 7);
+}
+
+/** The plain patch (further off): 5 tillers, 2-segment blades a little wider (about 15 blades, 45 triangles). */
+export function farTuftGeometry(): BufferGeometry {
+  return patchGeometry(5, 2, 1.5, 7);
 }
 
 /**
@@ -135,36 +173,50 @@ vec2 windBend(vec2 org, float t) {
 }
 `;
 
-/** The blades' material: vertex colours, lit as the ground, bent by the shared wind; past `reach * 0.65` from the camera they sink away. */
+/**
+ * The blades' material: vertex colours, lit as the ground; v9.2: each blade sways on its own (its own direction,
+ * speed and phase, from aSeed and where its patch stands), under a soft share of the shared gust. Past
+ * `reach * 0.65` from the camera the patches sink away.
+ */
 export function grassMaterial(pbr: boolean, time: { value: number }, reach: number): Material {
   const m = pbr ? new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.9 }) : new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nattribute float aTip;" + WIND_GLSL).replace(
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nattribute float aTip;\nattribute float aSeed;" + WIND_GLSL).replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
       {
         vec3 org = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        // Far off, the patch sinks into the ground (no popping at the edge of the reach).
         float far = 1.0 - smoothstep(${(reach * 0.65).toFixed(1)}, ${reach.toFixed(1)}, distance(org.xz, cameraPosition.xz));
         transformed.y *= far;
-        float tip = aTip;
-        // Bent by the shared wind (a curve: tip squared), each blade with its own flutter.
-        vec2 bend = windBend(org.xz, uTime) * tip * tip;
-        bend += vec2(sin(uTime * 6.1 + position.x * 23.0), cos(uTime * 5.3 + position.z * 19.0)) * 0.025 * tip;
+        float tip = aTip * aTip;
+        // The blade's own sway: its own heading, speed and phase (no two alike, not all at once).
+        float ph = fract(sin(dot(org.xz, vec2(12.99, 78.23))) * 43758.5) * 6.2832 + aSeed * 19.0;
+        float hd = aSeed * 6.2832 + ph * 0.37;
+        vec2 own = vec2(cos(hd), sin(hd));
+        float sp = 0.9 + aSeed * 1.7;
+        float sway = sin(uTime * sp + ph) * 0.7 + sin(uTime * sp * 2.13 + ph * 1.7) * 0.3;
+        vec2 bend = (windBend(org.xz, uTime) * 0.4 + own * sway * 0.075) * tip;
         // World xz → the patch's own axes (it is only turned and scaled).
         mat4 mi = modelMatrix * instanceMatrix;
         vec2 ax = vec2(mi[0].x, mi[0].z);
         vec2 az = vec2(mi[2].x, mi[2].z);
         transformed.xz += vec2(dot(bend, ax) / dot(ax, ax), dot(bend, az) / dot(az, az));
-        transformed.y -= dot(bend, bend) * 0.9 * tip / max(1e-3, mi[1].y);
+        transformed.y -= dot(bend, bend) * 1.2 * aTip / max(1e-3, mi[1].y);
       }`,
     );
     // Lit as the ground is, whichever side faces you (a back face would flip it down: black).
     sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);");
   };
-  m.customProgramCacheKey = () => `grass4:${reach}`;
+  m.customProgramCacheKey = () => `grass5:${reach}`;
   return m;
+}
+
+/** A per-patch tint (linear multipliers on the blades' own colours): lush green to dry straw, with a little drift. */
+export function patchTint(lush: number, r: number, out: Color): Color {
+  const dry = Math.min(1, Math.max(0, (0.5 - lush) * 2.4));
+  const j = (r - 0.5) * 0.12;
+  return out.setRGB(1 + dry * 0.22 + j, 1 - dry * 0.04 + j * 0.6, 0.95 - dry * 0.3);
 }
 
 const _m = new Matrix4();
@@ -174,12 +226,23 @@ const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _c = new Color();
 
+/** One 25 m block of a cell: its fine and plain meshes share one set of instances; one shows at a time. */
+interface Block {
+  x0: number;
+  z0: number;
+  fine: InstancedMesh;
+  plain: InstancedMesh;
+}
+
 export class GrassField {
-  private readonly step: number;
+  /** Square metres of ground per patch. */
+  private readonly area: number;
   private readonly reach: number;
-  private readonly geo = tuftGeometry();
+  private readonly nearD: number;
+  private readonly fineGeo = tuftGeometry();
+  private readonly plainGeo = farTuftGeometry();
   private readonly mat: Material;
-  private readonly made = new Map<number, InstancedMesh | null>();
+  private readonly made = new Map<number, Block[]>();
   private readonly n: number;
   private tick = 0;
 
@@ -190,13 +253,14 @@ export class GrassField {
     time: { value: number },
     private readonly group: Group,
   ) {
-    this.step = spec.tier >= 2 ? 1.4 : 2;
+    this.area = spec.tier >= 2 ? 1.5 : 3.4;
     this.reach = spec.tier >= 2 ? 60 : 42;
+    this.nearD = spec.tier >= 2 ? 14 : 10;
     this.n = Math.ceil((L.half * 2) / CELL);
     this.mat = grassMaterial(spec.pbr, time, this.reach);
   }
 
-  /** Make the nearest cell the camera wants (one every third call: about 2 ms each on a laptop), drop the far ones. */
+  /** Make the nearest cell the camera wants (one every third call), drop the far ones, pick fine or plain per block. */
   update(cam: Vector3): void {
     const { n } = this;
     const H = this.L.half;
@@ -209,7 +273,6 @@ export class GrassField {
       for (let j = cj - r; j <= cj + r; j++) {
         for (let i = ci - r; i <= ci + r; i++) {
           if (i < 0 || j < 0 || i >= n || j >= n || this.made.has(j * n + i)) continue;
-          // The camera's distance to the cell's square.
           const dx = Math.max(0, Math.abs(cam.x - (-H + (i + 0.5) * CELL)) - CELL / 2);
           const dz = Math.max(0, Math.abs(cam.z - (-H + (j + 0.5) * CELL)) - CELL / 2);
           const d = Math.hypot(dx, dz);
@@ -221,66 +284,111 @@ export class GrassField {
       }
       if (best >= 0) this.made.set(best, this.make(best % n, Math.floor(best / n)));
     }
-    // Drop what's well behind.
-    for (const [k, m] of this.made) {
+    for (const [k, blocks] of this.made) {
       const i = k % n;
       const j = Math.floor(k / n);
-      if (Math.abs(i - ci) <= r + 2 && Math.abs(j - cj) <= r + 2) continue;
-      if (m) {
-        this.group.remove(m);
-        m.dispose();
+      if (Math.abs(i - ci) > r + 2 || Math.abs(j - cj) > r + 2) {
+        for (const b of blocks) this.drop(b);
+        this.made.delete(k);
+        continue;
       }
-      this.made.delete(k);
+      // Fine blades only on the blocks the camera is near.
+      for (const b of blocks) {
+        const dx = Math.max(0, b.x0 - cam.x, cam.x - (b.x0 + BLOCK));
+        const dz = Math.max(0, b.z0 - cam.z, cam.z - (b.z0 + BLOCK));
+        const near = dx * dx + dz * dz < this.nearD * this.nearD;
+        b.fine.visible = near;
+        b.plain.visible = !near;
+      }
     }
   }
 
-  private make(i: number, j: number): InstancedMesh | null {
-    const { L, space, step } = this;
+  private drop(b: Block): void {
+    this.group.remove(b.fine, b.plain);
+    b.fine.dispose();
+    b.plain.dispose();
+  }
+
+  /**
+   * A cell's patches: strewn at random (seeded by the cell), a third of them in clumps of 3–7 close together;
+   * thicker where the ground is lush, each its own size and height, a few tall.
+   */
+  private make(i: number, j: number): Block[] {
+    const { L, space } = this;
     const H = L.half;
     const x0 = -H + i * CELL;
     const z0 = -H + j * CELL;
-    const pts: number[] = [];
-    // A jittered grid: each square's tuft somewhere in it (a hash of where).
-    for (let z = z0; z < z0 + CELL; z += step) {
-      for (let x = x0; x < x0 + CELL; x += step) {
-        const h1 = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
-        const h2 = Math.sin(x * 39.3468 + z * 11.135) * 24634.6345;
-        const fx = h1 - Math.floor(h1);
-        const fz = h2 - Math.floor(h2);
-        const px = x + fx * step;
-        const pz = z + fz * step;
-        if (L.groundAt(px, pz) !== "grass") continue;
-        // Thinner on the open savanna (the noise's low half), thick in the places' meadows.
-        const lush = patchField(px, pz, 60, 41);
-        if (lush < 0.35 && fx > 0.55) continue;
-        if (inPond(L.ponds, px, pz, -1)) continue;
-        if (space.topNear(px, pz, 0.7) > 0.05) continue;
-        pts.push(px, pz, lush, fz);
+    let s = ((i * 73856093) ^ (j * 19349663)) >>> 0 || 1;
+    s = (s % 2147483646) + 1;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    // Per block: x, z, lush, size, height, turn, tint random.
+    const pts: number[][] = [[], [], [], []];
+    const tryAt = (px: number, pz: number, k: number): void => {
+      if (px < x0 || pz < z0 || px >= x0 + CELL || pz >= z0 + CELL) return;
+      if (L.groundAt(px, pz) !== "grass") return;
+      const lush = patchField(px, pz, 60, 41);
+      // Thinner on the open savanna (the noise's low half), thick in the meadows.
+      if (lush < 0.35 && rnd() > 0.55) return;
+      if (inPond(L.ponds, px, pz, -1)) return;
+      if (space.topNear(px, pz, 0.6) > 0.05) return;
+      const tall = rnd() < 0.1 ? 1.4 : 1;
+      const size = (0.7 + rnd() * 0.45 + lush * 0.25) * k;
+      const hgt = size * (0.6 + rnd() * 0.5 + lush * 0.2) * tall;
+      const b = (px - x0 < BLOCK ? 0 : 1) + (pz - z0 < BLOCK ? 0 : 2);
+      pts[b].push(px, pz, lush, size, hgt, rnd() * 6.2832, rnd());
+    };
+    const count = Math.round((CELL * CELL) / this.area);
+    let made = 0;
+    while (made < count) {
+      if (rnd() < 0.33) {
+        // A clump: 3–7 patches close together, the middle ones a little bigger.
+        const cx = x0 + rnd() * CELL;
+        const cz = z0 + rnd() * CELL;
+        const m = 3 + Math.floor(rnd() * 5);
+        for (let q = 0; q < m; q++) {
+          const a = rnd() * 6.2832;
+          const d = Math.sqrt(rnd()) * 1.1;
+          tryAt(cx + Math.cos(a) * d, cz + Math.sin(a) * d, 1.15 - d * 0.2);
+        }
+        made += m;
+      } else {
+        tryAt(x0 + rnd() * CELL, z0 + rnd() * CELL, 1);
+        made++;
       }
     }
-    if (!pts.length) return null;
-    const count = pts.length / 4;
-    const im = new InstancedMesh(this.geo, this.mat, count);
-    for (let k = 0; k < count; k++) {
-      const [px, pz, lush, f] = [pts[k * 4], pts[k * 4 + 1], pts[k * 4 + 2], pts[k * 4 + 3]];
-      const s = 0.7 + f * 0.8 + lush * 0.4;
-      _q.setFromAxisAngle(_up, f * 6.283);
-      im.setMatrixAt(k, _m.compose(_p.set(px, 0, pz), _q, _s.set(s, s * (0.7 + lush * 0.4), s)));
-      // Lush green to dry straw.
-      const dry = Math.min(1, Math.max(0, (0.55 - lush) * 2.2));
-      im.setColorAt(k, _c.setRGB(1 + dry * 0.12, 1 - dry * 0.04, 0.94 - dry * 0.22));
+    const blocks: Block[] = [];
+    for (let b = 0; b < 4; b++) {
+      const P = pts[b];
+      const c = P.length / 7;
+      if (!c) continue;
+      const fine = new InstancedMesh(this.fineGeo, this.mat, c);
+      for (let k = 0; k < c; k++) {
+        const o = k * 7;
+        _q.setFromAxisAngle(_up, P[o + 5]);
+        fine.setMatrixAt(k, _m.compose(_p.set(P[o], 0, P[o + 1]), _q, _s.set(P[o + 3], P[o + 4], P[o + 3])));
+        fine.setColorAt(k, patchTint(P[o + 2], P[o + 6], _c));
+      }
+      // The plain mesh draws the same instances (one buffer, uploaded once).
+      const plain = new InstancedMesh(this.plainGeo, this.mat, c);
+      plain.instanceMatrix = fine.instanceMatrix;
+      plain.instanceColor = fine.instanceColor;
+      for (const im of [fine, plain]) {
+        im.computeBoundingSphere();
+        im.receiveShadow = true;
+        im.updateMatrixWorld(true);
+        im.visible = im === plain;
+        this.group.add(im);
+      }
+      blocks.push({ x0: x0 + (b & 1 ? BLOCK : 0), z0: z0 + (b & 2 ? BLOCK : 0), fine, plain });
     }
-    im.computeBoundingSphere();
-    im.receiveShadow = true;
-    im.updateMatrixWorld(true);
-    this.group.add(im);
-    return im;
+    return blocks;
   }
 
   dispose(): void {
-    for (const m of this.made.values()) if (m) this.group.remove(m);
+    for (const blocks of this.made.values()) for (const b of blocks) this.group.remove(b.fine, b.plain);
     this.made.clear();
-    this.geo.dispose();
+    this.fineGeo.dispose();
+    this.plainGeo.dispose();
     this.mat.dispose();
   }
 }

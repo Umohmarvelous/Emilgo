@@ -32,7 +32,7 @@ import {
 } from "three";
 
 import { Birds } from "../maps/birds";
-import { grassMaterial, tuftGeometry, WIND_DIR } from "../maps/open/grass";
+import { grassMaterial, patchTint, tuftGeometry, WIND_DIR } from "../maps/open/grass";
 
 const _m = new Matrix4();
 const _q = new Quaternion();
@@ -150,11 +150,10 @@ export class LobbyLife {
       // Keep a clear lane between you and the camera (z > 1.5 near the middle).
       if (z > 1.2 && Math.abs(x) < 1.4) continue;
       const near = Math.min(1, (d - 0.6) / 2.2);
-      const s = (0.42 + r() * 0.3) * (0.6 + 0.4 * near);
+      const s = (0.9 + r() * 0.6) * (0.6 + 0.4 * near);
       _q.setFromAxisAngle(_e.set(0, 1, 0), r() * 6.283);
       this.grass.setMatrixAt(k, _m.compose(_p.set(x, 0, z), _q, _s.set(s, s * (0.8 + r() * 0.4), s)));
-      const dry = r() < 0.25 ? r() * 0.6 : 0;
-      this.grass.setColorAt(k, _c.setRGB(1 + dry * 0.12, 1 - dry * 0.04, 0.94 - dry * 0.22));
+      this.grass.setColorAt(k, patchTint(0.45 + r() * 0.4, r(), _c));
       k++;
     }
     this.grass.receiveShadow = true;
