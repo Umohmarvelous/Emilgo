@@ -11,6 +11,7 @@ import glassUrl from "./places/glass.webp?url";
 import harbourUrl from "./places/harbour.webp?url";
 
 import biomeUrl from "./places/biome-harbour.webp?url";
+import lobbyUrl from "./places/lobby-meadow.webp?url";
 import { customUrl } from "../assets/custom";
 
 export const HERO_ART: PlaceArt = {
@@ -19,6 +20,13 @@ export const HERO_ART: PlaceArt = {
   line: "Container canyons · cranes · the water",
   url: customUrl("pictures", "biome-harbour") ?? biomeUrl,   // → /assets/biome-harbour-a1b2c3d4.webp on every build
 };
+
+/**
+ * v9 (the owner: "change the background image for the lobby and design one"): the lobby's own picture: a shot of the
+ * big world's outskirts (family houses across a meadow, the game's own grass), graded to a golden hour, a little soft
+ * behind the operator. custom-assets/pictures/lobby-bg replaces it.
+ */
+export const LOBBY_ART_URL: string = customUrl("pictures", "lobby-bg") ?? lobbyUrl;
 
 export interface PlaceArt {
   id: string;

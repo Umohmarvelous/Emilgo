@@ -21,7 +21,6 @@
 // the pre-match screen → drop in → play → results. "How to play" opens the
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
-import { customUrl } from "../assets/custom";
 import { avatarInner, shrinkPicture } from "../ui/avatars";
 import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
@@ -59,7 +58,7 @@ import { Scoreboard } from "../ui/scoreboard";
 import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode } from "../ui/screens";
 import { NetStatus } from "../ui/netstatus";
 import { showInterstitial } from "../ui/interstitial";
-import { artForMap, HERO_ART, nextDrop } from "../ui/places";
+import { artForMap, LOBBY_ART_URL, nextDrop } from "../ui/places";
 import { KITS } from "../world/human/gear";
 
 
@@ -616,8 +615,7 @@ export class Game {
     // Clean Ops lobby: the biome-harbour hero art behind the 3D lineup.
     // v9: custom-assets/pictures/lobby-bg (or biome-harbour) replaces it.
     // (v9: the bundled copy: concepts/ is design work and never ships, so the old path was missing on the site.)
-    const LOBBY_BACKDROP = customUrl("pictures", "lobby-bg") ?? HERO_ART.url;
-    this.stage.setBackdrop(LOBBY_BACKDROP);
+    this.stage.setBackdrop(LOBBY_ART_URL);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
     if (!this.tryFig) this.stage.setFigurine(this.wornFig());
 
