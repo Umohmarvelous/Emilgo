@@ -238,6 +238,9 @@ export class FfaMode implements GameMode {
   private dryAt = 0;
   private autoTick = 0;
   private stepAt = new Float32Array(0);
+  /** v8 (B10): the half-stride each body was on (a footstep as it changes: a heel strike), and your fall's speed. */
+  private stepHalf = new Int8Array(0);
+  private fallV = 0;
   private wasAir = false;
   private wasTac = false;
   private winded = false;
@@ -1104,7 +1107,7 @@ export class FfaMode implements GameMode {
         // Down on one knee's worth of crouch, then up.
         h.crowd.human(i)?.act("grab");
         if (c === me) {
-          h.sound.land();
+          h.sound.land(1);
           h.rig.kick(0.5);
           h.haptic("heavy");
         } else h.sound.thud(Math.max(0, 1 - Math.hypot(c.x - me.x, c.z - me.z) / 60));
@@ -1364,10 +1367,15 @@ export class FfaMode implements GameMode {
    */
   private feet(dt: number, m: Match, me: Contestant): void {
     const h = this.host;
-    if (this.stepAt.length !== m.contestants.length) this.stepAt = new Float32Array(m.contestants.length);
+    if (this.stepAt.length !== m.contestants.length) {
+      this.stepAt = new Float32Array(m.contestants.length);
+      this.stepHalf = new Int8Array(m.contestants.length).fill(-1);
+    }
     const air = me.status === "alive" && me.y > 0.05;
     if (air && !this.wasAir && me.vy > 0) h.sound.jump();
-    else if (!air && this.wasAir && me.status === "alive") h.sound.land();
+    // v8 (B10): the landing as heavy as the fall (a hop's soft, off a roof hard).
+    else if (!air && this.wasAir && me.status === "alive") h.sound.land(Math.max(0, Math.min(1, (-this.fallV - 4) / 12)));
+    this.fallV = air ? Math.min(this.fallV, me.vy) : 0;
     this.wasAir = air;
     // v6: a sprint that ran the stamina dry ends in hard breathing.
     if (me.stamina < 0.08 && !this.winded && me.status === "alive") {
@@ -1385,9 +1393,20 @@ export class FfaMode implements GameMode {
       const sp = Math.hypot(c.vx, c.vz);
       if (sp < 0.8) continue;
       const i = c.index;
-      this.stepAt[i] -= dt;
-      if (this.stepAt[i] > 0) continue;
-      this.stepAt[i] = sp > MOVE.run + 0.5 ? 0.24 : sp > 3 ? 0.3 : 0.44;
+      // v8 (B10): on the heel strikes the body really makes (the mocap stride lands a heel at each half), else a timer.
+      const an = h.crowd.human(i)?.anim;
+      if (an?.mocap && an.mSpeed > 0.8) {
+        const half = Math.floor(an.mPhase * 2);
+        if (half === this.stepHalf[i]) continue;
+        const first = this.stepHalf[i] < 0;
+        this.stepHalf[i] = half;
+        if (first) continue;
+      } else {
+        this.stepHalf[i] = -1;
+        this.stepAt[i] -= dt;
+        if (this.stepAt[i] > 0) continue;
+        this.stepAt[i] = sp > MOVE.run + 0.5 ? 0.24 : sp > 3 ? 0.3 : 0.44;
+      }
       const pace = Math.min(1, sp / MOVE.sprint);
       const surface = m.world.space.surfaceAt(c.x, c.z, c.h + c.y) ?? "concrete";
       if (c === me) {

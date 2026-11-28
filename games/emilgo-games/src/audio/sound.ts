@@ -749,10 +749,20 @@ export class Sound {
    * Steps are the first sounds dropped when too many are playing.
    */
   step(surface: Surface = "concrete", pace = 0.5, bus?: AudioNode): void {
-    if (this.busy(VOICE_CAP - 6)) return;
+    // (v6 max: swimming: no footsteps; the strokes are heard instead: stroke().)
+    if (this.busy(VOICE_CAP - 6) || (surface as string) === "water") return;
     const t = this.now;
     const k = 0.75 + 0.5 * pace;
     const v = 0.92 + Math.random() * 0.16; // no two steps alike
+    // v8 (B10): recorded boots (six takes a surface, never the same twice running), harder and a touch brighter at
+    // a run; the synthesised layer only gives a car roof, planks or a puddle their own ring.
+    const soft = surface === "sand" || surface === "grass";
+    if (this.sample(this.take(soft ? "step-sand" : "step-stone", 6), (soft ? 0.3 : 0.26) * k, (0.94 + Math.random() * 0.1) * (1 + 0.05 * pace), { bus, lp: surface === "grass" ? 2600 : 0 })) {
+      if (surface === "metal") this.tone(320 * v, t, 0.1, { type: "triangle", gain: 0.04 * k, to: 260, bus });
+      else if (surface === "wood") this.tone(210 * v, t, 0.06, { type: "triangle", gain: 0.035 * k, to: 150, bus });
+      else if (surface === "puddle") this.noise(t, 0.08 * v, { gain: 0.05 * k, freq: 1500 * v, type: "bandpass", bus });
+      return;
+    }
     switch (surface) {
       case "sand":
         this.noise(t, 0.07 * v, { gain: 0.045 * k, freq: 2400 * v, type: "bandpass", bus });
@@ -770,9 +780,6 @@ export class Sound {
       case "wood":
         this.tone(210 * v, t, 0.07, { type: "triangle", gain: 0.06 * k, to: 150, bus });
         this.noise(t, 0.03, { gain: 0.035 * k, freq: 900 * v, type: "bandpass", bus });
-        break;
-      case "water":
-        // v6 max: swimming: no footsteps (the strokes are heard instead: stroke()).
         break;
       case "puddle":
         this.noise(t, 0.08 * v, { gain: 0.06 * k, freq: 1500 * v, type: "bandpass", bus });
@@ -877,9 +884,16 @@ export class Sound {
   }
 
   /** v5: landing: boots on the ground and a breath out. */
-  land(): void {
-    if (this.sample("voice-land", 0.5, 0.95 + Math.random() * 0.1)) return;
+  land(hard = 0.5): void {
     const t = this.now;
+    // v8 (B10): recorded: boots onto the ground, a heavier fall heavier (and a low thump under it), and the breath
+    // out when there's a take of it.
+    if (this.sample("land", 0.4 + 0.35 * hard, 0.96 + Math.random() * 0.06 - 0.06 * hard)) {
+      this.tone(80, t, 0.14, { type: "sine", gain: 0.08 + 0.1 * hard, to: 48 });
+      this.sample("voice-land", 0.4, 0.95 + Math.random() * 0.1);
+      return;
+    }
+    if (this.sample("voice-land", 0.5, 0.95 + Math.random() * 0.1)) return;
     this.tone(95, t, 0.09, { type: "sine", gain: 0.1, to: 60 });
     this.noise(t, 0.05, { gain: 0.07, freq: 900, type: "lowpass" });
     this.noise(t + 0.04, 0.12, { gain: 0.018, freq: 1500, type: "bandpass" });
@@ -909,7 +923,8 @@ export class Sound {
   /** A swing: a whoosh, and if it landed, the hit — a thud (fist), a crack (slap), a shove (push). */
   strike(kind: "fist" | "slap" | "push", landed: boolean): void {
     const t = this.now;
-    this.noise(t, 0.12, { gain: 0.07, freq: 700, type: "bandpass" });
+    // v8 (B10): a recorded swish through the air (lower and longer for a shove).
+    if (!this.sample(this.take("swish", 3), 0.32, kind === "push" ? 0.7 : 0.9 + Math.random() * 0.15)) this.noise(t, 0.12, { gain: 0.07, freq: 700, type: "bandpass" });
     if (!landed) return;
     const at = t + 0.09;
     if (kind === "fist") {
@@ -980,10 +995,16 @@ export class Sound {
   gunshot(kind: GunKind, near: number, mine: boolean): void {
     if (near <= 0.03 || this.busy(mine ? VOICE_CAP : VOICE_CAP - 8)) return;
     // v6: no two shots quite alike: a few percent of pitch either way (a rifle's burst stops sounding like a loop).
-    if (this.sample(`gun-${kind}`, (mine ? 1 : 0.75) * near, 1 + (Math.random() - 0.5) * (kind === "shotgun" ? 0.06 : 0.1))) return;
+    // v8 (B10, "gunshots sound different by distance"): far off the crack goes and the boom stays (a low-pass that
+    // closes with distance), and the shot comes back off the buildings: a dull slap a moment later, louder the
+    // further off it is, against the shot itself.
+    const far = 1 - near;
+    if (this.sample(`gun-${kind}`, (mine ? 1 : 0.75) * near, 1 + (Math.random() - 0.5) * (kind === "shotgun" ? 0.06 : 0.1), { lp: mine ? 0 : 900 + 19000 * near * near })) {
+      if (far > 0.25 || mine) this.sample(`gun-${kind}`, (mine ? 0.12 : 0.1 + 0.25 * far) * Math.max(near, 0.15), 0.92, { lp: 1100, delay: 0.09 + 0.22 * far });
+      return;
+    }
     const t = this.now;
     const g = (mine ? 1 : 0.75) * near;
-    const far = 1 - near;
     if (kind === "shotgun") {
       this.noise(t, 0.28, { gain: 0.5 * g, freq: 1400 - far * 900, type: "lowpass" });
       this.tone(75, t, 0.3, { type: "sine", gain: 0.5 * g, to: 30 });
@@ -1053,19 +1074,69 @@ export class Sound {
     this.tone(180, t + 0.05, 0.08, { type: "sine", gain: 0.12, to: 120 });
   }
 
-  /** A recorded sound from the sample layer (samples.ts), if it's there: true when it played. */
-  private sample(name: string, gain: number, rate = 1): boolean {
+  /**
+   * A recorded sound from the sample layer (samples.ts), if it's there: true when it played. v8 (B10): into `bus`
+   * (a panner) if given, through a low-pass at `lp` Hz (0: none), `delay` seconds from now.
+   */
+  private sample(name: string, gain: number, rate = 1, o: { bus?: AudioNode; lp?: number; delay?: number; pan?: number } = {}): boolean {
     const ctx = this.ctx;
     const buf = sampleBuffer(name);
-    if (!ctx || !buf || !this.sfx) return false;
+    if (!ctx || !buf || !this.sfx || gain <= 0.001) return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     if (rate !== 1) src.playbackRate.value = rate;
     const g = ctx.createGain();
     g.gain.value = gain;
-    src.connect(g).connect(this.sfx);
-    src.start();
+    let head: AudioNode = g;
+    if (o.lp && o.lp < 18000) {
+      const f = ctx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = o.lp;
+      f.connect(g);
+      head = f;
+    }
+    let out: AudioNode = o.bus ?? this.sfx;
+    if (o.pan) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, o.pan));
+      p.connect(out);
+      out = p;
+    }
+    g.connect(out);
+    src.connect(head);
+    src.start(ctx.currentTime + (o.delay ?? 0));
     return true;
+  }
+
+  /** v8 (B10): one of a sound's n recorded takes ("step-stone-1" …), never the one played last. */
+  private take(prefix: string, n: number): string {
+    const last = this.lastTake.get(prefix) ?? 0;
+    let k = 1 + Math.floor(Math.random() * n);
+    if (k === last) k = (k % n) + 1;
+    this.lastTake.set(prefix, k);
+    return `${prefix}-${k}`;
+  }
+  private readonly lastTake = new Map<string, number>();
+
+  /**
+   * v8 (B10): a round going past your head: a short torn-air snap, from the side it passed (`pan` −1 … 1) and
+   * louder the closer (`near` 0 … 1).
+   */
+  whiz(near: number, pan: number): void {
+    if (near <= 0.05 || this.busy(VOICE_CAP - 8)) return;
+    const now = this.now;
+    if (now < this.whizUntil) return;
+    this.whizUntil = now + 0.06;
+    if (this.sample(this.take("swish", 3), 0.45 * near, 2.1 + Math.random() * 0.4, { pan })) return;
+    this.noise(now, 0.07, { gain: 0.1 * near, freq: 3200, type: "bandpass" });
+  }
+  private whizUntil = 0;
+
+  /** v8 (B10): a chest's heavy lid swung open, and its hinge (`near` 0 … 1). */
+  chest(near: number): void {
+    if (near <= 0.03) return;
+    if (this.sample("chest-open", 0.5 * near, 0.97 + Math.random() * 0.06)) return;
+    this.crate();
   }
 
   /** A car blowing up: a deep boom, a roar of noise, debris after. */

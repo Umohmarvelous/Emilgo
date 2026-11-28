@@ -38,6 +38,11 @@ const SRC = {
   river: ["park_ambience_river.wav", "https://opengameart.org/sites/default/files/park_ambience_river.wav", "https://opengameart.org/content/park-ambiences"],
   wind: ["park_ambience_wind.wav", "https://opengameart.org/sites/default/files/park_ambience_wind.wav", "https://opengameart.org/content/park-ambiences"],
   crowd: ["applause-clapping-church-crowd-immersive.wav", "https://opengameart.org/sites/default/files/applause-clapping-church-crowd-immersive.wav", "https://opengameart.org/content/applause-in-a-large-hall-or-church"],
+  // v8 (B10, "more realistic sound effects throughout"): footsteps, a landing, swishes, a chest. All CC0.
+  steps: ["Fantozzi-footsteps.7z", "https://opengameart.org/sites/default/files/Fantozzi-footsteps.7z", "https://opengameart.org/content/fantozzis-footsteps-grasssand-stone"],
+  land: ["jumpland.wav", "https://opengameart.org/sites/default/files/jumpland.wav", "https://opengameart.org/content/jump-landing-sound"],
+  swish: ["swishes.zip", "https://opengameart.org/sites/default/files/swishes.zip", "https://opengameart.org/content/swishes-sound-pack"],
+  chest: ["open chest_0.wav", "https://opengameart.org/sites/default/files/open%20chest_0.wav", "https://opengameart.org/content/open-chest-sfx"],
 };
 
 async function fetchTo(url, file) {
@@ -188,7 +193,10 @@ function mp3(a, kbps = 96) {
 }
 
 for (const [, [file, url]] of Object.entries(SRC)) await fetchTo(url, join(IN, file));
-for (const z of ["sounds.zip", "25-CC0-bang-sfx.zip"]) execFileSync("unzip", ["-o", "-q", join(IN, z), "-d", join(IN, z.replace(".zip", ""))]);
+for (const z of ["sounds.zip", "25-CC0-bang-sfx.zip", "swishes.zip"]) execFileSync("unzip", ["-o", "-q", join(IN, z), "-d", join(IN, z.replace(".zip", ""))]);
+// (A 7z: macOS's bsdtar reads it.)
+mkdirSync(join(IN, "fantozzi"), { recursive: true });
+execFileSync("bsdtar", ["-xf", join(IN, "Fantozzi-footsteps.7z"), "-C", join(IN, "fantozzi")]);
 const P = (f) => join(IN, f);
 const L = async (f) => to44k(await decode(f));
 
@@ -270,6 +278,29 @@ if (existsSync(rpg("attack1.wav"))) {
   const sw = slower(trimVoice(await L(rpg("attack3.wav"))), 0.82);
   put("voice-swing", cut(sw, 0, Math.min(0.36, sw.d.length / sw.rate), 0.4), VOICE_PAGE, 64);
 }
+
+// v8 (B10): the body's sounds, recorded. Footsteps on stone (concrete, tarmac, tiles) and on sand (sand, grass,
+// earth), six takes each, left and right feet, each cut at its heel strike and kept short. The landing: boots on
+// the ground. Swishes: a melee swing's whoosh (and, played fast and short, a round going past your head).
+// The chest: a heavy lid and its hinge.
+const FZ = (f) => join(IN, "fantozzi/Fantozzi-footsteps/ogg", f);
+let n = 0;
+for (const surf of ["Stone", "Sand"]) {
+  n = 0;
+  for (const side of ["L", "R"])
+    for (const k of [1, 2, 3]) {
+      const a = await L(FZ(`Fantozzi-${surf}${side}${k}.ogg`));
+      put(`step-${surf.toLowerCase()}-${++n}`, cut(a, onset(a), Math.min(0.34, a.d.length / a.rate - onset(a) / a.rate), 0.5), SRC.steps[2], 64);
+    }
+}
+const jl = await L(P("jumpland.wav"));
+put("land", cut(jl, onset(jl), Math.min(0.5, jl.d.length / jl.rate - onset(jl) / jl.rate), 0.5), SRC.land[2], 64);
+for (const [name, f] of [["swish-1", "swish-2.wav"], ["swish-2", "swish-5.wav"], ["swish-3", "swish-9.wav"]]) {
+  const a = trimVoice(await L(P(`swishes/swishes/${f}`)));
+  put(name, cut(a, 0, Math.min(0.45, a.d.length / a.rate), 0.4), SRC.swish[2], 64);
+}
+const ch = trimVoice(await L(P("open chest_0.wav")));
+put("chest-open", cut(ch, 0, Math.min(2.2, ch.d.length / ch.rate), 0.3), SRC.chest[2], 80);
 
 // The club: a stretch of a downloaded track (the music tool's), mono.
 const club = join(here, "../../assets-site/music/rush.mp3");

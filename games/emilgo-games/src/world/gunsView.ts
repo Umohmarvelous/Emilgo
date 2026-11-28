@@ -416,6 +416,32 @@ export class GunsView {
         const d = from.distanceTo(_b.set(e.x, e.y, e.z));
         const near = Math.max(0, 1 - from.distanceTo(cam) / 140);
         this.o.sound.gunshot(kind, mine ? 1 : near, mine);
+        // v8 (B10, "bullet whiz"): someone else's round passing close by your head (and not into you) snaps past,
+        // from the side it went by.
+        const me = m.contestants[this.o.me];
+        if (!mine && me && me.status === "alive") {
+          const hx = me.x;
+          const hy = me.h + me.y + 1.6;
+          const hz = me.z;
+          const sx = e.x - from.x;
+          const sy = e.y - from.y;
+          const sz = e.z - from.z;
+          const l2 = sx * sx + sy * sy + sz * sz;
+          const u = l2 > 1e-6 ? ((hx - from.x) * sx + (hy - from.y) * sy + (hz - from.z) * sz) / l2 : -1;
+          if (u > 0.05 && u < 1) {
+            const px = from.x + sx * u - hx;
+            const py = from.y + sy * u - hy;
+            const pz = from.z + sz * u - hz;
+            const miss = Math.hypot(px, py, pz);
+            const into = Math.hypot(e.x - hx, e.y - hy, e.z - hz) < 1.1;
+            if (miss < 2.6 && !into) {
+              const fx = hx - cam.x;
+              const fz = hz - cam.z;
+              const fl = Math.hypot(fx, fz) || 1;
+              this.o.sound.whiz(1 - miss / 2.6, ((px * -fz + pz * fx) / fl / (miss || 1)) * 0.9);
+            }
+          }
+        }
         this.flash(from.x, from.y, from.z, kind === "shotgun" ? 0.55 : 0.38);
         const pellets = GUNS.kinds[kind].pellets;
         for (let p = 0; p < Math.min(pellets, 3); p++) {

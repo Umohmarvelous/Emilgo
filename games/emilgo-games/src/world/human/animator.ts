@@ -191,6 +191,15 @@ export interface AnimState {
   mLandT: number;
   /** Which way the body moves relative to where it faces (radians; 0 ahead). */
   moveYaw: number;
+  /** v8 (B10): which way the body travels (world yaw, set by the crowd) and the run's weight: the pace's change
+   * (smoothed, m/s²), the momentum lean (a spring: lean and its rate), the bank into a turn, last frame's pace and travel. */
+  travel: number;
+  wAcc: number;
+  wLean: number;
+  wLeanV: number;
+  wBank: number;
+  wPrev: number;
+  wTravel: number;
   /** In the hands: 0 nothing, 1 a pistol, 2 a long gun, 3 a torch. */
   weapon: 0 | 1 | 2 | 3;
   /** Aiming (0 … 1, eased toward aimWant) and the aim's pitch (+ down). */
@@ -213,6 +222,13 @@ export function newAnimState(seed: number): AnimState {
     mAirT: 9,
     mLandT: 9,
     moveYaw: 0,
+    travel: 0,
+    wAcc: 0,
+    wLean: 0,
+    wLeanV: 0,
+    wBank: 0,
+    wPrev: 0,
+    wTravel: 0,
     weapon: 0,
     aimWant: 0,
     aimW: 0,

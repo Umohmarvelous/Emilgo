@@ -783,6 +783,8 @@ export class TreasureView {
         const b = tm.boxes[e.box];
         // v8 (B4): close enough to see: the lid opens on its own (the lock pops, the lid swings back, bounces).
         if (b && Math.hypot(b.x - cam.x, b.z - cam.z) < BOX_RANGE * 0.6 && this.opening.size < MAX_OPENING) this.opening.set(e.box, this.time);
+        // v8 (B10): the lid heard: a heavy lid and its hinge (yours full, others' by how near).
+        if (b) this.o.sound?.chest(c === me ? 1 : near(b.x, b.z, 40));
         if (e.found >= 0 && b) {
           this.flashes.push({ x: b.x, y: b.h, z: b.z, at: this.time, life: 2.2, r: 0.7 });
           this.o.sound?.treasure(c === me, near(b.x, b.z, 70));

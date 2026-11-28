@@ -139,11 +139,73 @@ export function stepMocap(a: AnimState, speed: number, dt: number): void {
   }
   a.mAirT += dt;
   a.mLandT += dt;
+  stepWeight(a, speed, dt);
   a.aimW += (a.aimWant - a.aimW) * (1 - Math.exp(-dt * 14));
   a.shotT += dt;
   if (a.reloadT >= 0) {
     a.reloadT += dt;
     if (a.reloadT > a.reloadLen) a.reloadT = -1;
+  }
+}
+
+/**
+ * v8 (B10): the run's weight (the owner: "the weight and feel of COD Mobile"). The pace's change leans the body:
+ * into a start, back against a hard stop, and a spring under it lets the stop's lean swing on through forward
+ * and settle (the plant); a curve banks it into the turn. Worked out here, put on the pose in weightPose.
+ */
+function stepWeight(a: AnimState, speed: number, dt: number): void {
+  if (dt <= 0) return;
+  const acc = Math.max(-30, Math.min(30, (speed - a.wPrev) / dt));
+  a.wPrev = speed;
+  a.wAcc += (acc - a.wAcc) * (1 - Math.exp(-dt * 10));
+  let dy = a.travel - a.wTravel;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  a.wTravel = a.travel;
+  // (Not while getting up to speed: the first steps' direction settling is not a curve.)
+  const turn = speed > 2.5 ? Math.max(-5, Math.min(5, dy / dt)) * Math.min(1, (speed - 2.5) / 2) : 0;
+  a.wBank += (Math.max(-0.17, Math.min(0.17, -turn * speed * 0.011)) - a.wBank) * (1 - Math.exp(-dt * 7));
+  // Under-damped (ζ ≈ 0.3): a stop's lean back swings once on through forward (the plant) and settles.
+  const want = Math.max(-0.15, Math.min(0.13, a.wAcc * 0.018));
+  const h = Math.min(dt, 1 / 30);
+  for (let t = 0; t < dt - 1e-6; t += h) {
+    const s = Math.min(h, dt - t);
+    a.wLeanV += ((want - a.wLean) * 110 - a.wLeanV * 6.3) * s;
+    a.wLean += a.wLeanV * s;
+  }
+  a.wLean = Math.max(-0.22, Math.min(0.2, a.wLean));
+}
+
+/**
+ * v8 (B10): the weight on the pose: the momentum lean and the bank (the head kept level and looking ahead), and
+ * each footfall taken in: the hips sink and the chest gives a little as the heel lands, and drive up off it.
+ * Less of it aiming (the gun stays steady) and none in the air, sliding, seated or undead.
+ */
+function weightPose(a: AnimState, out: Pose, speed: number, air: number, crouch: number): void {
+  if (a.undead) return;
+  const k = (1 - air) * (1 - a.slide) * (1 - a.sit) * (1 - 0.6 * a.aimW);
+  if (k < 0.01) return;
+  const R = out.rot;
+  const B = BONE_INDEX;
+  // (In the clips' angles a forward pitch is negative; a positive roll tips the body to its right.)
+  const lean = a.wLean * k;
+  R[B.spine * 3] -= lean * 0.55;
+  R[B.chest * 3] -= lean * 0.45;
+  R[B.neck * 3] += lean * 0.4;
+  R[B.head * 3] += lean * 0.45;
+  const bank = a.wBank * k * (1 - crouch * 0.5);
+  R[B.spine * 3 + 2] += bank * 0.6;
+  R[B.chest * 3 + 2] += bank * 0.4;
+  R[B.neck * 3 + 2] -= bank * 0.45;
+  R[B.head * 3 + 2] -= bank * 0.5;
+  // Each heel strike (the loops land the left heel at 0 and the right at ½): a quick give, a slower drive up.
+  const run = Math.max(0, Math.min(1, (speed - 2.2) / 3.5)) * k * (1 - crouch);
+  if (run > 0.01) {
+    const u = a.mPhase * 2 - Math.floor(a.mPhase * 2);
+    const give = u < 0.1 ? u / 0.1 : Math.exp(-(u - 0.1) * 6.5);
+    out.hipsY -= give * 0.018 * run;
+    R[B.spine * 3] -= give * 0.035 * run;
+    R[B.chest * 3] -= give * 0.02 * run;
+    R[B.head * 3] += give * 0.04 * run;
   }
 }
 
@@ -436,6 +498,7 @@ export function mocapPose(a: AnimState, out: Pose): boolean {
   out.hipsX = HB.x;
   out.hipsY = HB.y;
   out.hipsZ = HB.z;
+  weightPose(a, out, speed, air, crouch);
   // Looking about (the head over the clip).
   out.rot[BONE_INDEX.head * 3] += a.lookPitch;
   out.rot[BONE_INDEX.head * 3 + 1] += a.lookYaw;
