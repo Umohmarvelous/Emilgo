@@ -47,10 +47,19 @@ const BARS = 10;
 
 export class FieldKit {
   readonly root = el("div", "fieldkit-layer");
-  private readonly watch = el("div", "fk-watch");
-  private readonly arc = el("div", "fk-arc");
-  private readonly big = el("div", "fk-t");
-  private readonly line = el("div", "fk-l");
+  /**
+   * v9 (the owner: "the timer ... replaced with the user's profile, just like cod-mobile"): the watch is now a
+   * profile plate: your picture, name and rank, kills, with the zone's clock and its bar kept inside it.
+   */
+  private readonly watch = el("div", "fk-pro");
+  private readonly av = el("div", "fk-pro-av");
+  private readonly nameEl = el("b", "fk-pro-n");
+  private readonly rankEl = el("span", "fk-pro-r");
+  private readonly killsEl = el("span", "fk-pro-k");
+  private readonly arc = el("div", "fk-pro-bar");
+  private readonly big = el("span", "fk-pro-t");
+  private readonly line = el("span", "fk-pro-l");
+  private kills = -1;
   private readonly rig = el("div", "fk-rig");
   private readonly plates = el("div", "fk-plates");
   private readonly tag = el("div", "fk-tag");
@@ -62,7 +71,14 @@ export class FieldKit {
   private platesKey = "";
 
   constructor() {
-    this.watch.append(this.arc, el("div", "fk-face"), this.big, this.line);
+    const head = el("div", "fk-pro-head");
+    head.append(this.nameEl, this.killsEl);
+    const zone = el("div", "fk-pro-z");
+    zone.append(this.big, this.line);
+    const main = el("div", "fk-pro-main");
+    main.append(head, this.rankEl, zone, this.arc);
+    this.arc.append(el("i"));
+    this.watch.append(this.av, main);
     this.rig.append(this.plates, this.tag);
     this.root.append(this.heatEl, this.hurtEl, this.flashEl, this.watch, this.rig);
     for (let k = 0; k < BARS; k++) {
@@ -72,6 +88,22 @@ export class FieldKit {
       this.root.append(b);
     }
     this.root.hidden = true;
+  }
+
+  /** Who you are (once a match): the avatar box's inner HTML (a preset's SVG or an <img>), or null for an initial. */
+  setProfile(name: string, rank: string, avatar: string | null): void {
+    this.nameEl.textContent = name;
+    this.rankEl.textContent = rank.toUpperCase();
+    if (avatar) this.av.innerHTML = avatar;
+    else this.av.textContent = (name.trim()[0] ?? "?").toUpperCase();
+  }
+
+  /** Your kills this match, on the plate. */
+  setKills(n: number): void {
+    if (n === this.kills) return;
+    this.kills = n;
+    this.killsEl.textContent = `${n}`;
+    this.killsEl.classList.toggle("on", n > 0);
   }
 
   show(on: boolean): void {
@@ -86,7 +118,7 @@ export class FieldKit {
       this.line.textContent = s.watch.line.toUpperCase();
       this.watch.classList.toggle("urgent", s.watch.urgent);
     }
-    this.arc.style.setProperty("--a", `${Math.round(Math.max(0, Math.min(1, s.watch.arc)) * 100)}%`);
+    (this.arc.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, Math.min(1, s.watch.arc)).toFixed(3)})`;
     // Plates: whole, cracked (part), gone.
     const n = Math.ceil(s.armourMax / PLATE);
     let pk = "";

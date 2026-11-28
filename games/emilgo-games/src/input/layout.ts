@@ -217,9 +217,12 @@ export function saveSpots(json: string, portrait: boolean, spots: Partial<Record
 export function applySpots(root: ParentNode, json: string, lefty: boolean): Record<CtlId, CtlSpot> {
   const g = gameSize();
   const spots = spotsFor(json, g.w, g.h);
+  // v9: only what the player moved leaves the owner's designed spot (styles.css); see `.ctl.own`.
+  const own = parse(json)[g.h > g.w ? "port" : "land"] ?? {};
   for (const el of root.querySelectorAll<HTMLElement>("[data-ctl]")) {
     const id = el.dataset.ctl as CtlId;
     const s = spots[id];
+    el.classList.toggle("own", !!own[id]);
     // v6: a control the player took off (or one off by default) isn't drawn and can't be pressed.
     el.classList.toggle("ctl-off", !ctlOn(json, id));
     if (!s || id === "move") continue;

@@ -47,6 +47,8 @@ import type { FlagsModule as FlagsRules } from "../game/modules/flags";
 import type { LineId } from "../audio/voice";
 import { gunStats, type GunsModule } from "../game/modules/guns";
 import { CombatHud, GUN_NAMES } from "../ui/combat";
+import { avatarInner } from "../ui/avatars";
+import { rankOf } from "../rank/ladder";
 import { FieldKit, leftLine, type ZombieBar } from "../ui/fieldkit";
 import { Vitals } from "../ui/vitals";
 import { armourTier, KITS } from "../world/human/gear";
@@ -442,6 +444,8 @@ export class FfaMode implements GameMode {
     h.ui.append(this.play.root);
     // HUD A, Field Kit: Free For All and Dead Streets (Ball Haunt keeps its own).
     h.ui.append(this.fk.root);
+    // v9: the profile plate (where the watch was): your picture, name and rank.
+    this.fk.setProfile(me.name || "You", rankOf(h.settings.rankXp).name, avatarInner(h.settings.avatar, null, ""));
     h.hud.setFieldKit(true);
     this.play.root.classList.add("fieldkit");
     this.dead?.setFieldKit(true);
@@ -1524,6 +1528,7 @@ export class FfaMode implements GameMode {
     }
     const heat = ps ? (ps.outside ? 0.35 + 0.65 * ps.exposure : ps.exposure * 0.5) : 0;
     this.fk.update({ watch, armour, armourMax: GUNS.armour.max, tag, health: alive ? health : 1, heat: alive ? heat : 0, doomed: !!ps?.doomed });
+    this.fk.setKills(this.kills);
     // v7: near death (shot, or worn down by the gas): the breath, the heart, the voice, the world muffled.
     this.nearDeath(alive && g && !this.over ? g.weakness(me.index) : 0);
     if (!sv) {
