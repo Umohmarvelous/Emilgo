@@ -56,7 +56,7 @@ import { canvasTexture, concrete, glassFacade, mud, plaster, thatch, wood, zinc,
 import { Sky } from "../sky";
 import type { TexKind } from "../kit";
 import { emptyChunk, PrefabKit, TEX_KINDS, TEX_STRIDE, type OpenChunk, type TreeAt } from "./art";
-import { EDGE, GUTTER, pondRadius, SURFACE_OF, type GroundKind, type OpenLayout, type Pond } from "./naija";
+import { EDGE, GUTTER, layoutSpace, pondRadius, type GroundKind, type OpenLayout, type Pond } from "./naija";
 import { sky as librarySky, texAlbedo, texSet, texSize, type SkyName, type TexName } from "../../assets/library";
 import { modelFor, type CdnModel } from "../../assets/cdn";
 import type { Placement } from "./prefabs";
@@ -1156,7 +1156,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const view = VIEW[spec.tier];
   const group = new Group();
   const uTime = { value: 0 };
-  const space = new Space(L.solids, { x0: -L.half, z0: -L.half, x1: L.half, z1: L.half }, (x, z) => SURFACE_OF[L.groundAt(x, z)]);
+  const space = layoutSpace(L);
   // v6 max (3.3/3.4): grass tufts round the camera, Medium and up (grass.ts: made as the camera comes near).
   const grass = spec.tier >= 1 ? new GrassField(L, space, spec, uTime, group) : null;
 

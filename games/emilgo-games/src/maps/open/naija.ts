@@ -10,7 +10,7 @@
 // nothing about it goes on the wire. North is −z (the compass's N).
 
 import { Rng } from "../../core/rng";
-import type { Solid } from "../../game/core/space";
+import { Space, type Solid } from "../../game/core/space";
 import type { Surface } from "../registry";
 import { placeBoards, type BoardSlot, type BoardWish } from "./billboards";
 import { inPatch } from "./patches";
@@ -56,6 +56,11 @@ export interface Pond {
 export function pondRadius(p: Pond, a: number): number {
   const s = p.seed;
   return p.r * (1 + 0.17 * Math.sin(3 * a + s) + 0.09 * Math.sin(5 * a + s * 1.7) + 0.05 * Math.sin(9 * a + s * 2.3));
+}
+
+/** v9: the open world's Space: its solids, its edge, its ground's surfaces, and its ponds' water (nobody walks in). */
+export function layoutSpace(L: OpenLayout): Space {
+  return new Space(L.solids, { x0: -L.half, z0: -L.half, x1: L.half, z1: L.half }, (x, z) => SURFACE_OF[L.groundAt(x, z)], L.ponds?.length ? (x, z) => inPond(L.ponds, x, z, 0.6) : undefined);
 }
 
 /** Is x, z in any of the ponds (`margin` m in from the shore)? */

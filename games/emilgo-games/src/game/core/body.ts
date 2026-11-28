@@ -67,6 +67,8 @@ export interface Contestant {
   tac: number;
   /** v6 max (3.5): swimming (Space.resolve sets it). */
   swim: boolean;
+  /** v9: the last dry spot stood on (Space.resolve keeps you out of the water with it). Local, never sent. */
+  dry?: { x: number; z: number; h: number };
   /** v6 max: the tactical sprint asked for (a double push of sprint), and whether this sprint has had its burst. */
   inTac: boolean;
   tacDone: boolean;
@@ -335,6 +337,8 @@ export function moveContestant(c: Contestant, dt: number, course: Course = DEFAU
  */
 function bound(c: Contestant, course: Course, space: Space | null): void {
   if (space) {
+    // v9: a body keeps its last dry spot (Space.resolve: nobody walks into water), from its first dry step.
+    if (!c.dry && !space.floorAt(c.x, c.z, c.h).deep) c.dry = { x: c.x, z: c.z, h: c.h };
     space.resolve(c, MOVE.radius);
     return;
   }

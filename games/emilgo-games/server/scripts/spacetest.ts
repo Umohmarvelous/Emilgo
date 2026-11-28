@@ -130,39 +130,66 @@ console.log("\nunder things:");
 
 console.log("\nwater and the edge:");
 {
+  // v9 (the owner: "prevent operators from entering water, they can jump through it if it is at a small length
+  // but not entering any water or swimming").
   const river: Solid = { x: 0, z: -15, hx: 30, hz: 5, rot: 0, y0: -1, y1: -1, kind: "pit", surface: "sand", water: -0.3 };
   const sp = new Space([river], B);
-  const c = body(0, -12);
+  const c = body(0, -6);
   c.inSprint = true;
-  c.inX = 0;
+  let wet = false;
   c.inZ = -1;
-  let fastest = 0;
-  for (let t = 0; t < 1.2; t += 1 / 60) {
+  for (let t = 0; t < 3; t += 1 / 60) {
     moveContestant(c, 1 / 60, DEFAULT_COURSE, sp);
-    if (c.y === 0 && c.h === -1) fastest = Math.max(fastest, Math.hypot(c.vx, c.vz));
+    if (c.h < -0.01 || c.swim) wet = true;
   }
-  check(fastest > 0 && fastest <= 2.2 + 1e-6, `deep water: a wade, never a sprint (${fastest.toFixed(2)} m/s)`);
-  check(sp.surfaceAt(0, -15, -1) === "puddle", "and it splashes underfoot");
+  check(!wet && c.z > -10.05 && c.z < -9.5, `deep water: you stop at the bank (z ${c.z.toFixed(2)})`);
+  const sl = body(0, -9.6);
+  run(sl, sp, 0.7, -0.7, 1.5);
+  check(sl.h === 0 && sl.x > 3, `walking at it on a slant, you slide along the bank (x ${sl.x.toFixed(1)})`);
+  // A jump too short: back on the bank you left.
+  const j = body(0, -6);
+  j.inSprint = true;
+  run(j, sp, 0, -1, 2.5, { jumpAt: 0.55 });
+  check(j.h === 0 && j.y === 0 && j.z > -10.05 && !j.swim, `a jump short of the far bank lands you back on this one (z ${j.z.toFixed(2)})`);
+  // A narrow stream (1.6 m): a running jump clears it.
+  const stream: Solid = { x: 0, z: -15, hx: 30, hz: 0.8, rot: 0, y0: -1, y1: -1, kind: "pit", surface: "sand", water: -0.3 };
+  const sp3 = new Space([stream], B);
+  const k = body(0, -8);
+  k.inSprint = true;
+  k.inZ = -1;
+  let hopped = false;
+  for (let t = 0; t < 2.5; t += 1 / 60) {
+    if (!hopped && k.z < -13.6) {
+      k.inJump = (k.inJump + 1) & 255;
+      hopped = true;
+    }
+    moveContestant(k, 1 / 60, DEFAULT_COURSE, sp3);
+  }
+  k.inZ = 0;
+  for (let t = 0; t < 0.6; t += 1 / 60) moveContestant(k, 1 / 60, DEFAULT_COURSE, sp3);
+  check(k.z < -16 && k.h === 0, `a narrow stream: a running jump clears it (z ${k.z.toFixed(1)})`);
+  const k2 = body(0, -8);
+  run(k2, sp3, 0, -1, 3);
+  check(k2.z > -14.3, `but walking, it stops you (z ${k2.z.toFixed(1)})`);
+  // A gutter's hand of water: walk on through.
+  const gut: Solid = { x: 0, z: -15, hx: 30, hz: 2, rot: 0, y0: -0.3, y1: -0.3, kind: "pit", surface: "concrete", water: -0.18 };
+  const g = body(0, -10);
+  run(g, new Space([gut], B), 0, -1, 3);
+  check(g.z < -18, `a gutter's puddle: you walk through (z ${g.z.toFixed(1)})`);
+  // A pond's sheet of water (no pit): you stay out.
+  const pond = new Space([], B, undefined, (x, z) => Math.hypot(x, z + 20) < 8);
+  const p = body(0, -4);
+  run(p, pond, 0, -1, 3);
+  check(Math.hypot(p.x, p.z + 20) >= 7.9, `a pond: you stay on its shore (${Math.hypot(p.x, p.z + 20).toFixed(2)} m out)`);
   const e = body(55, 0);
   run(e, sp, 1, 0, 3);
   check(e.x <= 60 - 0.34 + 1e-9, "nobody leaves the world");
-  // v6 max (3.5): deep water: you swim, floating at the surface, at a swimmer's pace, no jump; and climb out.
+  // v6 max (3.5): someone put down in deep water (never by the game now) still swims, and climbs out.
   const deep: Solid = { x: 0, z: -15, hx: 30, hz: 5, rot: 0, y0: -3, y1: -3, kind: "pit", surface: "sand", water: -0.4 };
   const sp2 = new Space([deep], B);
-  const s = body(0, -12);
-  s.inSprint = true;
-  s.inZ = -1;
-  let top = 0;
-  let jumped = false;
-  for (let t = 0; t < 2.5; t += 1 / 60) {
-    if (Math.abs(t - 2) < 1 / 120) s.inJump = (s.inJump + 1) & 255;
-    moveContestant(s, 1 / 60, DEFAULT_COURSE, sp2);
-    if (s.swim) top = Math.max(top, Math.hypot(s.vx, s.vz));
-    if (t > 2 && s.y > 0.05) jumped = true;
-  }
-  check(s.swim && Math.abs(s.h - (-0.4 - SWIM_FLOAT)) < 1e-6, `deep water: swimming, floating at the surface (feet ${s.h.toFixed(2)} m)`);
-  check(top > 0 && top <= 2.8 + 1e-6, `a swimmer's pace (${top.toFixed(2)} m/s)`);
-  check(!jumped, "no jumping while swimming");
+  const s = body(0, -15);
+  for (let t = 0; t < 1; t += 1 / 60) moveContestant(s, 1 / 60, DEFAULT_COURSE, sp2);
+  check(s.swim && Math.abs(s.h - (-0.4 - SWIM_FLOAT)) < 1e-6, `put in deep water: floating at the surface (feet ${s.h.toFixed(2)} m)`);
   check(sp2.surfaceAt(0, -15, s.h) === "water", "and it's water underfoot");
   run(s, sp2, 0, 1, 4);
   check(!s.swim && s.h === 0 && s.z > -9.5, "swim to the bank and climb out");

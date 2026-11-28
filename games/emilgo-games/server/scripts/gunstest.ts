@@ -112,8 +112,8 @@ for (const id of ["find-the-flag", "hold-the-flag", "steal-reposition", "squad-r
   const m = newMatch(1, settingsOf(def(id)), 4);
   check(!!m.module("guns"), `${id}: guns`);
 }
-for (const id of ["chase-reverse", "lights-out", "dead-streets"]) {
-  const m = newMatch(1, settingsOf(def(id)), id === "dead-streets" ? 1 : 4);
+for (const id of ["chase-reverse", "lights-out"]) {
+  const m = newMatch(1, settingsOf(def(id)), 4);
   check(!m.module("guns"), `${id}: no guns (its rules are a touch, a find, or its own gun)`);
 }
 

@@ -73,6 +73,12 @@ export interface Mover {
   stance: number;
   /** v6 max (3.5): swimming now (resolve sets it). */
   swim?: boolean;
+  /**
+   * v9 (the owner: "prevent operators from entering water, they can jump through it if it is at a small length
+   * but not entering any water or swimming"): the last dry spot this body stood on. Only a body that carries
+   * one is kept out of the water (the people; scratch movers and cars don't).
+   */
+  dry?: { x: number; z: number; h: number };
 }
 
 export interface Floor {
@@ -82,6 +88,8 @@ export interface Floor {
   water: number;
   /** v6 max (3.5): deep water: the floor is the swimmer's, floating at the surface. */
   swim?: boolean;
+  /** v9: water nobody may walk into (deeper than WADE, or a pond's sheet). */
+  deep?: boolean;
 }
 
 /** A camera's box: the AABB of a solid, with its bottom and top. */
@@ -112,6 +120,8 @@ export class Space {
     readonly bounds: { x0: number; z0: number; x1: number; z1: number },
     /** The open ground's own surface (a road, a field), where no solid says otherwise. */
     readonly baseSurface: (x: number, z: number) => Surface = () => "concrete",
+    /** v9: standing water with no pit under it (the swamp's ponds): nobody walks in. */
+    readonly sheet: (x: number, z: number) => boolean = () => false,
   ) {
     const n = solids.length;
     this.cos = new Float64Array(n);
@@ -330,8 +340,9 @@ export class Space {
     }
     if (best > base) return { h: best, surface: surface!, water: 0 };
     // v6 max (3.5): deep enough to swim: you float, your feet SWIM_FLOAT under the surface.
-    if (water - base >= SWIM) return { h: water - SWIM_FLOAT, surface: baseSurface ?? this.baseSurface(x, z), water: SWIM_FLOAT, swim: true };
-    return { h: base, surface: baseSurface ?? this.baseSurface(x, z), water: Math.max(0, water - base) };
+    if (water - base >= SWIM) return { h: water - SWIM_FLOAT, surface: baseSurface ?? this.baseSurface(x, z), water: SWIM_FLOAT, swim: true, deep: true };
+    const wd = Math.max(0, water - base);
+    return { h: base, surface: baseSurface ?? this.baseSurface(x, z), water: wd, deep: wd > WADE || this.sheet(x, z) };
   }
 
   /**
@@ -340,6 +351,7 @@ export class Space {
    * a lower floor, or into the air off a ledge (gravity takes it from there).
    */
   resolve(c: Mover, radius: number): void {
+    const wasGrounded = c.y <= 0 && c.vy <= 0;
     // In the air: a lower reach up (AIR_STEP), so the higher jump lands on no more than it did.
     const feet = c.h + c.y - (c.y > 0 ? STEP - AIR_STEP : 0);
     const head = feet + (HEAD[c.stance as 0 | 1 | 2] ?? HEAD[0]);
@@ -401,8 +413,26 @@ export class Space {
     if (c.z < b.z0 + radius) { c.z = b.z0 + radius; c.vz = Math.max(0, c.vz); }
     if (c.z > b.z1 - radius) { c.z = b.z1 - radius; c.vz = Math.min(0, c.vz); }
 
+    // v9: water stops you at its edge like a wall (sliding along the bank), unless you jumped: then you may
+    // clear a narrow stretch, and land back on the bank you left if you fall short.
+    let f = this.floorAt(c.x, c.z, feet);
+    const dry = c.dry;
+    if (dry && f.deep && wasGrounded) {
+      if (!this.floorAt(c.x, dry.z, feet).deep) {
+        c.z = dry.z;
+        c.vz = 0;
+      } else if (!this.floorAt(dry.x, c.z, feet).deep) {
+        c.x = dry.x;
+        c.vx = 0;
+      } else {
+        c.x = dry.x;
+        c.z = dry.z;
+        c.vx = c.vz = 0;
+      }
+      f = this.floorAt(c.x, c.z, feet);
+    }
+
     // The floor.
-    const f = this.floorAt(c.x, c.z, feet);
     if (f.h > c.h + 1e-4) {
       if (c.y <= 0) c.h = f.h; // a step, the stairs
       else if (feet <= f.h) {
@@ -420,6 +450,23 @@ export class Space {
         c.y = feet - f.h; // off a ledge: falling
         c.h = f.h;
       }
+    }
+    // v9: came down in the water (a jump too short): back on the bank.
+    // (A dry spot far off is from before a respawn or a ride: forget it.)
+    if (dry && f.deep && c.y <= 0.05 && Math.abs(c.x - dry.x) + Math.abs(c.z - dry.z) > 30) c.dry = undefined;
+    else if (dry && f.deep && c.y <= 0.05) {
+      c.x = dry.x;
+      c.z = dry.z;
+      c.h = dry.h;
+      c.y = 0;
+      c.vy = 0;
+      c.vx = c.vz = 0;
+      return;
+    }
+    if (dry && !f.deep && c.y <= 0) {
+      dry.x = c.x;
+      dry.z = c.z;
+      dry.h = c.h;
     }
     // v6 max (3.5): swimming: a swimmer's pace.
     c.swim = !!f.swim && c.y <= 0.05;

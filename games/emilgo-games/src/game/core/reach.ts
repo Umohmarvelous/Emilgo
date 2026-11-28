@@ -63,8 +63,9 @@ export function reachOf(space: Space, from: readonly [number, number]): Reach {
       const f = space.floorAt(x, z, 0);
       const i = r * n + q;
       h[i] = f.h;
-      dry[i] = f.water <= 0.02 && f.h > -0.3 ? 1 : 0;
-      let ok = true;
+      dry[i] = f.water <= 0.02 && f.h > -0.3 && !f.deep ? 1 : 0;
+      // v9: nobody walks into water (Space.resolve), so nobody is routed through it.
+      let ok = !f.deep;
       for (const k of space.near(x, z, R + 0.1, ids)) {
         const s = space.solids[k];
         if (s.kind === "pit" || s.y0 >= f.h + HEAD[0]) continue;

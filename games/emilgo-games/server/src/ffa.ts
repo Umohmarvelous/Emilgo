@@ -11,7 +11,7 @@ import { BUILTIN_MANIFEST, type ModeDef } from "../../src/content/modes";
 import { buildable } from "../../src/content/catalog";
 import { actCode } from "../../src/game/combat";
 import { Match, settingsOf, weeklyMutator, type MatchWorld, type Standing } from "../../src/game/core/match";
-import { Space } from "../../src/game/core/space";
+import type { Space } from "../../src/game/core/space";
 import type { AirfallModule } from "../../src/game/modules/airfall";
 import type { FlagsModule } from "../../src/game/modules/flags";
 import type { TreasureModule } from "../../src/game/modules/treasure";
@@ -20,7 +20,7 @@ import type { VehiclesModule } from "../../src/game/modules/vehicles";
 import { PROP_IDS } from "../../src/game/modules/melee";
 import type { ZoneModule } from "../../src/game/modules/zone";
 import { matchWorldOf } from "../../src/maps/open/matchWorld";
-import { buildNaijaWorld, SURFACE_OF, type OpenLayout } from "../../src/maps/open/naija";
+import { buildNaijaWorld, layoutSpace, type OpenLayout } from "../../src/maps/open/naija";
 import { buildMaxWorld } from "../../src/maps/open/max";
 import { packSnap, CAR_STRIDE, encodeEvent, HAND_FLAG, MATCH_PHASES, MSNAP_STRIDE, packMeter, type FfaStart, type MatchSnap, type MatchSync, type WireEvent } from "../../src/net/matchWire";
 import { packFlags } from "../../src/net/protocol";
@@ -50,7 +50,7 @@ export function worldFor(map: string): MatchWorld {
   if (map.startsWith("max-world")) {
     if (!maxW) {
       const layout = buildMaxWorld();
-      maxW = { layout, space: new Space(layout.solids, { x0: -layout.half, z0: -layout.half, x1: layout.half, z1: layout.half }, (x, z) => SURFACE_OF[layout.groundAt(x, z)]) };
+      maxW = { layout, space: layoutSpace(layout) };
     }
     w = matchWorldOf(maxW.layout, maxW.space, map);
     worlds.set(map, w);
@@ -58,7 +58,7 @@ export function worldFor(map: string): MatchWorld {
   }
   if (!naija) {
     const layout = buildNaijaWorld();
-    naija = { layout, space: new Space(layout.solids, { x0: -layout.half, z0: -layout.half, x1: layout.half, z1: layout.half }, (x, z) => SURFACE_OF[layout.groundAt(x, z)]) };
+    naija = { layout, space: layoutSpace(layout) };
   }
   w = matchWorldOf(naija.layout, naija.space, map);
   worlds.set(map, w);
