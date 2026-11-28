@@ -18,6 +18,7 @@
 // numbered plinths under spotlights).
 
 import { gradeLights, type GradeLook } from "../graphics/grade";
+import { LobbyLife } from "./lobbyLife";
 import type { Kit } from "./human/gear";
 import { toGame } from "../ui/rotate";
 import {
@@ -94,6 +95,8 @@ export class LobbyStage {
   private readonly podiumSet = new Group();
   private readonly streetSet = new Group();
   private readonly near = new Group();
+  /** v9: the living set in front of the map shot: ground, grass, leaves on the wind, birds (lobbyLife.ts). */
+  private readonly life: LobbyLife;
   private mode: StageMode = "lobby";
   private framing: Framing = "center";
   private yaw = 0;
@@ -194,6 +197,8 @@ export class LobbyStage {
     this.buildPodium();
     this.back.add(this.streetSet);
     this.scene.add(this.near, this.podiumSet);
+    this.life = new LobbyLife(spec.tier, spec.pbr);
+    this.scene.add(this.life.group);
     this.podiumSet.visible = false;
     this.quadScene.add(this.quad);
     this.quad.frustumCulled = false;
@@ -488,6 +493,7 @@ export class LobbyStage {
     const pod = mode === "podium";
     this.podiumSet.visible = pod;
     this.near.visible = !pod;
+    this.life.group.visible = !pod;
     for (const s of this.spots) s.visible = pod;
     if (this.me) this.me.mesh.visible = !pod;
 
@@ -576,6 +582,7 @@ export class LobbyStage {
     for (const m of this.members) m.human.update(dt, 0, m.human.anim.stance, 0);
     this.dummyUpdate(dt);
     for (const h of this.podium) h.update(dt, 0, 0, 0);
+    if (this.life.group.visible) this.life.update(dt);
 
     this.frame(dt);
   }
@@ -1228,5 +1235,6 @@ export class LobbyStage {
     this.canvas.removeEventListener("wheel", this.onWheel);
     this.rt?.dispose();
     this.rt2?.dispose();
+    this.life.dispose();
   }
 }

@@ -1,18 +1,17 @@
 // Grass, close to (v6 max, 3.3/3.4: "the mangrove's stones, river and grass", the v4 forest's meadow). Tufts of
-// blades on the grass ground round the camera: two crossed cards each, a canvas of blades, cut out.
+// blades on the grass ground round the camera: patches of single blades of geometry, scattered.
 //
 //   where     the grass ground only (the layout's groundAt), where nothing stands (space.topNear), not in
 //             standing water; the forest's floor thicker, the savanna's thinner and drier
 //   when      a cell's tufts are made the first time the camera comes near it (a few hundred tests: about a
 //             millisecond), one cell a frame, and dropped again far off: the world's build pays nothing
-//   the look  each tuft its own size, turn and green (drier where the noise says so); lit as the ground is (the
-//             normals point up); v9: tapered, shaded blades, three bending cards, the shared wind's gusts;
-//             far off they sink into the ground instead of popping out
+//   the look  each patch its own size, turn and green (drier where the noise says so); lit as the ground is
+//             (the normals point up); v9.1: real blades, each standing alone, bright weed greens, no dark root,
+//             the shared wind's gusts; far off they sink into the ground instead of popping out
 //   tiers     High: a tuft every 1.7 m, out to 60 m; Medium: every 2.4 m, out to 42 m; Low: none
 
 import {
   BufferGeometry,
-  CanvasTexture,
   Color,
   DoubleSide,
   Float32BufferAttribute,
@@ -20,14 +19,11 @@ import {
   Matrix4,
   MeshLambertMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
   Quaternion,
-  SRGBColorSpace,
   Vector3,
   type Group,
   type Material,
 } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Space } from "../../game/core/space";
 import type { TierSpec } from "../../graphics/tiers";
@@ -37,82 +33,87 @@ import { patchField } from "./patches";
 const CELL = 50;
 
 /**
- * v9 (the owner: "re-design the grasses to look very realistic"): blades as tapered, curved leaves (not strokes),
- * each shaded from a dark, cool base to a lighter, warmer tip with a pale midrib; three greens and a few dry,
- * straw-coloured blades; now and then a seed head. 256 px, drawn once.
+ * v9.1 (the owner: "the base of the grass should not be dark or black because it makes it look like a 2d grass
+ * ... each strand of grasses can stand alone in any place ... these are weeds so lighten their colours, very
+ * bright"): no picture cards any more. A patch is BLADES real blades of geometry, each standing alone at its own
+ * spot in a 0.75 m disc (no shared root line), its own height, turn, lean and curve, tapering to a point; bright
+ * weed greens (a few straw ones), the root only a touch deeper than the tip. Opaque (no alpha test: cheaper on
+ * phones, no overdraw); 5 triangles a blade.
  */
-function bladeTexture(): CanvasTexture {
-  const S = 256;
-  const c = document.createElement("canvas");
-  c.width = c.height = S;
-  const g = c.getContext("2d")!;
+const BLADES = 14;
+const SEG = 3;
+
+export function tuftGeometry(): BufferGeometry {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const tipA: number[] = [];
+  const idx: number[] = [];
+  // Bright weed greens (sRGB 0–255), and straw.
   const greens = [
-    [62, 92, 38],
-    [84, 114, 48],
-    [104, 128, 58],
+    [150, 196, 72],
+    [172, 210, 86],
+    [128, 182, 64],
+    [190, 214, 98],
   ];
-  // Back blades first (darker), front ones last.
-  for (let i = 0; i < 120; i++) {
-    const back = i < 50;
-    const x = 10 + rnd() * (S - 20);
-    const h = (back ? 0.45 : 0.55) * S + rnd() * 0.4 * S;
-    const w = 2.2 + rnd() * 3.4;
-    const lean = (rnd() - 0.5) * 0.5 * h;
-    const dry = rnd() < 0.12;
-    const base = dry ? [150, 132, 78] : greens[Math.floor(rnd() * 3)];
-    const k = back ? 0.62 : 0.85 + rnd() * 0.25;
-    const tx = x + lean;
-    const ty = S - h;
-    const grad = g.createLinearGradient(0, S, 0, ty);
-    const rgb = (m: number, add: number[] = [0, 0, 0]) => `rgb(${Math.round(base[0] * k * m + add[0])},${Math.round(base[1] * k * m + add[1])},${Math.round(base[2] * k * m + add[2])})`;
-    grad.addColorStop(0, rgb(0.45));
-    grad.addColorStop(0.55, rgb(1));
-    grad.addColorStop(1, rgb(1.18, dry ? [12, 10, 4] : [14, 12, -4]));
-    g.fillStyle = grad;
-    // A leaf: wide at the root, tapering to a point, its spine bowed by the lean.
-    const mx = x + lean * 0.35;
-    const my = S - h * 0.55;
-    g.beginPath();
-    g.moveTo(x - w, S);
-    g.quadraticCurveTo(mx - w * 0.7, my, tx, ty);
-    g.quadraticCurveTo(mx + w * 0.7, my, x + w, S);
-    g.closePath();
-    g.fill();
-    // The midrib: a pale hairline up the middle.
-    g.strokeStyle = `rgba(220,230,170,${back ? 0.08 : 0.18})`;
-    g.lineWidth = 0.8;
-    g.beginPath();
-    g.moveTo(x, S);
-    g.quadraticCurveTo(mx, my, tx, ty + 4);
-    g.stroke();
-    // Now and then a seed head on a thin stem.
-    if (!back && rnd() < 0.07) {
-      g.fillStyle = `rgb(${168 + Math.round(rnd() * 30)},${150 + Math.round(rnd() * 20)},${96})`;
-      for (let s2 = 0; s2 < 7; s2++) {
-        g.beginPath();
-        g.ellipse(tx + (rnd() - 0.5) * 3, ty + s2 * 3.2, 1.6, 2.6, lean * 0.004, 0, Math.PI * 2);
-        g.fill();
+  const straw = [214, 200, 128];
+  const lin = (v: number) => Math.pow(v / 255, 2.2);
+  for (let b = 0; b < BLADES; b++) {
+    // Anywhere in the disc (uniform), so no two share a line.
+    const r = Math.sqrt(rnd()) * 0.75;
+    const a = rnd() * Math.PI * 2;
+    const ox = Math.cos(a) * r;
+    const oz = Math.sin(a) * r;
+    const h = 0.32 + rnd() * 0.42;
+    const w = 0.011 + rnd() * 0.011;
+    const yaw = rnd() * Math.PI * 2;
+    const fx = Math.cos(yaw);
+    const fz = Math.sin(yaw);
+    // The lean: the blade's spine curves over toward its facing (a weed's leaf droops).
+    const lean = (0.1 + rnd() * 0.3) * h;
+    const dry = rnd() < 0.1;
+    const c = dry ? straw : greens[Math.floor(rnd() * greens.length)];
+    const v0 = pos.length / 3;
+    for (let k = 0; k <= SEG; k++) {
+      const t = k / SEG;
+      const y = h * t;
+      const off = lean * t * t;
+      const cx = ox - fz * off;
+      const cz = oz + fx * off;
+      // A leaf's shape: full at the root, a slight belly, then the point.
+      const half = k === SEG ? 0 : w * (1 - t * 0.85) * (k === 1 ? 1.05 : 1);
+      // The root only a little deeper than the tip (never dark), the tip a touch paler.
+      const m = 0.86 + 0.14 * t;
+      const add = t * t * 10;
+      const rgb = [lin(c[0] * m + add), lin(c[1] * m + add), lin(c[2] * m + add * 0.4)];
+      if (k === SEG) {
+        pos.push(cx, y, cz);
+        col.push(...rgb);
+        tipA.push(t);
+      } else {
+        pos.push(cx - fx * half, y, cz - fz * half, cx + fx * half, y, cz + fz * half);
+        col.push(...rgb, ...rgb);
+        tipA.push(t, t);
       }
     }
+    for (let k = 0; k < SEG - 1; k++) {
+      const i0 = v0 + k * 2;
+      idx.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
+    }
+    const i0 = v0 + (SEG - 1) * 2;
+    idx.push(i0, i0 + 1, i0 + 2);
   }
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** Three cards in a star (any view sees two faces), each in three rows so the wind can bend it into a curve. */
-function tuftGeometry(): BufferGeometry {
-  const a = new PlaneGeometry(1.4, 0.62, 1, 3).translate(0, 0.31, 0);
-  const b = a.clone().rotateY(Math.PI / 3);
-  const c = a.clone().rotateY((2 * Math.PI) / 3);
-  const g = mergeGeometries([a, b, c])!;
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new Float32BufferAttribute(col, 3));
+  g.setAttribute("aTip", new Float32BufferAttribute(tipA, 1));
   // Lit as the ground under it: every normal up.
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-  g.setAttribute("normal", new Float32BufferAttribute(n.array as Float32Array, 3));
+  const n = new Float32Array(pos.length);
+  for (let i = 1; i < n.length; i += 3) n[i] = 1;
+  g.setAttribute("normal", new Float32BufferAttribute(n, 3));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
   return g;
 }
 
@@ -133,6 +134,38 @@ vec2 windBend(vec2 org, float t) {
   return dir * (0.05 + 0.22 * gust) + side * flutter * (0.04 + 0.06 * gust);
 }
 `;
+
+/** The blades' material: vertex colours, lit as the ground, bent by the shared wind; past `reach * 0.65` from the camera they sink away. */
+export function grassMaterial(pbr: boolean, time: { value: number }, reach: number): Material {
+  const m = pbr ? new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.9 }) : new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = time;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nattribute float aTip;" + WIND_GLSL).replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      {
+        vec3 org = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        // Far off, the patch sinks into the ground (no popping at the edge of the reach).
+        float far = 1.0 - smoothstep(${(reach * 0.65).toFixed(1)}, ${reach.toFixed(1)}, distance(org.xz, cameraPosition.xz));
+        transformed.y *= far;
+        float tip = aTip;
+        // Bent by the shared wind (a curve: tip squared), each blade with its own flutter.
+        vec2 bend = windBend(org.xz, uTime) * tip * tip;
+        bend += vec2(sin(uTime * 6.1 + position.x * 23.0), cos(uTime * 5.3 + position.z * 19.0)) * 0.025 * tip;
+        // World xz → the patch's own axes (it is only turned and scaled).
+        mat4 mi = modelMatrix * instanceMatrix;
+        vec2 ax = vec2(mi[0].x, mi[0].z);
+        vec2 az = vec2(mi[2].x, mi[2].z);
+        transformed.xz += vec2(dot(bend, ax) / dot(ax, ax), dot(bend, az) / dot(az, az));
+        transformed.y -= dot(bend, bend) * 0.9 * tip / max(1e-3, mi[1].y);
+      }`,
+    );
+    // Lit as the ground is, whichever side faces you (a back face would flip it down: black).
+    sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);");
+  };
+  m.customProgramCacheKey = () => `grass4:${reach}`;
+  return m;
+}
 
 const _m = new Matrix4();
 const _q = new Quaternion();
@@ -160,39 +193,7 @@ export class GrassField {
     this.step = spec.tier >= 2 ? 1.4 : 2;
     this.reach = spec.tier >= 2 ? 60 : 42;
     this.n = Math.ceil((L.half * 2) / CELL);
-    const map = bladeTexture();
-    const m = spec.pbr ? new MeshStandardMaterial({ map, alphaTest: 0.45, side: DoubleSide, roughness: 0.95 }) : new MeshLambertMaterial({ map, alphaTest: 0.45, side: DoubleSide });
-    const reach = this.reach;
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = time;
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying float vGTip;" + WIND_GLSL).replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        {
-          vec3 org = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          // Far off, the tuft sinks into the ground (no popping at the edge of the reach).
-          float far = 1.0 - smoothstep(${(reach * 0.65).toFixed(1)}, ${reach.toFixed(1)}, distance(org.xz, cameraPosition.xz));
-          transformed.y *= far;
-          float tip = clamp(position.y / 0.62, 0.0, 1.0);
-          vGTip = tip;
-          // v9: bent by the shared wind: a curve (tip squared), the blade a little lower as it leans.
-          vec2 bend = windBend(org.xz, uTime) * tip * tip;
-          // World xz → the tuft's own axes (it is only turned and scaled).
-          mat4 mi = modelMatrix * instanceMatrix;
-          vec2 ax = vec2(mi[0].x, mi[0].z);
-          vec2 az = vec2(mi[2].x, mi[2].z);
-          transformed.xz += vec2(dot(bend, ax) / dot(ax, ax), dot(bend, az) / dot(az, az));
-          transformed.y -= dot(bend, bend) * 0.9 * tip / max(1e-3, length(vec2(mi[1].y, 0.0)));
-        }`,
-      );
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying float vGTip;")
-        .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= 0.42 + 0.58 * vGTip;\n        diffuseColor.rgb += vec3(0.035, 0.04, 0.0) * vGTip * vGTip;")
-        // Lit as the ground is, whichever side of the card faces you (a back face would flip it down: black).
-        .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);");
-    };
-    m.customProgramCacheKey = () => `grass3:${reach}`;
-    this.mat = m;
+    this.mat = grassMaterial(spec.pbr, time, this.reach);
   }
 
   /** Make the nearest cell the camera wants (one every third call: about 2 ms each on a laptop), drop the far ones. */
@@ -264,10 +265,10 @@ export class GrassField {
       const [px, pz, lush, f] = [pts[k * 4], pts[k * 4 + 1], pts[k * 4 + 2], pts[k * 4 + 3]];
       const s = 0.7 + f * 0.8 + lush * 0.4;
       _q.setFromAxisAngle(_up, f * 6.283);
-      im.setMatrixAt(k, _m.compose(_p.set(px, 0, pz), _q, _s.set(s, s * (0.8 + lush * 0.6), s)));
+      im.setMatrixAt(k, _m.compose(_p.set(px, 0, pz), _q, _s.set(s, s * (0.7 + lush * 0.4), s)));
       // Lush green to dry straw.
       const dry = Math.min(1, Math.max(0, (0.55 - lush) * 2.2));
-      im.setColorAt(k, _c.setRGB(0.9 + dry * 0.3, 0.95 - dry * 0.1, 0.75 - dry * 0.25));
+      im.setColorAt(k, _c.setRGB(1 + dry * 0.12, 1 - dry * 0.04, 0.94 - dry * 0.22));
     }
     im.computeBoundingSphere();
     im.receiveShadow = true;

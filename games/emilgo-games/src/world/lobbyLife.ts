@@ -1,0 +1,244 @@
+// v9, the living lobby (the owner: "the lobby cannot feel static ... the world stretching out behind them ...
+// birds ... a dynamic wind system ... leaves should detach from trees, swirl around in the air, and drift across
+// the screen ... grass or foliage that reacts to the wind ... to ground the character in the scene").
+//
+// In front of the map shot behind you (setBackdrop: a real frame of the game's world), a small 3D set:
+//
+//   ground   a disc of earth and grass under you, fading out into the picture at its edge
+//   grass    the match's own blade patches (maps/open/grass.ts: the same blades, the same wind), round you, thinning
+//            and shrinking toward your feet so they never hide you
+//   leaves   a handful of leaves on the wind: they come in on the gusts from upwind, tumble and swirl past
+//   birds    the match's flocks (maps/birds.ts) crossing the sky far behind
+//
+// Cost by tier (Low / Medium / High+): tufts 160 / 420 / 720 in one draw; leaves 14 / 26 / 40 in one draw (CPU:
+// one matrix each); birds one draw. Nothing allocated per frame.
+
+import {
+  CanvasTexture,
+  Euler,
+  CircleGeometry,
+  Color,
+  DoubleSide,
+  DynamicDrawUsage,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  PlaneGeometry,
+  Quaternion,
+  SRGBColorSpace,
+  Vector3,
+} from "three";
+
+import { Birds } from "../maps/birds";
+import { grassMaterial, tuftGeometry, WIND_DIR } from "../maps/open/grass";
+
+const _m = new Matrix4();
+const _q = new Quaternion();
+const _p = new Vector3();
+const _s = new Vector3();
+const _e = new Vector3();
+const _c = new Color();
+const _euler = new Euler();
+
+/** A seeded random (the set is the same every visit). */
+function rand(seed: number): () => number {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+}
+
+function groundTexture(): CanvasTexture {
+  const S = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#7d7a4a";
+  g.fillRect(0, 0, S, S);
+  const r = rand(11);
+  // Earth and dry grass in blotches, then fine speckle.
+  for (let i = 0; i < 220; i++) {
+    const x = r() * S;
+    const y = r() * S;
+    const k = r();
+    g.fillStyle = k < 0.45 ? `rgba(78,96,44,${0.25 + r() * 0.3})` : k < 0.8 ? `rgba(110,94,62,${0.2 + r() * 0.3})` : `rgba(140,132,86,${0.2 + r() * 0.25})`;
+    g.beginPath();
+    g.ellipse(x, y, 6 + r() * 22, 4 + r() * 14, r() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = r() < 0.5 ? "rgba(40,44,22,0.35)" : "rgba(170,160,110,0.25)";
+    g.fillRect(r() * S, r() * S, 1, 1);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = 1000; // RepeatWrapping
+  t.repeat.set(4, 4);
+  return t;
+}
+
+function leafTexture(): CanvasTexture {
+  const S = 64;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  // A leaf: a pointed oval, a darker vein.
+  const grad = g.createLinearGradient(0, 0, S, S);
+  grad.addColorStop(0, "#c98a2e");
+  grad.addColorStop(0.5, "#a8692a");
+  grad.addColorStop(1, "#7c5a24");
+  g.fillStyle = grad;
+  g.beginPath();
+  g.moveTo(S * 0.5, 2);
+  g.quadraticCurveTo(S - 4, S * 0.45, S * 0.5, S - 2);
+  g.quadraticCurveTo(4, S * 0.45, S * 0.5, 2);
+  g.fill();
+  g.strokeStyle = "rgba(70,40,12,0.7)";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(S * 0.5, 4);
+  g.lineTo(S * 0.5, S - 4);
+  g.stroke();
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+interface Leaf {
+  p: Vector3;
+  v: Vector3;
+  rot: Vector3;
+  spin: Vector3;
+  size: number;
+}
+
+export class LobbyLife {
+  readonly group = new Group();
+  private readonly time = { value: 0 };
+  private readonly grass: InstancedMesh;
+  private readonly leaves: InstancedMesh;
+  private readonly leafList: Leaf[] = [];
+  private readonly birds: Birds;
+  private readonly ground: Mesh;
+  private readonly rnd = rand(4242);
+  private t = 0;
+
+  constructor(tier: number, pbr: boolean) {
+    // The ground: a disc fading into the picture behind.
+    const gmat = new MeshLambertMaterial({ map: groundTexture(), transparent: true, depthWrite: false });
+    gmat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vDisc;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvDisc = position.xz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vDisc;")
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(4.5, 9.0, length(vDisc));");
+    };
+    this.ground = new Mesh(new CircleGeometry(9, 48).rotateX(-Math.PI / 2), gmat);
+    this.ground.position.y = -0.01;
+    this.ground.renderOrder = -1;
+    this.group.add(this.ground);
+
+    // The grass: the match's tufts, round you.
+    const n = tier <= 0 ? 160 : tier === 1 ? 420 : 720;
+    this.grass = new InstancedMesh(tuftGeometry(), grassMaterial(pbr && tier >= 2, this.time, 24), n);
+    const r = this.rnd;
+    let k = 0;
+    while (k < n) {
+      const a = r() * Math.PI * 2;
+      const d = 0.6 + Math.pow(r(), 0.7) * 7.4;
+      const x = Math.sin(a) * d;
+      const z = Math.cos(a) * d - 0.8;
+      // Keep a clear lane between you and the camera (z > 1.5 near the middle).
+      if (z > 1.2 && Math.abs(x) < 1.4) continue;
+      const near = Math.min(1, (d - 0.6) / 2.2);
+      const s = (0.42 + r() * 0.3) * (0.6 + 0.4 * near);
+      _q.setFromAxisAngle(_e.set(0, 1, 0), r() * 6.283);
+      this.grass.setMatrixAt(k, _m.compose(_p.set(x, 0, z), _q, _s.set(s, s * (0.8 + r() * 0.4), s)));
+      const dry = r() < 0.25 ? r() * 0.6 : 0;
+      this.grass.setColorAt(k, _c.setRGB(1 + dry * 0.12, 1 - dry * 0.04, 0.94 - dry * 0.22));
+      k++;
+    }
+    this.grass.receiveShadow = true;
+    this.grass.computeBoundingSphere();
+    this.group.add(this.grass);
+
+    // Leaves on the wind.
+    const nl = tier <= 0 ? 14 : tier === 1 ? 26 : 40;
+    const lmat = new MeshLambertMaterial({ map: leafTexture(), alphaTest: 0.4, side: DoubleSide });
+    this.leaves = new InstancedMesh(new PlaneGeometry(1, 1), lmat, nl);
+    this.leaves.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.leaves.frustumCulled = false;
+    for (let i = 0; i < nl; i++) {
+      const leaf: Leaf = { p: new Vector3(), v: new Vector3(), rot: new Vector3(r() * 6, r() * 6, r() * 6), spin: new Vector3(), size: 0.06 + r() * 0.06 };
+      this.respawn(leaf, true);
+      this.leafList.push(leaf);
+      _c.setRGB(0.8 + r() * 0.4, 0.75 + r() * 0.35, 0.6 + r() * 0.3);
+      this.leaves.setColorAt(i, _c);
+    }
+    this.group.add(this.leaves);
+
+    // Birds, far behind (the lobby's fog would hide them: theirs is off).
+    this.birds = new Birds(9137, -90, true);
+    this.birds.follow(0, 0, -90);
+    this.birds.group.traverse((o) => {
+      const m = (o as Mesh).material as MeshLambertMaterial | undefined;
+      if (m) m.fog = false;
+    });
+    this.group.add(this.birds.group);
+  }
+
+  /** A leaf comes in from upwind, at any height, or (at the start) anywhere. */
+  private respawn(l: Leaf, anywhere = false): void {
+    const r = this.rnd;
+    const [wx, wz] = WIND_DIR;
+    if (anywhere) l.p.set((r() - 0.5) * 14, 0.2 + r() * 4, (r() - 0.5) * 10 - 1);
+    else {
+      // Upwind of the set, spread across the wind.
+      const across = (r() - 0.5) * 14;
+      l.p.set(-wx * 9 + -wz * across, 0.4 + r() * 4.5, -wz * 9 + wx * across - 1);
+    }
+    l.v.set(wx, -0.2, wz).multiplyScalar(0.8 + r() * 0.8);
+    l.spin.set((r() - 0.5) * 6, (r() - 0.5) * 6, (r() - 0.5) * 6);
+  }
+
+  update(dt: number): void {
+    this.t += dt;
+    this.time.value = this.t;
+    const t = this.t;
+    const [wx, wz] = WIND_DIR;
+    // The same gusts as the grass (WIND_GLSL), at the set's middle.
+    const wave = -t * 1.25;
+    let gust = 0.5 + 0.5 * Math.sin(wave) * Math.sin(wave * 0.37 + 1.3);
+    gust *= gust;
+    const push = 0.9 + 2.6 * gust;
+    for (let i = 0; i < this.leafList.length; i++) {
+      const l = this.leafList[i];
+      // Toward the wind's speed, a swirl round its line, and a slow fall (faster when the gust drops).
+      const swirl = Math.sin(t * 1.7 + i * 2.3) * 0.9;
+      const ax = (wx * push - wz * swirl - l.v.x) * 1.4;
+      const az = (wz * push + wx * swirl - l.v.z) * 1.4;
+      const ay = (-0.35 + gust * 0.5 + Math.sin(t * 2.3 + i) * 0.4 - l.v.y) * 1.2;
+      l.v.x += ax * dt;
+      l.v.y += ay * dt;
+      l.v.z += az * dt;
+      l.p.addScaledVector(l.v, dt);
+      l.rot.addScaledVector(l.spin, dt * (0.5 + gust));
+      // Landed, or blown out of the set: back in upwind.
+      if (l.p.y < 0.02 || Math.abs(l.p.x) > 12 || l.p.z > 7 || l.p.z < -12) this.respawn(l);
+      _q.setFromEuler(_euler.set(l.rot.x, l.rot.y, l.rot.z));
+      this.leaves.setMatrixAt(i, _m.compose(l.p, _q, _s.setScalar(l.size)));
+    }
+    this.leaves.instanceMatrix.needsUpdate = true;
+    this.birds.update(dt);
+  }
+
+  dispose(): void {
+    this.birds.dispose();
+    for (const m of [this.grass, this.leaves, this.ground]) {
+      m.geometry.dispose();
+      const mat = m.material as MeshLambertMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+    }
+  }
+}
+
