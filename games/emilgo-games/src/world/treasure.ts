@@ -1016,6 +1016,8 @@ export class TreasureView {
       }
     }
     this.orbits.count = nr;
+    // v9 (the owner: "remove the glow in every item"): no orbit of sparks round a chest; it shows by its own look.
+    this.orbits.visible = false;
     if (nr) this.orbits.instanceMatrix.needsUpdate = this.orbits.instanceColor!.needsUpdate = true;
 
     // ── Relics, their light ──
