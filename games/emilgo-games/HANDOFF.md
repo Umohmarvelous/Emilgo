@@ -1,5 +1,35 @@
 # EMILGO Games: session handoff
 
+> **28 Nov 2026: v8 is built. Tier B (B1–B12) is done and pushed, then the owner's re-check.** Status per row:
+> [docs/SPEC-V8.md](../../docs/SPEC-V8.md). The re-check (395717a, a5d65b2, 18a308c): the Clean Ops lobby (the
+> 14–19 Nov redesign) is kept; what it broke around it is repaired (side panels, every chip, the Play screen's tabs,
+> the in-match controls' layout and Arrange, left-handed mode, the lobby on 667×375 and 1024×768, the Lagos Life
+> sheet outside Lagos Life); about 2,400 lines of commented-out dead code removed; the avatar picker is back on the
+> profile. Protocol 25, unreleased. The embed is rebuilt from HEAD (2e1eecb).
+>
+> **The owner's deploy steps, in order** (nothing here was run: each one bills, publishes or needs your keys):
+> 1. **Game server first** (protocol 25: phones on this build refuse older servers): `fly deploy` from
+>    `games/emilgo-games`. Leave `STAKED_MODE` unset (it's for the match test only; unset = Treasure Hunt).
+> 2. **The site:** `scripts/deploy-site.sh` (the web build and `assets-site/`, which now holds the v8 B10
+>    recordings: footsteps, landing, swishes, the chest; `node tools/audio/sfx.mjs` rebuilds them). For the copy
+>    Lagos Life frames: `BUILD=lagoslife scripts/deploy-site.sh`.
+> 3. **The EMILGO app:** its copy of the game is committed (`src/games/emilgo-games/redlightHtml.generated.ts`);
+>    it ships with the app's next web deploy (EAS Hosting).
+> 4. **Billboards (A8):** the owner's switch, and `fly secrets set SUPABASE_URL=… SUPABASE_ANON_KEY=… GAME_ADS_KEY=…`
+>    for paid ads (without them every board shows the house's own).
+> 5. **The announcer (A18):** the ElevenLabs key and voice id in `tools/audio/.env`, then `tools/audio/voice.sh`.
+> 6. **Lagos Life staked matches** open when Lagos Life switches matches on for LOOTLINE; until then the match sheet
+>    says so and offers a friendly match.
+>
+> **Tests:** all offline tests pass, and matchtest (start its server with `STAKED_MODE=flag-duel`), ranktest,
+> socialtest, switchtest (a 24+ character `ADMIN_TOKEN`), servicestest, adBilling and dashtest. **Failing before
+> this session too, the same way at b29741a**, from the owner's switches (Dead Streets off, 9a5beca) and changes:
+> survivaltest (no run token), ffatest (4: party game pick, rank-gated modes, Ranked before Pro I, the Dead Streets
+> network run), shoptest (a room for the webhook case), adstest (1: the metrics' `on`). Not changed here.
+>
+> **Not mine, still left alone:** untracked `src/world/scaryFigurines.ts`, `src/assets/customMedia.ts`,
+> `custom-assets/`, `src/world/human/Untitled`, `docs/SPEC-*.md`.
+
 > **13 Nov 2026 (later): v8 is next. Start at [SPEC-V8.md](SPEC-V8.md)'s "Continue here".** The owner's final
 > launch polish (the brief word for word: [SPEC-V8-ORIGINAL.md](SPEC-V8-ORIGINAL.md)): concept A's victory and
 > defeat and the pre-match screen, the name LOOTLINE, 4 treasures with squads winning together, solo rules,
