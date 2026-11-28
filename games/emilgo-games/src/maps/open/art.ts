@@ -70,6 +70,8 @@ export class PrefabKit extends Kit {
   scratch: OpenChunk = emptyChunk();
   /** Prefabs another draw stands in for (the scanned boulders, build.ts): their own look is skipped. */
   skip: ReadonlySet<string> = new Set();
+  /** v9: the Family House models stand in for the drawn houses (build.ts): only their garden walls and gates are drawn here. */
+  houses = false;
   /** The props (by table index) whose CC0 model is drawn instead (build.ts): the rest get a plain box for their solid. */
   props: ReadonlySet<number> = new Set();
   readonly localLamps: V3[] = [];
@@ -335,15 +337,17 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       const q = houseP(v);
       const wall = WALLS[q.wall];
       const bz = q.fence ? -1.5 : 0;
-      solidPart(k, ps[0], { tex: "plaster", color: wall });
-      facade(k, 0, bz, q.w, q.d, 1, q.h, { night, bars: true });
-      pitched(k, 0, bz, q.w, q.d, q.h, q.roof === "zinc" ? ZINC[q.wall % 4] : TILES);
+      if (!k.houses) {
+        solidPart(k, ps[0], { tex: "plaster", color: wall });
+        facade(k, 0, bz, q.w, q.d, 1, q.h, { night, bars: true });
+        pitched(k, 0, bz, q.w, q.d, q.h, q.roof === "zinc" ? ZINC[q.wall % 4] : TILES);
+      }
       // v4 rework: a brick garden wall with a stone coping (no compound wall), a black iron gate.
       allParts(k, ps.slice(1), () => ({ tex: "brick", color: "#b89a88", tile: 2 }));
       for (const q2 of ps.slice(1)) if (q2.kind !== "ramp" && q2.y1 > 0.5) k.box("#cfcac0", [q2.hx * 2 + 0.08, 0.08, q2.hz * 2 + 0.08], [q2.x, q2.y1 + 0.04, q2.z], "detail", q2.rot ? [0, q2.rot, 0] : undefined);
       if (q.fence) {
         // v7 (2.6): the gate stands open, its two leaves swung in against the fence's ends (solid: prefabs.ts).
-        const front = (q.d + 3) / 2 - 0.1;
+        const front = (q.plotD + 3) / 2 - 0.1;
         for (const sx of [-1, 1]) {
           const x = sx * (GATE_W / 2 - 0.06);
           for (let i = 0; i < 5; i++) k.box("#1c1e20", [0.04, 1.6, 0.04], [x, 0.8, front - 0.1 - i * 0.24], "main");

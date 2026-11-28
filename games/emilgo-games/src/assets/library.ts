@@ -12,6 +12,8 @@ import type { Tier } from "../graphics/tiers";
 const BASE =
   (import.meta.env.VITE_LIB_BASE as string | undefined) ??
   (__HOST_BUILD__ === "emilgo" ? "https://milgogames.pages.dev/lib/" : `${import.meta.env.BASE_URL}lib/`);
+/** The library's base URL (ends with /). */
+export const LIB_BASE = BASE;
 
 export type TexName =
   | "asphalt" | "asphaltWorn" | "roadDamaged" | "gravel" | "paving" | "cobble" | "grass" | "grassSparse" | "grassLush" | "dirt" | "forest" | "leaves" | "mud"

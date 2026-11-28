@@ -20,6 +20,7 @@ import {
   Color,
   DirectionalLight,
   DoubleSide,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Quaternion,
@@ -61,7 +62,8 @@ import { emptyChunk, PrefabKit, TEX_KINDS, TEX_STRIDE, type OpenChunk, type Tree
 import { EDGE, GUTTER, layoutSpace, pondRadius, type GroundKind, type OpenLayout, type Pond } from "./naija";
 import { sky as librarySky, texAlbedo, texSet, texSize, type SkyName, type TexName } from "../../assets/library";
 import { modelFor, type CdnModel } from "../../assets/cdn";
-import type { Placement } from "./prefabs";
+import { loadHouses, type HouseSet } from "../../assets/houses";
+import { houseP, type Placement } from "./prefabs";
 import type { TerrainShot } from "../../ui/minimap";
 
 export const CELL = 50;
@@ -176,6 +178,8 @@ export interface WorldLibrary {
   ground: ({ a: HTMLImageElement; n: HTMLImageElement | null } | null)[];
   /** The scanned CC0 rocks (Poly Haven, the pipeline's) for the "rock" prefab, Medium and up: mossy on grass, bare granite on sand. */
   rocks: { grass: CdnModel | null; sand: CdnModel | null };
+  /** v9: the Family House models for the "house" prefab (assets/houses.ts), when they came. */
+  houses?: HouseSet | null;
   /** The CC0 props this layout places (by table index), Medium and up: each drawn as its model, instanced per cell. */
   props: Map<number, CdnModel>;
   /** The HDR sky (Poly Haven, CC0): its picture, its light, and the colour at its horizon (the haze matches it). */
@@ -261,18 +265,19 @@ export async function loadWorldLibrary(spec: TierSpec, night: boolean, L?: OpenL
     return { a, n: nm };
   };
   const [bw, bg, trees] = await Promise.all([baked("walls"), baked("ground"), loadImpostors(spec).catch(() => null)]);
-  const [walls, ground, sk, grassRock, sandRock, pm] = await Promise.all([
+  const [walls, ground, sk, grassRock, sandRock, pm, houses] = await Promise.all([
     bw ? Promise.resolve(WALL_LIB[key].map(() => null)) : Promise.all(WALL_LIB[key].map(get)),
     bg ? Promise.resolve(GROUND_LIB[key].map(() => null)) : Promise.all(GROUND_LIB[key].map(get)),
     librarySky(SKY_OF[key], spec.pbr),
     rockOf("rocks"),
     rockOf("rock"),
     propModels,
+    loadHouses(spec.tier),
   ]);
   if (!ground.some(Boolean) && !walls.some(Boolean) && !bw && !bg) return null;
   const props = new Map<number, CdnModel>();
   used.forEach((idx, j) => pm[j]?.meshes.length && props.set(idx, pm[j]!));
-  return { walls, ground, atlases: { walls: bw, ground: bg }, trees, rocks: { grass: grassRock, sand: sandRock }, props, sky: sk.bg ? { bg: sk.bg, env: sk.env, horizon: horizonOf(sk.bg), sun: sunOf(sk.bg) } : null };
+  return { walls, ground, atlases: { walls: bw, ground: bg }, trees, rocks: { grass: grassRock, sand: sandRock }, houses, props, sky: sk.bg ? { bg: sk.bg, env: sk.env, horizon: horizonOf(sk.bg), sun: sunOf(sk.bg) } : null };
 }
 
 /**
@@ -1137,6 +1142,18 @@ export async function buildOpenWorldIdle(L: OpenLayout, spec: TierSpec, opts: { 
 }
 
 /** After the GPU has it, drop the JS copy (the world never changes its shapes). */
+/** v9: the Family Houses' material: their atlas, each instance's finish (aSkin: a third of it), lit like the walls. */
+function houseMaterial(spec: TierSpec, map: Texture): Material {
+  const m = spec.pbr ? new MeshStandardMaterial({ map, roughness: 0.88 }) : new MeshLambertMaterial({ map });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aSkin;")
+      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aSkin) / 3.0;");
+  };
+  m.customProgramCacheKey = () => "family-house";
+  return m;
+}
+
 function dropCopy(this: { array: unknown }): void {
   this.array = new Float32Array(0);
 }
@@ -1269,12 +1286,18 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const propSet = lib && lib.props.size ? lib.props : null;
   if (propSet) kit.props = new Set(propSet.keys());
   const propsIn: Placement[][] = [];
+  // v9: the Family House models stand in for the drawn houses (their garden walls and gates still drawn).
+  const houseSet = lib?.houses ?? null;
+  kit.houses = !!houseSet;
+  const housesIn: Placement[][] = [];
+  let houseMat: Material | null = null;
   let drawn0 = 0;
   for (const p of L.placements) {
     // Small batches: the big landmarks take a few ms each.
     if (++drawn0 % 6 === 0) yield;
     if (rockSet && p.prefab === "rock") (rocksIn[cellIndex(p.x, p.z)] ??= []).push(p);
     if (propSet && p.prefab === "prop" && propSet.has(p.v & 255)) (propsIn[cellIndex(p.x, p.z)] ??= []).push(p);
+    if (houseSet && p.prefab === "house") (housesIn[cellIndex(p.x, p.z)] ??= []).push(p);
     const { chunk, trees } = kit.draw(p, night);
     for (const t of trees) (treesIn[cellIndex(t.x, t.z)] ??= []).push(t);
     const c = chunks[cellIndex(p.x, p.z)];
@@ -1549,6 +1572,48 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
           im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
         });
         im.computeBoundingSphere();
+        im.receiveShadow = spec.shadows;
+        cell.objects.push(im);
+        cell.casters.push(im);
+        group.add(im);
+      }
+    }
+    // v9: the cell's houses: one instanced draw per house shape, each in its finish (aSkin), a touch of its own tint.
+    const hs = housesIn[i];
+    if (houseSet && hs?.length) {
+      const byModel = new Map<number, Placement[]>();
+      for (const p of hs) {
+        const q = houseP(p.v);
+        byModel.set(q.model, [...(byModel.get(q.model) ?? []), p]);
+      }
+      houseMat ??= houseMaterial(spec, houseSet.map);
+      const _hc = new Color();
+      for (const [model, ps] of byModel) {
+        const im = new InstancedMesh(houseSet.geos[model], houseMat, ps.length);
+        const skins = new Float32Array(ps.length);
+        ps.forEach((p, j) => {
+          const q = houseP(p.v);
+          const bz = q.fence ? -1.5 : 0;
+          _q.setFromAxisAngle(_up, p.rot);
+          // The house sits where the prefab's body is (forward of the garden wall's gate side).
+          _at.set(p.x + Math.sin(p.rot) * bz, 0, p.z + Math.cos(p.rot) * bz);
+          _sc.setScalar(q.k);
+          im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
+          skins[j] = q.skin;
+          const t = 0.9 + ((p.v >> 4) % 7) * 0.03;
+          im.setColorAt(j, _hc.setRGB(t, t * (0.98 + ((p.v >> 8) % 3) * 0.01), t * 0.97));
+        });
+        // Each instance's finish (a third of the atlas): an attribute on a geometry of the cell's own, its shape's
+        // buffers shared (uploaded once for the whole world).
+        const src = houseSet.geos[model];
+        const g = new BufferGeometry();
+        for (const k of ["position", "normal", "uv"]) if (src.getAttribute(k)) g.setAttribute(k, src.getAttribute(k));
+        if (src.index) g.setIndex(src.index);
+        g.boundingSphere = src.boundingSphere;
+        g.setAttribute("aSkin", new InstancedBufferAttribute(skins, 1));
+        im.geometry = g;
+        im.computeBoundingSphere();
+        im.castShadow = spec.shadows;
         im.receiveShadow = spec.shadows;
         cell.objects.push(im);
         cell.casters.push(im);

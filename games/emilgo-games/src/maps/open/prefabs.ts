@@ -85,7 +85,23 @@ export function propOf(v: number): PropDef {
 
 // ── Each prefab's numbers ─────────────────────────────────────────────────────
 
-export interface HouseP { w: number; d: number; h: number; roof: "zinc" | "tiles"; wall: number; fence: boolean }
+export interface HouseP { w: number; d: number; h: number; roof: "zinc" | "tiles"; wall: number; fence: boolean; model: number; skin: number; k: number; plotW: number; plotD: number }
+
+/**
+ * v9 (the owner: "use the realistic buildings like the b1 ... uniform buildings but not identical, each block will
+ * be different"): the Family House Collection's six houses (tools/assets/houses.mjs, CC0): width, depth and height
+ * in metres, and how high their walls stand under the roof (the solid: a pitched roof isn't stood on). A house
+ * placement is one of them, in one of three wall finishes, a little bigger or smaller; the server's walls come
+ * from these numbers, so they must match the tool's.
+ */
+export const HOUSE_MODELS: readonly (readonly [w: number, d: number, h: number, walls: number])[] = [
+  [12.32, 8.19, 5.6, 0.48],
+  [8.84, 8.48, 6.38, 0.48],
+  [8.88, 6.45, 5.16, 0.5],
+  [7.04, 7.66, 5.35, 0.55],
+  [6.4, 7.25, 5.03, 0.96],
+  [6.05, 6.7, 4.74, 0.96],
+];
 export interface StoreyP { w: number; d: number; floors: number; fh: number; stairs: boolean; tank: boolean; wall: number; shop: boolean }
 export interface ShopsP { w: number; d: number; h: number; units: number; wall: number }
 export interface OfficeP { w: number; d: number; floors: number; glass: boolean; wall: number }
@@ -112,7 +128,18 @@ export type PrefabId =
 
 export function houseP(v: number): HouseP {
   const r = vrand(v);
-  return { w: 9 + r() * 3, d: 8 + r() * 2, h: 3.4, roof: r() < 0.6 ? "zinc" : "tiles", wall: Math.floor(r() * 8), fence: r() < 0.55 };
+  // The plot, as it always was (the layout packs the streets by it: the starts and the boards stay where they are).
+  const plotW = 9 + r() * 3;
+  const plotD = 8 + r() * 2;
+  const roof = r() < 0.6 ? "zinc" : "tiles";
+  const wall = Math.floor(r() * 8);
+  const fence = r() < 0.55;
+  // v9: on it, one of the six houses in one of three finishes, as big as the plot allows (a touch smaller now and then).
+  const model = Math.floor(r() * HOUSE_MODELS.length);
+  const skin = Math.floor(r() * 3);
+  const [mw, md, mh, walls] = HOUSE_MODELS[model];
+  const k = Math.min(plotW / mw, plotD / md) * (0.92 + r() * 0.08);
+  return { w: mw * k, d: md * k, h: Math.max(2.8, mh * walls * k), roof, wall, fence, model, skin, k, plotW, plotD };
 }
 export function storeyP(v: number): StoreyP {
   const r = vrand(v);
@@ -144,7 +171,7 @@ export function mudP(v: number): MudP {
 /** Footprint (w × d) of a prefab variant: the layout keeps footprints apart. */
 export function footprint(id: PrefabId, v: number): [number, number] {
   switch (id) {
-    case "house": { const p = houseP(v); return [p.w + (p.fence ? 2 : 0), p.d + (p.fence ? 3 : 0)]; }
+    case "house": { const p = houseP(v); return [p.plotW + (p.fence ? 2 : 0), p.plotD + (p.fence ? 3 : 0)]; }
     case "storey": { const p = storeyP(v); return [p.w + (p.stairs ? 1.6 : 0), p.d]; }
     case "shops": { const p = shopsP(v); return [p.w, p.d + 2]; }
     case "office": { const p = officeP(v); return [p.w, p.d]; }
@@ -310,7 +337,7 @@ export function parts(id: PrefabId, v: number): Part[] {
     case "house": {
       const p = houseP(v);
       out.push(box(0, p.fence ? -1.5 : 0, p.w, p.d, 0, p.h));
-      if (p.fence) fenceRing(out, p.w + 2, p.d + 3, 1.8, GATE);
+      if (p.fence) fenceRing(out, p.plotW + 2, p.plotD + 3, 1.8, GATE);
       break;
     }
     case "storey": {
@@ -758,7 +785,7 @@ function bodyParts(id: PrefabId, v: number): Part[] {
       const p = houseP(v);
       if (!p.fence) break;
       // The iron gate stands open, its two leaves swung in against the fence's ends (art.ts).
-      const front = (p.d + 3) / 2 - 0.1;
+      const front = (p.plotD + 3) / 2 - 0.1;
       for (const sx of [-1, 1]) out.push(box(sx * (GATE / 2 - 0.06), front - 0.6, 0.1, 1.1, 0, 1.6, "metal"));
       break;
     }
