@@ -3209,3 +3209,10 @@ border: 1px solid rgba(107, 106, 82, 0.35);
    FIRE and aim keep the places set in CSS then.) */
 [data-ctl="reload"].ctl, [data-ctl="grab"].ctl, [data-ctl="fist"].ctl, [data-ctl="brace"].ctl, [data-ctl="slap"].ctl, [data-ctl="push"].ctl,
 [data-ctl="emote"].ctl, [data-ctl="quick"].ctl, [data-ctl="chat"].ctl { position: absolute !important; left: var(--cx) !important; top: var(--cy) !important; right: auto !important; bottom: auto !important; }
+
+/* v8 (B9): the endless run's score over the bar (the bar now: how close the horde is; no gate at its end). */
+.dash-scorerow { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin-bottom: 4px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.dash-score { font-size: 22px; font-weight: 800; color: #fff; }
+.dash-best { font-size: 11px; color: #ffe08a; letter-spacing: 0.04em; }
+.dash-prog::after { display: none; }
+.dash-fill { background: linear-gradient(90deg, #f5c542, #d62a2a); }

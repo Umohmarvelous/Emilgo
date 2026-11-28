@@ -181,7 +181,8 @@ export interface Settings {
   figs: string[];
   fig: string;
   /** v6 max (3.1): Horde Dash: the levels opened (1 …), the level picked, the best time to the gate per level (s). */
-  dash: { open: number; level: number; best: number[] };
+  /** Horde Dash. v8 (B9): endless: `score` is the best (open, level, best: the old levels' times, kept, unused). */
+  dash: { open: number; level: number; best: number[]; score?: number };
   /** People you've played online with lately, newest first. `seat` reaches them while they're still online. */
   recent: { name: string; at: number; seat?: string }[];
   /** Your friend id in this copy of the game: random, never sent to Lagos Life or EMILGO, unknown to the other copy. */
@@ -430,6 +431,8 @@ export function loadSettings(host: Host): Settings {
         open,
         level: Math.max(1, Math.min(open, Math.floor(Number(d?.level)) || 1)),
         best: Array.isArray(d?.best) ? d.best.slice(0, 9).map((x) => (typeof x === "number" && x > 0 ? x : 0)) : [],
+        // v8 (B9): the endless run's best score.
+        score: Math.max(0, Math.min(1e7, Math.floor(Number(d?.score)) || 0)),
       };
     }
     out.blockedFids = Array.isArray(saved.blockedFids) ? saved.blockedFids.filter((f) => typeof f === "string" && FID_RE.test(f)).slice(0, 200) : [];

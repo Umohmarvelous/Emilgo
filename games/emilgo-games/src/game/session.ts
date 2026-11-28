@@ -95,7 +95,7 @@ import { addProgress, ensureDaily, today } from "./progress";
 
 import { badgeOf, countDay, liveRun, nextStreakReward, recordMatch, type AwardState } from "../rank/awards";
 import { initKtx2 } from "../assets/ktx";
-import { dashCp } from "./runner/dash";
+import { dashCp, dashXp } from "./runner/dash";
 import { DashMode, type DashResult } from "../modes/dash";
 import { FIGURINE_BY_ID, figurineLook, type FigurineDef } from "../shop/figurines";
 import { addHistory, myCard, unreadDms } from "../social/profile";
@@ -772,7 +772,7 @@ const drop = nextDrop();
         name: "Horde Dash",
         line: "Run the street, ahead of the horde",
         img: artForMap("spooky-world")?.url ?? "",
-        goal: `Level ${this.settings.dash.level}`,
+        goal: this.settings.dash.score ? `Best ${this.settings.dash.score}` : "Endless",
         map: "The Dash",
       },
     ];
@@ -1161,7 +1161,7 @@ const drop = nextDrop();
     if (!list.some((g) => g.id === this.settings.game) && list[0]) this.settings.game = list[0].id;
     if (this.settings.game === "runner") {
       const d = this.settings.dash;
-      this.screens.playDash({ games: list, error: this.playError, open: d.open, level: d.level, best: d.best });
+      this.screens.playDash({ games: list, error: this.playError, best: d.score ?? 0 });
       return;
     }
     if (this.settings.game === "survival") {
@@ -2515,14 +2515,6 @@ const drop = nextDrop();
         saveSettings(this.host, this.settings);
         this.showPlay();
         break;
-      case "dash-level": {
-        const n = Number(d.id);
-        const st = this.settings.dash;
-        if (n >= 1 && n <= st.open) st.level = n;
-        saveSettings(this.host, this.settings);
-        this.showPlay();
-        break;
-      }
       case "ffa-ranked":
         this.settings.ranked = !this.settings.ranked;
         saveSettings(this.host, this.settings);
@@ -3237,8 +3229,8 @@ const drop = nextDrop();
     void loadOperators().catch(() => {});
     this.dash = new DashMode(this.modeHost(), {
       seed: randomSeed(),
-      level: st.level,
-      best: st.best[st.level - 1] ?? 0,
+      // v8 (B9): endless: one best, the score (old saves kept times per level: not comparable, not shown).
+      best: st.score ?? 0,
       onEnd: (r) => this.onDashEnd(r),
       onAgain: () => this.goDash(),
       onLeave: () => {
@@ -3264,35 +3256,30 @@ const drop = nextDrop();
     this.rotator.prompt();
   }
 
-  /** The dash is over (the gate, or caught): pay, count, open the next level, the history. */
+  /** The dash is over (caught: v8 B9, it's endless): pay CP, the device XP (never the rank), the best, the history. */
   private onDashEnd(r: DashResult): void {
     const st = this.settings;
-    const pay = dashCp({ done: r.finished ? "finish" : "caught", coins: r.coins, t: r.seconds }, r.length);
+    const pay = dashCp({ z: r.metres, coins: r.coins });
     st.cp += pay.cp;
-    const best = st.dash.best[r.level - 1] ?? 0;
-    if (r.finished) {
-      if (!best || r.seconds < best) {
-        const b = st.dash.best.slice();
-        while (b.length < r.level) b.push(0);
-        b[r.level - 1] = Math.round(r.seconds * 10) / 10;
-        st.dash.best = b;
-      }
-      if (r.level >= st.dash.open && st.dash.open < 9) st.dash.open = r.level + 1;
-    }
+    // v8 (B9, the owner: "XP but not rank"): the level's XP on this device; the rank ladder never moves for a run.
+    const xp = dashXp({ z: r.metres, coins: r.coins });
+    st.xp += xp;
+    const best = r.score > (st.dash.score ?? 0);
+    if (best) st.dash.score = r.score;
     let day: ReturnType<typeof countDay> = null;
     const got = recordMatch(st.awards, {
-      mode: "horde-dash", online: false, ranked: false, won: r.finished, place: r.finished ? 1 : 0, sides: 1, seconds: r.seconds,
-      kills: 0, heads: 0, deaths: r.finished ? 0 : 1, treasures: 0, uploads: 0, crates: 0, items: 0, boosters: [], downs: 0, helps: 0, swum: 0, hour: new Date().getHours(),
+      mode: "horde-dash", online: false, ranked: false, won: best, place: best ? 1 : 0, sides: 1, seconds: r.seconds,
+      kills: 0, heads: 0, deaths: 1, treasures: 0, uploads: 0, crates: 0, items: 0, boosters: [], downs: 0, helps: 0, swum: 0, hour: new Date().getHours(),
     }, (a: AwardState) => (day = countDay(a)));
     // v7 (2.7): a day streak's reward, if today reached one.
     const dayCp = (day as ReturnType<typeof countDay>)?.cp ?? 0;
     st.cp += dayCp;
     const awardCp = got.reduce((a, u) => a + u.cp, 0) + dayCp;
     st.cp += awardCp;
-    st.history = addHistory(st.history, { mode: "Horde Dash", won: r.finished, place: 0, sides: 1, kills: 0, cp: pay.cp + awardCp, online: false, at: Date.now() });
+    st.history = addHistory(st.history, { mode: "Horde Dash", won: best, place: 0, sides: 1, kills: 0, cp: pay.cp + awardCp, online: false, at: Date.now() });
     saveSettings(this.host, st);
     const parts = [...pay.parts.map((p) => `${t(p.label)} +${p.cp}`), ...(awardCp ? [`${t(got.length > 1 ? "Awards" : "Award")} +${awardCp}`] : [])];
-    this.dash?.showPay(pay.cp + awardCp ? `+${pay.cp + awardCp} CP · ${parts.join(" · ")}` : t("No CP this time: reach the gate, or grab more Owo"));
+    this.dash?.showPay(`${pay.cp + awardCp ? `+${pay.cp + awardCp} CP · ${parts.join(" · ")} · ` : ""}+${xp} XP${best ? ` · ${t("New best!")}` : ""}`);
   }
 
   private endDash(): void {

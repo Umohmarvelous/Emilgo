@@ -6,6 +6,15 @@
 //
 // Cheap on purpose: every kind of thing is one instanced draw (buses, barriers,
 // cones, gantries, coins, buildings, lamps); only what's near is updated.
+//
+// v8 (B9, v7 3.5): endless and in Free For All's city. No gate, no levels: the
+// road runs on (the rules build it ahead), the city round it is recycled as you
+// run (the road, the kerbs, the blocks, the lamps follow you; only what's within
+// sight is placed). Meridian City by day: its painted concrete, its blue sky.
+// Billboards on every stretch of road, both sides, wide boards and portrait LED
+// towers in turn, the ads always running (the match's own BillboardView and ad
+// feed; the house boards until a booking comes). The danfo that swerves blinks
+// its indicator; tyres roll at you. Your score, your best and the distance.
 
 import {
   AdditiveBlending,
@@ -36,7 +45,10 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { Rng } from "../core/rng";
-import { buildCourse, DASH, laneX, newDash, stepDash, type Course, type Dash, type DashEvent, type DashInput, type ObKind } from "../game/runner/dash";
+import { buildCourse, DASH, dashScore, laneX, newDash, stepDash, swerveLane, tyreZ, type Course, type Dash, type DashEvent, type DashInput, type ObKind, type Pow } from "../game/runner/dash";
+import type { BoardSlot } from "../maps/open/billboards";
+import type { AdFeed } from "../net/ads";
+import { BillboardView } from "../world/billboards";
 import { LOOKS } from "../graphics/grade";
 import type { Contestant } from "../game/core/body";
 import { FIGURINE_BY_ID } from "../shop/figurines";
@@ -48,16 +60,23 @@ import { randomLook } from "../world/human/wardrobe";
 import type { ModeHost } from "./types";
 
 export interface DashResult {
-  finished: boolean;
   seconds: number;
   metres: number;
   coins: number;
-  level: number;
-  length: number;
+  /** v8 (B9): metres + Owo × 5. */
+  score: number;
 }
 
-const GOLDEN = LOOKS.golden;
+/** v8 (B9): Meridian City by day. */
+const DAY = LOOKS.day;
+/** v8 (B9): the stretch of road drawn round you (m behind, m ahead). */
+const BEHIND = 60;
+const AHEAD = 230;
+/** v8 (B9): billboards every so many metres (sides in turn), and how far the run's boards go. */
+const BOARD_EVERY = 55;
+const BOARD_RUN = 24000;
 const _m = new Matrix4();
+const _c = new Color();
 const _v = new Vector3();
 
 /** Boxes merged into one geometry, each with its colour (vertex colours). */
@@ -150,6 +169,13 @@ function gantryGeometry(): BufferGeometry {
 }
 
 /** The road's surface: asphalt, the lanes' dashes, the kerbs' edge (a tile 4 m long). */
+/** v8 (B9): a truck tyre on its edge, rolling (turned in place each frame). */
+function tyreGeometry(): BufferGeometry {
+  const tyre = new TorusGeometry(0.42, 0.2, 10, 22).rotateY(Math.PI / 2).translate(0, 0.62, 0);
+  const hub = new CylinderGeometry(0.24, 0.24, 0.3, 14).rotateZ(Math.PI / 2).translate(0, 0.62, 0);
+  return mergeGeometries([coloured(tyre, "#1b1c1e"), coloured(hub, "#8d8f93")])!;
+}
+
 function roadTexture(): CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
@@ -170,26 +196,6 @@ function roadTexture(): CanvasTexture {
   tex.wrapS = tex.wrapT = RepeatWrapping;
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
-  return tex;
-}
-
-/** The Safe Gate's banner. */
-function bannerTexture(): CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 128;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#0a8a4a";
-  g.fillRect(0, 0, 512, 128);
-  g.fillStyle = "#f5a623";
-  g.fillRect(0, 108, 512, 20);
-  g.fillStyle = "#ffffff";
-  g.font = "800 64px Poppins, Arial, sans-serif";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(t("SAFE GATE"), 256, 58);
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
   return tex;
 }
 
@@ -215,9 +221,11 @@ export class DashMode {
   private readonly d: Dash = newDash();
   private readonly input: DashInput = { left: false, right: false, jump: false, slide: false };
   private readonly obsMesh: Partial<Record<ObKind, InstancedMesh>> = {};
-  private readonly obsIdx: Partial<Record<ObKind, number[]>> = {};
   private readonly coins: InstancedMesh;
-  private readonly pows: Group[] = [];
+  /** v8 (B9): power-ups' models, made as the road reaches them. */
+  private readonly powMesh = new Map<Pow, Group>();
+  private glow!: MeshBasicMaterial;
+  private blinkers!: InstancedMesh;
   private readonly bodies: Body[];
   private readonly hud = el("div", "dash-hud");
   private readonly bar = el("i", "dash-fill");
@@ -240,123 +248,120 @@ export class DashMode {
   };
   private readonly ptrUp = (e: PointerEvent) => this.onSwipe(e);
   private stepAt = 0;
+  /** v8 (B9): the road and its edges, moved with you; the city, lamps and boards' frames placed each frame. */
+  private readonly strip = new Group();
+  private roadTex!: CanvasTexture;
+  private blocks!: InstancedMesh;
+  private lamps!: InstancedMesh;
+  private frames!: InstancedMesh;
+  private slots: BoardSlot[] = [];
+  private boards: BillboardView | null = null;
+  private feed: AdFeed | null = null;
+  /** v8 (B9): the score's line on the screen. */
+  private readonly scoreEl = el("b", "dash-score num");
+  private readonly bestEl = el("span", "dash-best");
 
   constructor(
     private readonly host: ModeHost,
-    private readonly opts: { seed: number; level: number; best: number; onEnd: (r: DashResult) => void; onAgain: () => void; onLeave: () => void },
+    private readonly opts: { seed: number; best: number; onEnd: (r: DashResult) => void; onAgain: () => void; onLeave: () => void },
   ) {
     const h = host;
-    this.course = buildCourse(opts.seed, opts.level);
-    const L = this.course.length;
-    // Light and air: golden hour, the haze of the Harmattan down the road.
+    this.course = buildCourse(opts.seed);
+    // v8 (B9): Meridian City by day: a clear sky, a light haze down the road.
     h.scene.add(this.group);
-    h.scene.fog = new Fog(0xd7a676, 40, 190);
-    h.renderer.setClearColor(0xe3b582);
-    h.camera.far = 260;
+    h.scene.fog = new Fog(0xbfd3e6, 60, 230);
+    h.renderer.setClearColor(0x9cc3e8);
+    h.camera.far = 280;
     h.camera.updateProjectionMatrix();
-    // The low sun behind you (it lights your back and the road ahead, the facades side on).
-    const sun = new DirectionalLight(0xffd7a0, 2.4);
-    sun.position.set(25, 30, -45);
-    this.group.add(sun, sun.target, new HemisphereLight(0xffe7c8, 0x6a5646, 1.25));
-    // The road, the kerbs, the verges.
+    const sun = new DirectionalLight(0xfff3dc, 2.2);
+    sun.position.set(30, 60, -40);
+    this.group.add(sun, sun.target, new HemisphereLight(0xdcebff, 0x6f675c, 1.3));
+    // The road, the kerbs, the verges: as long as what's in sight, moved with you (the road's markings slide).
+    const span = BEHIND + AHEAD;
     const roadW = DASH.laneW * 3 + 0.6;
-    const roadTex = roadTexture();
-    roadTex.repeat.set(1, (L + 200) / 4);
-    const road = new Mesh(new PlaneGeometry(roadW, L + 200).rotateX(-Math.PI / 2), new MeshLambertMaterial({ map: roadTex }));
-    road.position.set(0, 0, (L + 200) / 2 - 60);
-    this.group.add(road);
-    for (const s of [-1, 1]) {
-      const kerb = new Mesh(new BoxGeometry(3.2, 0.18, L + 200), new MeshLambertMaterial({ color: 0x9d968a }));
-      kerb.position.set(s * (roadW / 2 + 1.6), 0.09, (L + 200) / 2 - 60);
-      const verge = new Mesh(new PlaneGeometry(60, L + 200).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x8a7458 }));
-      verge.position.set(s * (roadW / 2 + 3.2 + 30), 0.01, (L + 200) / 2 - 60);
-      this.group.add(kerb, verge);
+    this.roadTex = roadTexture();
+    this.roadTex.repeat.set(1, span / 4);
+    const road = new Mesh(new PlaneGeometry(roadW, span).rotateX(-Math.PI / 2), new MeshLambertMaterial({ map: this.roadTex }));
+    this.strip.add(road);
+    for (const sd of [-1, 1]) {
+      const kerb = new Mesh(new BoxGeometry(3.2, 0.18, span), new MeshLambertMaterial({ color: 0xb4b0a6 }));
+      kerb.position.set(sd * (roadW / 2 + 1.6), 0.09, 0);
+      const verge = new Mesh(new PlaneGeometry(60, span).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x8c8a6e }));
+      verge.position.set(sd * (roadW / 2 + 3.2 + 30), 0.01, 0);
+      this.strip.add(kerb, verge);
     }
-    // The dead city on both sides: blocks of flats and shops, every 9–14 m (one draw), lamps (one draw).
-    const r = new Rng(opts.seed ^ 0xb10c);
-    const n = Math.ceil((L + 240) / 9) * 2;
-    const blocks = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshLambertMaterial({ color: 0xffffff }), n);
-    const lamps = new InstancedMesh(boxes([[0.12, 6, 0.12, 0, 3, 0, "#3d3f42"], [1.4, 0.1, 0.18, -0.6, 5.95, 0, "#3d3f42"], [0.4, 0.12, 0.25, -1.2, 5.88, 0, "#fff2c8"]]), new MeshLambertMaterial({ vertexColors: true }), Math.ceil((L + 240) / 30) * 2);
-    let bi = 0;
-    let li = 0;
-    const tones = [0xd8c2a6, 0xc9ae92, 0xe2d4bf, 0xb8a58f, 0xece0cc, 0xc4b8ac, 0xa9b4ae, 0xd7b48e];
-    for (const s of [-1, 1]) {
-      for (let z = -60; z < L + 180 && bi < n; z += 9 + r.range(0, 5)) {
-        const w = 6 + r.range(0, 6);
-        const hgt = 5 + r.range(0, 16);
-        const d = 7 + r.range(0, 6);
-        _m.makeScale(d, hgt, w).setPosition(s * (roadW / 2 + 5 + d / 2 + r.range(0, 3)), 0, z);
-        blocks.setMatrixAt(bi, _m);
-        blocks.setColorAt(bi, new Color(tones[r.int(0, tones.length - 1)]));
-        bi++;
+    this.group.add(this.strip);
+    // The city on both sides (one draw), its lamps (one draw): placed each frame for the plots in sight.
+    this.blocks = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshLambertMaterial({ color: 0xffffff }), 2 * Math.ceil(span / 9) + 4);
+    this.lamps = new InstancedMesh(boxes([[0.12, 6, 0.12, 0, 3, 0, "#3d3f42"], [1.4, 0.1, 0.18, -0.6, 5.95, 0, "#3d3f42"], [0.4, 0.12, 0.25, -1.2, 5.88, 0, "#fff2c8"]]), new MeshLambertMaterial({ vertexColors: true }), 2 * Math.ceil(span / 30) + 4);
+    this.blocks.frustumCulled = this.lamps.frustumCulled = false;
+    this.group.add(this.blocks, this.lamps);
+    // v8 (B9): billboards along the whole run, both sides in turn, wide and portrait in turn; the ads always running.
+    {
+      const slots: BoardSlot[] = [];
+      for (let k = 0, z = 70; z < BOARD_RUN; k++, z += BOARD_EVERY) {
+        const sd = k % 2 ? 1 : -1;
+        const tall = k % 4 === 1 || k % 4 === 2;
+        slots.push({
+          id: `dash-${String(k % 24).padStart(2, "0")}`,
+          x: sd * (roadW / 2 + 4.2),
+          z,
+          // Facing the runner coming up the road, turned a little in to the road.
+          rot: Math.PI + sd * -0.35,
+          w: tall ? 2.6 : 6.4,
+          h: tall ? 4.6 : 3.2,
+          y: tall ? 1.4 : 3.4,
+          kind: "road",
+          premium: false,
+          back: false,
+          portrait: tall,
+        });
       }
-      for (let z = -40; z < L + 180 && li < lamps.count; z += 30) {
-        _m.makeRotationY(s > 0 ? 0 : Math.PI).setPosition(s * (roadW / 2 + 0.9), 0, z);
-        lamps.setMatrixAt(li++, _m);
-      }
-    }
-    blocks.count = bi;
-    lamps.count = li;
-    this.group.add(blocks, lamps);
-    // Obstacles: one instanced draw per kind.
-    const geo: Record<ObKind, BufferGeometry> = { bus: busGeometry(), barrier: barrierGeometry(), cones: conesGeometry(), gantry: gantryGeometry() };
-    const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 });
-    for (const kind of ["bus", "barrier", "cones", "gantry"] as const) {
-      const list = this.course.obs.map((o, i) => (o.kind === kind ? i : -1)).filter((i) => i >= 0);
-      if (!list.length) continue;
-      const im = new InstancedMesh(geo[kind], mat, list.length);
-      list.forEach((oi, k) => {
-        const o = this.course.obs[oi];
-        _m.makeTranslation(laneX(o.lane), 0, o.z);
-        im.setMatrixAt(k, _m);
+      this.slots = slots;
+      // The boards' frames: posts and a dark back for each (one draw), placed for the ones in sight.
+      this.frames = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshLambertMaterial({ color: 0x2a2d31 }), 3 * Math.ceil(span / BOARD_EVERY + 2));
+      this.frames.frustumCulled = false;
+      this.group.add(this.frames);
+      const space = { lineClear: () => true } as unknown as ConstructorParameters<typeof BillboardView>[1]["space"];
+      this.boards = new BillboardView(slots, {
+        tier: h.spec.tier,
+        night: false,
+        info: h.houseInfo("ffa"),
+        feed: null,
+        space,
+        cellOn: (_x, z) => z > this.d.z - BEHIND && z < this.d.z + AHEAD,
+        audio: () => ({ on: h.settings.adsAudio, vol: h.settings.master * h.settings.adsVol }),
       });
+      this.group.add(this.boards.group);
+      void h.boardFeed("dash").then((f) => {
+        if (this.over && !this.boards) return;
+        this.feed = f;
+        if (f) this.boards?.setFeed(f);
+      });
+    }
+    // Obstacles: one instanced draw per kind, placed each frame for those in sight (v8 B9: the road has no end).
+    const geo: Record<ObKind, BufferGeometry> = { bus: busGeometry(), barrier: barrierGeometry(), cones: conesGeometry(), gantry: gantryGeometry(), tyre: tyreGeometry() };
+    const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 });
+    for (const kind of ["bus", "barrier", "cones", "gantry", "tyre"] as const) {
+      const im = new InstancedMesh(geo[kind], mat, 40);
       im.frustumCulled = false;
+      im.count = 0;
       this.obsMesh[kind] = im;
-      this.obsIdx[kind] = list;
       this.group.add(im);
     }
-    // Owo coins: one draw for every coin (the sky's too: room for them).
+    // v8 (B9): a swerving danfo's indicator (one draw: a blinking amber light on each).
+    this.blinkers = new InstancedMesh(new BoxGeometry(0.22, 0.16, 0.06), new MeshBasicMaterial({ color: 0xffa21a }), 8);
+    this.blinkers.frustumCulled = false;
+    this.blinkers.count = 0;
+    this.group.add(this.blinkers);
+    // Owo coins: one draw for every coin in sight (the sky's too: room for them).
     const coinGeo = new CylinderGeometry(0.34, 0.34, 0.08, 18).rotateX(Math.PI / 2);
-    this.coins = new InstancedMesh(coinGeo, new MeshStandardMaterial({ color: 0xf5c542, emissive: 0x6a4a00, metalness: 0.8, roughness: 0.3 }), this.course.coins.length + 40);
+    this.coins = new InstancedMesh(coinGeo, new MeshStandardMaterial({ color: 0xf5c542, emissive: 0x6a4a00, metalness: 0.8, roughness: 0.3 }), 160);
     this.coins.frustumCulled = false;
     this.group.add(this.coins);
-    // Power-ups: a magnet (red horseshoe), a jet pack (twin tanks), a shield (a blue hexagon), each in a glow.
-    const glow = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
-    for (const p of this.course.pows) {
-      const g = new Group();
-      if (p.kind === "magnet") {
-        const m = new Mesh(new TorusGeometry(0.32, 0.1, 8, 20, Math.PI), new MeshStandardMaterial({ color: 0xd32222, metalness: 0.5, roughness: 0.4 }));
-        m.rotation.z = Math.PI;
-        g.add(m);
-      } else if (p.kind === "jet") {
-        for (const x of [-0.16, 0.16]) {
-          const tank = new Mesh(new CylinderGeometry(0.13, 0.13, 0.62, 12), new MeshStandardMaterial({ color: 0xb8c0c8, metalness: 0.8, roughness: 0.25 }));
-          tank.position.x = x;
-          g.add(tank);
-        }
-      } else {
-        g.add(new Mesh(new CylinderGeometry(0.4, 0.4, 0.08, 6).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: 0x3a8dff, emissive: 0x0a2a66, metalness: 0.4, roughness: 0.3 })));
-      }
-      const halo = new Mesh(new PlaneGeometry(1.5, 1.5), glow);
-      g.add(halo);
-      g.position.set(laneX(p.lane), 1.2, p.z);
-      g.userData.halo = halo;
-      this.pows.push(g);
-      this.group.add(g);
-    }
-    // The Safe Gate.
-    const gate = new Group();
-    for (const s of [-1, 1]) {
-      const pylon = new Mesh(new BoxGeometry(0.9, 7, 0.9), new MeshLambertMaterial({ color: 0x0a8a4a }));
-      pylon.position.set(s * (roadW / 2 + 0.6), 3.5, 0);
-      gate.add(pylon);
-    }
-    const banner = new Mesh(new PlaneGeometry(roadW + 2, 2.2), new MeshBasicMaterial({ map: bannerTexture(), side: DoubleSide }));
-    banner.position.set(0, 6, 0);
-    banner.rotation.y = Math.PI;
-    gate.add(banner);
-    gate.position.z = L;
-    this.group.add(gate);
+    // Power-ups: a magnet (red horseshoe), a jet pack (twin tanks), a shield (a blue hexagon), each in a glow; made
+    // as the road reaches them (powFor).
+    this.glow = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
     // You and the horde: you as you dress (your figurine too), four of Dead Streets' runners behind.
     const look = h.myLook();
     const lr = new Rng(opts.seed ^ 0x2a);
@@ -366,11 +371,15 @@ export class DashMode {
     for (let i = 1; i <= 4; i++) h.crowd.setZombie(i, (["runner", "shambler", "runner", "brute"] as const)[i - 1], lr.next() < 0.5);
     h.crowd.hideMyHead = false;
     this.bodies = [0, 1, 2, 3, 4].map(() => ({ x: 0, z: 0, y: 0, h: 0, vx: 0, vz: 0, heading: 0, stance: 0, sprinting: true, slide: 0, status: "alive" as const }));
-    // The screen: progress to the gate (the horde a red dot behind you), Owo, the clock, power-ups, the warning.
+    // The screen: v8 (B9): the score and your best (no gate to measure against: the horde a red bar closing in),
+    // Owo, the clock, power-ups, the warning.
     const prog = el("div", "dash-prog");
     prog.append(this.bar, this.hordeDot);
     const top = el("div", "dash-top");
-    top.append(prog);
+    this.bestEl.textContent = opts.best ? `${t("Best")} ${opts.best}` : t("No best yet");
+    const scoreRow = el("div", "dash-scorerow");
+    scoreRow.append(this.scoreEl, this.bestEl);
+    top.append(scoreRow, prog);
     const stats = el("div", "dash-stats");
     stats.innerHTML = "";
     const coinBox = el("span", "dash-stat");
@@ -380,7 +389,7 @@ export class DashMode {
     timeBox.innerHTML = icon("timer", "", 14);
     timeBox.append(this.timeEl);
     stats.append(coinBox, timeBox);
-    this.hint.innerHTML = `${esc(t("Swipe left and right to change lane"))}<br>${esc(t("Up to jump · down to slide"))}<br><small>${esc(t("Keys: ← → or A D · ↑ W Space · ↓ S"))}</small>`;
+    this.hint.innerHTML = `${esc(t("Swipe left and right to change lane"))}<br>${esc(t("Up to jump · down to slide"))}<br>${esc(t("A blinking danfo pulls out: get round it. Jump the tyres"))}<br><small>${esc(t("Keys: ← → or A D · ↑ W Space · ↓ S"))}</small>`;
     const quit = el("button", "dash-quit ibtn glass");
     quit.innerHTML = icon("close", "", 18);
     quit.setAttribute("aria-label", t("Leave the run"));
@@ -394,6 +403,33 @@ export class DashMode {
     window.addEventListener("pointerdown", this.ptrDown);
     window.addEventListener("pointerup", this.ptrUp);
     this.placeCoins();
+  }
+
+  /** v8 (B9): a power-up's model, made when the road first shows it. */
+  private powFor(p: Pow): Group {
+    let g = this.powMesh.get(p);
+    if (g) return g;
+    g = new Group();
+    if (p.kind === "magnet") {
+      const m = new Mesh(new TorusGeometry(0.32, 0.1, 8, 20, Math.PI), new MeshStandardMaterial({ color: 0xd32222, metalness: 0.5, roughness: 0.4 }));
+      m.rotation.z = Math.PI;
+      g.add(m);
+    } else if (p.kind === "jet") {
+      for (const x of [-0.16, 0.16]) {
+        const tank = new Mesh(new CylinderGeometry(0.13, 0.13, 0.62, 12), new MeshStandardMaterial({ color: 0xb8c0c8, metalness: 0.8, roughness: 0.25 }));
+        tank.position.x = x;
+        g.add(tank);
+      }
+    } else {
+      g.add(new Mesh(new CylinderGeometry(0.4, 0.4, 0.08, 6).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: 0x3a8dff, emissive: 0x0a2a66, metalness: 0.4, roughness: 0.3 })));
+    }
+    const halo = new Mesh(new PlaneGeometry(1.5, 1.5), this.glow);
+    g.add(halo);
+    g.position.set(laneX(p.lane), 1.2, p.z);
+    this.powMesh.set(p, g);
+    g.userData.halo = halo;
+    this.group.add(g);
+    return g;
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -472,30 +508,114 @@ export class DashMode {
         this.host.haptic("error");
         this.hideObstacles();
         break;
-      case "finish":
-        s.victory();
-        this.end(true);
-        break;
       case "caught":
         s.crash(1);
         s.scream(1);
         this.host.haptic("error");
-        this.end(false);
+        this.end();
         break;
     }
   }
 
-  /** Obstacles knocked aside (a stumble, a shield): gone from the road. */
+  /** Obstacles knocked aside (a stumble, a shield): gone from the road (v8 B9: placeObstacles skips them). */
   private hideObstacles(): void {
+    this.placeObstacles();
+  }
+
+  /** v8 (B9): the obstacles in sight, each kind one draw: the danfos where they've pulled to, the tyres rolling. */
+  private placeObstacles(): void {
+    const d = this.d;
+    const n: Partial<Record<ObKind, number>> = {};
+    let nb = 0;
+    for (const o of this.course.obs) {
+      if (o.gone) continue;
+      const z = o.kind === "tyre" ? tyreZ(o, d.z) : o.z;
+      if (z < d.z - 12 || z > d.z + AHEAD - 20) continue;
+      const im = this.obsMesh[o.kind]!;
+      const k = n[o.kind] ?? 0;
+      if (k >= im.instanceMatrix.count) continue;
+      n[o.kind] = k + 1;
+      const lane = o.kind === "bus" ? swerveLane(o, d.z) : o.lane;
+      const x = (lane - 1) * DASH.laneW;
+      if (o.kind === "tyre") _m.makeRotationX(-(o.z - z) / 0.62 - this.time * 0).setPosition(x, 0, z);
+      else if (o.from !== undefined) {
+        // Nosing out: turned toward the lane it's taking while it moves.
+        const pull = lane - o.from;
+        const turn = Math.abs(pull) > 0.02 && Math.abs(o.lane - lane) > 0.02 ? Math.sign(o.lane - o.from) * 0.25 : 0;
+        _m.makeRotationY(turn).setPosition(x, 0, z);
+        // The indicator on the side it's pulling to, blinking (twice a second) until it's across.
+        if (nb < this.blinkers.instanceMatrix.count && Math.abs(o.lane - lane) > 0.02 && Math.floor(this.time * 4) % 2 === 0) {
+          const sd = Math.sign(o.lane - o.from);
+          this.blinkers.setMatrixAt(nb++, new Matrix4().makeTranslation(x + sd * 1.05, 1.05, z - 0.02));
+        }
+      } else _m.makeTranslation(x, 0, z);
+      im.setMatrixAt(k, _m);
+    }
     for (const kind of Object.keys(this.obsMesh) as ObKind[]) {
       const im = this.obsMesh[kind]!;
-      this.obsIdx[kind]!.forEach((oi, k) => {
-        if (!this.course.obs[oi].gone) return;
-        _m.makeScale(0, 0, 0);
-        im.setMatrixAt(k, _m);
-      });
-      im.instanceMatrix.needsUpdate = true;
+      im.count = n[kind] ?? 0;
+      if (im.count) im.instanceMatrix.needsUpdate = true;
     }
+    this.blinkers.count = nb;
+    if (nb) this.blinkers.instanceMatrix.needsUpdate = true;
+  }
+
+  /** v8 (B9): the road under you, and the city, lamps and boards' frames for the plots in sight (by their plot's hash). */
+  private placeCity(): void {
+    const z = this.d.z;
+    const roadW = DASH.laneW * 3 + 0.6;
+    this.strip.position.z = z + (AHEAD - BEHIND) / 2;
+    this.roadTex.offset.y = (this.strip.position.z / 4) % 1;
+    const tones = [0xe6dccb, 0xd8c7ae, 0xf0e8dc, 0xc9d3d6, 0xe9d6b8, 0xd2dbe0, 0xbfc9c2, 0xe4cfc1];
+    const hash = (a: number, b: number) => {
+      const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    let bi = 0;
+    for (const sd of [-1, 1]) {
+      const step = 11;
+      for (let p = Math.floor((z - BEHIND) / step); p * step < z + AHEAD && bi < this.blocks.instanceMatrix.count; p++) {
+        const r1 = hash(p, sd);
+        const r2 = hash(p + 0.5, sd * 3);
+        const w = 7 + r1 * 3;
+        const hgt = 6 + r2 * 22;
+        const dd = 8 + hash(p, sd * 7) * 6;
+        _m.makeScale(dd, hgt, w).setPosition(sd * (roadW / 2 + 9 + dd / 2 + r1 * 2), 0, p * step);
+        this.blocks.setMatrixAt(bi, _m);
+        this.blocks.setColorAt(bi, _c.setHex(tones[Math.floor(r2 * tones.length)]));
+        bi++;
+      }
+    }
+    this.blocks.count = bi;
+    this.blocks.instanceMatrix.needsUpdate = true;
+    if (this.blocks.instanceColor) this.blocks.instanceColor.needsUpdate = true;
+    let li = 0;
+    for (const sd of [-1, 1]) {
+      for (let p = Math.floor((z - BEHIND) / 30); p * 30 < z + AHEAD && li < this.lamps.instanceMatrix.count; p++) {
+        _m.makeRotationY(sd > 0 ? 0 : Math.PI).setPosition(sd * (roadW / 2 + 0.9), 0, p * 30 + 15);
+        this.lamps.setMatrixAt(li++, _m);
+      }
+    }
+    this.lamps.count = li;
+    this.lamps.instanceMatrix.needsUpdate = true;
+    // The boards' frames: two posts and a back panel for each board in sight.
+    let fi = 0;
+    const first = Math.max(0, Math.floor((z - BEHIND - 70) / BOARD_EVERY));
+    for (let k = first; k < this.slots.length && fi + 3 <= this.frames.instanceMatrix.count; k++) {
+      const b = this.slots[k];
+      if (b.z > z + AHEAD) break;
+      if (b.z < z - BEHIND) continue;
+      const ca = Math.cos(b.rot);
+      const sa = Math.sin(b.rot);
+      for (const px of [-b.w * 0.35, b.w * 0.35]) {
+        _m.makeScale(0.22, b.y, 0.22).setPosition(b.x + px * ca, 0, b.z - px * sa);
+        this.frames.setMatrixAt(fi++, _m);
+      }
+      _m.makeRotationY(b.rot).scale(_v.set(b.w + 0.3, b.h + 0.3, 0.16)).setPosition(b.x - sa * 0.1, b.y - 0.15, b.z - ca * 0.1);
+      this.frames.setMatrixAt(fi++, _m);
+    }
+    this.frames.count = fi;
+    this.frames.instanceMatrix.needsUpdate = true;
   }
 
   /** The coins near enough to see, spinning; the rest (and the taken) hidden. */
@@ -504,7 +624,7 @@ export class DashMode {
     let n = 0;
     const z = this.d.z;
     for (const c of cs) {
-      if (c.taken || c.z < z - 4 || c.z > z + 150) continue;
+      if (c.taken || c.z < z - 4 || c.z > z + 170) continue;
       if (n >= this.coins.count) break;
       _m.makeRotationY(this.time * 3 + c.z * 0.4).setPosition(laneX(c.lane), c.y + Math.sin(this.time * 4 + c.z) * 0.05, c.z);
       this.coins.setMatrixAt(n++, _m);
@@ -553,19 +673,24 @@ export class DashMode {
     h.camera.lookAt(_v.set(d.x * 0.85, 1.3 + d.y * 0.55, d.z + 7));
     // Coins and power-ups.
     this.placeCoins();
-    for (let k = 0; k < this.pows.length; k++) {
+    this.placeObstacles();
+    this.placeCity();
+    if (this.boards) this.boards.update(dt, h.camera);
+    for (let k = 0; k < this.course.pows.length; k++) {
       const p = this.course.pows[k];
-      const g = this.pows[k];
-      g.visible = !p.taken && p.z > d.z - 4 && p.z < d.z + 160;
+      if (p.z < d.z - 10 && !this.powMesh.has(p)) continue;
+      if (p.z > d.z + 170) break;
+      const g = this.powFor(p);
+      g.visible = !p.taken && p.z > d.z - 4 && p.z < d.z + 170;
       if (!g.visible) continue;
       g.rotation.y = this.time * 2;
       g.position.y = 1.2 + Math.sin(this.time * 3 + k) * 0.12;
       (g.userData.halo as Group).lookAt(h.camera.position);
     }
-    // The screen.
-    const L = this.course.length;
-    this.bar.style.transform = `scaleX(${Math.min(1, d.z / L).toFixed(4)})`;
-    this.hordeDot.style.left = `${(Math.max(0, d.z - d.gap) / L) * 100}%`;
+    // The screen: the score; the bar is how close the horde is (full: on you).
+    this.scoreEl.textContent = String(dashScore(d));
+    this.bar.style.transform = `scaleX(${Math.max(0, Math.min(1, 1 - (d.gap - DASH.caught) / (DASH.gap0 - DASH.caught))).toFixed(3)})`;
+    this.hordeDot.style.left = `${Math.max(0, Math.min(1, 1 - (d.gap - DASH.caught) / (DASH.gap0 - DASH.caught))) * 100}%`;
     this.coinEl.textContent = String(d.coins);
     this.timeEl.textContent = fmtTime(d.t);
     const chips: string[] = [];
@@ -585,24 +710,27 @@ export class DashMode {
       this.stepAt = this.time + 3.1 / Math.max(6, pace);
       h.sound.step("concrete", Math.min(1, pace / 15));
     }
-    h.draw(GOLDEN);
+    h.draw(DAY);
   }
 
-  private end(finished: boolean): void {
+  private end(): void {
     if (this.over) return;
     this.over = true;
     const d = this.d;
-    const r: DashResult = { finished, seconds: d.t, metres: Math.min(d.z, this.course.length), coins: d.coins, level: this.opts.level, length: this.course.length };
+    const score = dashScore(d);
+    const r: DashResult = { seconds: d.t, metres: d.z, coins: d.coins, score };
     this.opts.onEnd(r);
-    const best = finished && (!this.opts.best || d.t < this.opts.best);
-    this.endEl.innerHTML = `<b class="h">${esc(t(finished ? "SAFE!" : d.done === "caught" && d.events.length === 0 ? "CAUGHT" : "CAUGHT"))}</b>
-      <span class="small">${finished ? `${esc(t("At the Safe Gate in"))} <b class="num">${fmtTime(d.t)}</b>${best ? ` · ${esc(t("your best"))}` : ""}` : `${Math.round(d.z)} m ${esc(t("of"))} ${this.course.length} m`}</span>
+    const best = !this.opts.best || score > this.opts.best;
+    this.endEl.innerHTML = `<b class="h">${esc(t("CAUGHT"))}</b>
+      <span class="small"><b class="num">${score}</b> ${esc(t("points"))}${best ? ` · ${esc(t("your best"))}` : ` · ${esc(t("best"))} ${this.opts.best}`}</span>
+      <span class="small">${(d.z / 1000).toFixed(2)} km ${esc(t("in"))} ${fmtTime(d.t)}</span>
       <span class="dash-endrow"><i class="dash-owo"></i><b class="num">${d.coins}</b> ${esc(t("Owo"))}</span>
       <span class="dash-cp" data-cp></span>
       <span class="dash-acts"><button class="btn primary" data-dash="again">${icon("refresh", "", 16)}${esc(t("Run again"))}</button><button class="btn secondary" data-dash="leave">${icon("home", "", 16)}${esc(t("Lobby"))}</button></span>`;
     this.endEl.classList.add("on");
     this.endEl.querySelector('[data-dash="again"]')?.addEventListener("click", () => this.opts.onAgain());
     this.endEl.querySelector('[data-dash="leave"]')?.addEventListener("click", () => this.opts.onLeave());
+    if (this.boards) this.host.boardsSeen(this.feed, this.boards.seen());
   }
 
   /** The CP line on the end card (the session pays it). */
@@ -625,6 +753,8 @@ export class DashMode {
         x.dispose();
       }
     });
+    this.boards?.dispose();
+    this.boards = null;
     this.group.removeFromParent();
     this.host.crowd.setup([], 0);
   }

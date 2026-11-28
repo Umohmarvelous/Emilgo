@@ -20,6 +20,17 @@
 //   power-ups    Owo Magnet (10 s: coins fly to you), Jet Pack (7 s, 6 m up
 //                over everything, a line of coins in the sky), Shield (one hit
 //                taken for you, 20 s)
+//
+// v8 (B9, v7 3.5, the owner: "no levels, XP but not rank, the toughest runner
+// going, competitive", "obstacles that fight back"): endless. No gate: the road
+// is built a stretch at a time ahead of you (extendCourse), harder the further
+// you get, and the pace keeps climbing (to 21 m/s). The score is how far you got
+// plus the Owo (×5). Two obstacles fight back, both worked out from how far you
+// are, so the same seed runs the same on every phone:
+//   swerve   a danfo parked in the next lane pulls out into yours as you close
+//            in (its indicator blinks first): change lane again, or jump it
+//   tyre     a tyre rolling down a lane at you (it comes on at half your pace
+//            once you're 70 m off): jump it
 
 import { Rng } from "../../core/rng";
 
@@ -27,7 +38,7 @@ export const DASH = {
   /** Lane centres' spacing (m): lanes at −w, 0, +w. */
   laneW: 2.6,
   speed0: 9,
-  speedMax: 15,
+  speedMax: 21,
   /** m/s gained each second. */
   accel: 0.07,
   gravity: 34,
@@ -35,7 +46,8 @@ export const DASH = {
   slideS: 0.75,
   /** Seconds a lane change takes. */
   laneT: 0.17,
-  length: 1000,
+  /** v8 (B9): no gate: how far ahead the road is built (and built again as you run). */
+  ahead: 260,
   /** The horde: how far behind it starts (and falls back to), what a stumble gives it, how fast it drops back. */
   gap0: 14,
   stumbleGain: 7,
@@ -58,7 +70,7 @@ export const DASH = {
   slideH: 0.85,
 } as const;
 
-export type ObKind = "bus" | "barrier" | "cones" | "gantry";
+export type ObKind = "bus" | "barrier" | "cones" | "gantry" | "tyre";
 export type PowKind = "magnet" | "jet" | "shield";
 
 export interface Ob {
@@ -69,6 +81,8 @@ export interface Ob {
   len: number;
   /** Knocked aside (a shield took it). */
   gone?: boolean;
+  /** v8 (B9): a swerving danfo: the lane it pulls out of (it ends in `lane`). */
+  from?: number;
 }
 export interface Coin {
   lane: number;
@@ -84,46 +98,90 @@ export interface Pow {
 }
 export interface Course {
   seed: number;
+  /** v8 (B9): how far the road is built so far (it grows: extendCourse). */
   length: number;
   obs: Ob[];
   coins: Coin[];
   pows: Pow[];
+  /** v8 (B9): the builder's state: its random stream, the next row, the next power-up. */
+  gen: { r: Rng; z: number; powAt: number };
 }
 
-const LEN: Record<ObKind, number> = { bus: 9, barrier: 0.5, cones: 0.6, gantry: 0.6 };
+const LEN: Record<ObKind, number> = { bus: 9, barrier: 0.5, cones: 0.6, gantry: 0.6, tyre: 0.8 };
+/** v8 (B9): a swerving danfo pulls out over these metres as you close from SWERVE_AT to SWERVE_AT − SWERVE_LEN. */
+export const SWERVE_AT = 34;
+export const SWERVE_LEN = 12;
+/** v8 (B9): a tyre starts rolling when you're this far off, at this share of your pace. */
+const TYRE_AT = 70;
+const TYRE_PACE = 0.5;
 
-/** The course for a seed and a level (each level 250 m longer, a little busier). */
-export function buildCourse(seed: number, level = 1): Course {
+/** v8 (B9): a swerving danfo's lane now (fractional), from how far you are. */
+export function swerveLane(o: Ob, dz: number): number {
+  if (o.from === undefined) return o.lane;
+  const u = Math.max(0, Math.min(1, (SWERVE_AT - (o.z - dz)) / SWERVE_LEN));
+  return o.from + (o.lane - o.from) * u * u * (3 - 2 * u);
+}
+
+/** v8 (B9): a tyre's place along the road now, from how far you are (it rolls at you). */
+export function tyreZ(o: Ob, dz: number): number {
+  if (o.kind !== "tyre") return o.z;
+  const start = o.z - TYRE_AT;
+  return dz <= start ? o.z : o.z - (dz - start) * TYRE_PACE / (1 + TYRE_PACE);
+}
+
+/** v8 (B9): the road for a seed, built its first stretch (no levels: `level` is ignored, kept for old callers). */
+export function buildCourse(seed: number, _level = 1): Course {
   const r = new Rng(seed ^ 0x0da5);
-  const length = DASH.length + (Math.max(1, level) - 1) * 250;
+  const c: Course = { seed, length: 0, obs: [], coins: [], pows: [], gen: { r, z: 40, powAt: 140 + r.range(0, 80) } };
+  extendCourse(c, DASH.ahead);
+  return c;
+}
+
+/** v8 (B9): build the road on to `to` (the same rows for the same seed, however it's called). */
+export function extendCourse(c: Course, to: number): void {
+  const g = c.gen;
+  const r = g.r;
   const obs: Ob[] = [];
   const coins: Coin[] = [];
   const pows: Pow[] = [];
-  let z = 40;
-  let powAt = 140 + r.range(0, 80);
   const line = (lane: number, from: number, n: number, gap = 2.4) => {
     for (let k = 0; k < n; k++) coins.push({ lane, z: from + k * gap, y: 0.9, taken: false });
   };
-  while (z < length - 40) {
-    const hard = Math.min(1, z / length + (level - 1) * 0.15);
+  while (g.z < to) {
+    const z = g.z;
+    // Harder the further you get: full by 3 km.
+    const hard = Math.min(1, z / 3000);
     const pick = r.next();
     const lanes = [0, 1, 2];
-    if (pick < 0.32) {
+    let step = 0;
+    if (pick < 0.28) {
       // A bus (or two, side by side, later on): go round.
-      const n = hard > 0.45 && r.next() < 0.5 ? 2 : 1;
+      const n = hard > 0.35 && r.next() < 0.5 ? 2 : 1;
       const shut = shuffle(lanes, r).slice(0, n);
       for (const l of shut) obs.push({ kind: "bus", lane: l, z, len: LEN.bus });
       const open = lanes.filter((l) => !shut.includes(l));
       line(open[r.int(0, open.length - 1)], z - 4, 6);
-      z += LEN.bus;
-    } else if (pick < 0.58) {
+      step = LEN.bus;
+    } else if (pick < 0.28 + 0.1 + hard * 0.1) {
+      // v8 (B9): a danfo that swerves into the lane next to it, as you close in (one lane always stays open).
+      const from = r.int(0, 2);
+      const into = from === 1 ? (r.next() < 0.5 ? 0 : 2) : 1;
+      obs.push({ kind: "bus", lane: into, from, z, len: LEN.bus });
+      const open = lanes.filter((l) => l !== into && l !== from);
+      line(open[0] ?? from, z - 4, 6);
+      step = LEN.bus;
+    } else if (pick < 0.5 + hard * 0.1) {
       // Barriers or cones across some lanes: jump (an arc of coins over one).
       const n = r.next() < 0.25 + hard * 0.5 ? 3 : r.int(1, 2);
       const shut = shuffle(lanes, r).slice(0, n);
       for (const l of shut) obs.push({ kind: r.next() < 0.6 ? "barrier" : "cones", lane: l, z, len: LEN.barrier });
       const arc = shut[0];
       for (let k = 0; k < 5; k++) coins.push({ lane: arc, z: z - 4 + k * 2, y: 0.9 + Math.sin((k / 4) * Math.PI) * 1.4, taken: false });
-    } else if (pick < 0.8) {
+    } else if (pick < 0.6 + hard * 0.12) {
+      // v8 (B9): tyres rolling at you down one or two lanes: jump them.
+      const n = hard > 0.5 && r.next() < 0.45 ? 2 : 1;
+      for (const l of shuffle(lanes, r).slice(0, n)) obs.push({ kind: "tyre", lane: l, z: z + 30, len: LEN.tyre });
+    } else if (pick < 0.82) {
       // A gantry: slide under (across one lane, two, or the whole road).
       const n = r.next() < 0.3 + hard * 0.4 ? 3 : r.int(1, 2);
       const shut = shuffle(lanes, r).slice(0, n);
@@ -136,27 +194,26 @@ export function buildCourse(seed: number, level = 1): Course {
       line(a, z, 5);
       const b = Math.max(0, Math.min(2, a + (r.next() < 0.5 ? -1 : 1)));
       line(b, z + 14, 5);
-      z += 10;
+      step = 10;
     }
     // A power-up in a lane this row left open.
-    if (z >= powAt) {
-      const busy = new Set(obs.filter((o) => Math.abs(o.z - z) < 12).map((o) => o.lane));
+    if (z >= g.powAt) {
+      const busy = new Set([...c.obs, ...obs].filter((o) => Math.abs(o.z - z) < 12).flatMap((o) => (o.from !== undefined ? [o.lane, o.from] : [o.lane])));
       const free = lanes.filter((l) => !busy.has(l));
       if (free.length) pows.push({ kind: (["magnet", "jet", "shield"] as const)[r.int(0, 2)], lane: free[r.int(0, free.length - 1)], z: z + 6, taken: false });
-      powAt = z + 200 + r.range(0, 120);
+      g.powAt = z + 200 + r.range(0, 120);
     }
-    z += 14 + r.range(0, 8) * (1 - hard * 0.4);
+    // Rows come closer together the further you get.
+    g.z = z + step + 14 + r.range(0, 8) * (1 - hard * 0.5);
   }
-  // Nothing on a coin, nothing on a power-up.
+  // Nothing on a coin, nothing on a power-up (a swerving danfo covers both its lanes).
+  const all = [...c.obs, ...obs];
   const blocked = (lane: number, at: number, y: number) =>
-    obs.some((o) => o.lane === lane && at > o.z - 1.2 && at < o.z + o.len + 1.2 && (o.kind === "bus" || (o.kind === "gantry" ? y > DASH.gantryLow - 0.2 : y < 0.6)));
-  return {
-    seed,
-    length,
-    obs,
-    coins: coins.filter((c) => c.z < length - 20 && !blocked(c.lane, c.z, c.y)),
-    pows: pows.filter((p) => p.z < length - 30 && !blocked(p.lane, p.z, 0.9)),
-  };
+    all.some((o) => (o.lane === lane || o.from === lane) && o.kind !== "tyre" && at > o.z - 1.2 && at < o.z + o.len + 1.2 && (o.kind === "bus" || (o.kind === "gantry" ? y > DASH.gantryLow - 0.2 : y < 0.6)));
+  c.obs.push(...obs);
+  c.coins.push(...coins.filter((k) => !blocked(k.lane, k.z, k.y)));
+  c.pows.push(...pows.filter((p) => !blocked(p.lane, p.z, 0.9)));
+  c.length = g.z;
 }
 
 function shuffle<T>(a: T[], r: Rng): T[] {
@@ -184,7 +241,6 @@ export type DashEvent =
   | { type: "stumble"; kind: ObKind | "side" }
   | { type: "shield"; kind: ObKind }
   | { type: "land" }
-  | { type: "finish" }
   | { type: "caught"; how: "bus" | "horde" };
 
 export interface Dash {
@@ -205,7 +261,8 @@ export interface Dash {
   magnetT: number;
   jetT: number;
   shieldT: number;
-  done: null | "finish" | "caught";
+  /** v8 (B9): endless: only the horde (or a danfo's front) ends it. */
+  done: null | "caught";
   events: DashEvent[];
 }
 
@@ -263,16 +320,19 @@ export function stepDash(d: Dash, c: Course, dt: number, input: DashInput): void
   if (d.stumbleT <= 0) d.gap = Math.min(DASH.gap0, d.gap + DASH.recover * dt);
   d.magnetT = Math.max(0, d.magnetT - dt);
   d.shieldT = Math.max(0, d.shieldT - dt);
+  // v8 (B9): the road built on ahead of you.
+  if (c.length < d.z + DASH.ahead) extendCourse(c, d.z + DASH.ahead + 120);
   hits(d, c, z0);
   collect(d, c);
   if (!d.done && d.gap <= DASH.caught) {
     d.done = "caught";
     d.events.push({ type: "caught", how: "horde" });
   }
-  if (!d.done && d.z >= c.length) {
-    d.done = "finish";
-    d.events.push({ type: "finish" });
-  }
+}
+
+/** v8 (B9): the score: metres run and the Owo (×5). */
+export function dashScore(d: Pick<Dash, "z" | "coins">): number {
+  return Math.floor(d.z) + d.coins * 5;
 }
 
 function changeLane(d: Dash, to: number): void {
@@ -285,6 +345,7 @@ function changeLane(d: Dash, to: number): void {
 const laneOf = (x: number): number => Math.max(0, Math.min(2, Math.round(x / DASH.laneW + 1)));
 
 function stumble(d: Dash, kind: ObKind | "side"): void {
+  // (A tyre rolling at you: a shield takes it too.)
   if (d.shieldT > 0 && kind !== "side") {
     d.shieldT = 0;
     d.events.push({ type: "shield", kind });
@@ -299,8 +360,19 @@ function stumble(d: Dash, kind: ObKind | "side"): void {
 function hits(d: Dash, c: Course, z0: number): void {
   const tall = d.slideT > 0 ? DASH.slideH : DASH.standH;
   for (const o of c.obs) {
-    if (o.gone || o.z > d.z + 0.4 || o.z + o.len < z0 - 0.4) continue;
-    const ox = laneX(o.lane);
+    if (o.gone) continue;
+    // v8 (B9): a tyre rolls at you: where it is now (and where it was a step ago, so a fast pace can't step through).
+    if (o.kind === "tyre") {
+      const tz = tyreZ(o, d.z);
+      if (tz > d.z + 0.6 || tz < z0 - 0.6 || Math.abs(d.x - laneX(o.lane)) > 1.0) continue;
+      if (d.y >= DASH.jetH - 0.5 || d.y >= DASH.conesH - 0.05) continue;
+      o.gone = true;
+      stumble(d, "tyre");
+      continue;
+    }
+    if (o.z > d.z + 0.4 || o.z + o.len < z0 - 0.4) continue;
+    // v8 (B9): a swerving danfo is where it has pulled out to.
+    const ox = (swerveLane(o, d.z) - 1) * DASH.laneW;
     const dx = Math.abs(d.x - ox);
     if (dx > 1.0) continue;
     // Above it on the jet pack: nothing touches you.
@@ -319,6 +391,12 @@ function hits(d: Dash, c: Course, z0: number): void {
         d.done = "caught";
         d.events.push({ type: "caught", how: "bus" });
         return;
+      }
+      // A danfo pulling across you from the side: it shoves you back where you were.
+      if (o.from !== undefined && dx < 1.0 && !front) {
+        stumble(d, "side");
+        o.gone = true;
+        continue;
       }
       // Along its side, half into the lane: bounced back where you came from.
       if (d.laneT < 1 && d.lane === o.lane) {
@@ -370,12 +448,17 @@ function collect(d: Dash, c: Course): void {
   }
 }
 
-/** CP for a dash (earned by playing, as always): the gate, the coins, a quick time. */
-export function dashCp(d: Pick<Dash, "done" | "coins" | "t">, length: number): { cp: number; parts: { label: string; cp: number }[] } {
+/** CP for a dash (earned by playing, as always): v8 (B9): the distance (10 a km) and the Owo. */
+export function dashCp(d: Pick<Dash, "z" | "coins">): { cp: number; parts: { label: string; cp: number }[] } {
   const parts: { label: string; cp: number }[] = [];
-  if (d.done === "finish") parts.push({ label: "Reached the Safe Gate", cp: 30 });
+  const km = Math.min(60, Math.floor(d.z / 100));
+  if (km) parts.push({ label: `${(d.z / 1000).toFixed(1)} km`, cp: km });
   const coins = Math.min(50, Math.floor(d.coins / 10));
   if (coins) parts.push({ label: `Owo ×${d.coins}`, cp: coins });
-  if (d.done === "finish" && d.t < (length / 12.5)) parts.push({ label: "Quick time", cp: 10 });
   return { cp: parts.reduce((a, p) => a + p.cp, 0), parts };
+}
+
+/** v8 (B9): the device XP a dash earns (the level's, never the rank's): 1 a 25 m, 1 a 5 Owo, at most 400. */
+export function dashXp(d: Pick<Dash, "z" | "coins">): number {
+  return Math.min(400, Math.floor(d.z / 25) + Math.floor(d.coins / 5));
 }
