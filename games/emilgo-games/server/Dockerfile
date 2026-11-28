@@ -32,8 +32,9 @@ ENV NODE_ENV=production PORT=8787 DATA_DIR=/data
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 RUN npm install --omit=dev --no-save --no-audit --no-fund ws@8.22.0
-# v6 max (3.12): the profile service and the room directory ride in the same image (`node profiles.mjs`).
-COPY --from=build /app/server/dist/index.mjs /app/server/dist/index.mjs.map /app/server/dist/profiles.mjs /app/server/dist/directory.mjs ./
+# v6 max (3.12): the profile service and the room directory ride in the same image (`node profiles.mjs`);
+# v8 (B2): the commerce service too (`node commerce.mjs`).
+COPY --from=build /app/server/dist/index.mjs /app/server/dist/index.mjs.map /app/server/dist/profiles.mjs /app/server/dist/directory.mjs /app/server/dist/commerce.mjs ./
 COPY --from=build /app/site ./site
 USER node
 EXPOSE 8787

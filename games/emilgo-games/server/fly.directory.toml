@@ -1,0 +1,40 @@
+# v8 (B2): the room directory (dirMain.ts), its own Fly app: phones ask it which node to join (GET /dir/pick), the
+# nodes beat to it every 2 s. Public (phones call it), tiny, nothing stored. Created by scripts/split-services.sh
+# (ON HOLD until the owner says go). By hand, from games/emilgo-games:
+#   fly apps create lootline-dir
+#   fly secrets set DIR_SECRET=… --app lootline-dir
+#   fly deploy --config server/fly.directory.toml
+# Then the game's pages are built with VITE_GAMES_DIRECTORY=https://lootline-dir.fly.dev (scripts/deploy-site.sh).
+# Auto stop/start: with no node beating and no phone asking it sleeps; the first call wakes it.
+
+app = "lootline-dir"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8800"
+  GAMES_ORIGINS = "https://lootline.fly.dev,https://play.emilgo.app,https://milgogames.pages.dev,https://games.emilgo.local"
+
+[processes]
+  app = "node --enable-source-maps --no-warnings=ExperimentalWarning directory.mjs"
+
+[http_service]
+  internal_port = 8800
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/dir/nodes"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

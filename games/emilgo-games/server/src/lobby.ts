@@ -72,7 +72,12 @@ export class Lobby {
     this.xpOf = opts.xpOf ?? (() => 0);
     this.shard = opts.shard && NET.codeAlphabet.includes(opts.shard) ? opts.shard : "";
   }
-  private readonly shard: string;
+  private shard: string;
+
+  /** v8 (B2): SHARD=auto: the letter the directory gave this node (before its first room). */
+  setShard(letter: string): void {
+    if (NET.codeAlphabet.includes(letter) && letter.length === 1) this.shard = letter;
+  }
 
   roomOf(peer: Peer): Room | undefined {
     return peer.roomId ? this.rooms.get(peer.roomId) : undefined;

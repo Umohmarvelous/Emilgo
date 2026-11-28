@@ -66,10 +66,12 @@ services:
       - "127.0.0.1:8797:8787"
     profiles: ["mock"]
 
-  # v6 max (3.12): the services split, tried on one Mac: Redis (what the nodes share: presence across nodes,
-  # messages between them, the weekly leaderboard) and the profile service. Point the server at them with
-  #   REDIS_URL=redis://redis:6379  PROFILE_URL=http://profiles:8810  SERVICE_SECRET=…   (in server/.env)
-  # then: docker compose --profile split up -d
+  # v6 max (3.12) + v8 (B2): the services split, tried on one Mac: Redis (what the nodes share: presence across
+  # nodes, messages between them, the weekly leaderboard), the profile service, the commerce service (the shop,
+  # billboards, the portal and its payments) and two game nodes behind the room directory. In server/.env:
+  #   SERVICE_SECRET=…  TICKET_SECRET=… (32+)  DIR_SECRET=…
+  # then: docker compose --profile split up -d --build
+  #   node A: ws://localhost:8801   node B: ws://localhost:8802   the directory: http://localhost:8800/dir/nodes
   redis:
     image: redis:7.4-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -87,7 +89,56 @@ services:
     restart: unless-stopped
     profiles: ["split"]
 
+  commerce:
+    image: emilgo-games-server
+    command: ["node", "--enable-source-maps", "--no-warnings=ExperimentalWarning", "commerce.mjs"]
+    env_file: server/.env
+    environment:
+      PORT: "8820"
+    volumes:
+      - emilgo-commerce:/data
+    restart: unless-stopped
+    profiles: ["split"]
+
+  directory:
+    image: emilgo-games-server
+    command: ["node", "--enable-source-maps", "--no-warnings=ExperimentalWarning", "directory.mjs"]
+    env_file: server/.env
+    environment:
+      PORT: "8800"
+    ports:
+      - "127.0.0.1:8800:8800"
+    restart: unless-stopped
+    profiles: ["split"]
+
+  node-a: &splitnode
+    image: emilgo-games-server
+    env_file: server/.env
+    environment: &splitenv
+      REDIS_URL: redis://redis:6379
+      PROFILE_URL: http://profiles:8810
+      COMMERCE_URL: http://commerce:8820
+      DIRECTORY: http://directory:8800
+      NODE_URL: ws://localhost:8801
+      SHARD: A
+      WARM_WORLDS: "0"
+    ports:
+      - "127.0.0.1:8801:8787"
+    depends_on: [redis, profiles, commerce, directory]
+    restart: unless-stopped
+    profiles: ["split"]
+
+  node-b:
+    <<: *splitnode
+    environment:
+      <<: *splitenv
+      NODE_URL: ws://localhost:8802
+      SHARD: B
+    ports:
+      - "127.0.0.1:8802:8787"
+
 volumes:
+  emilgo-commerce:
   emilgo-data:
   emilgo-mock-data:
   emilgo-profiles:

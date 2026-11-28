@@ -473,17 +473,28 @@ scales by **nodes × rooms** behind a **room directory** (v4 Phase 10).
 - **Deploys** drain: on SIGTERM a node stops taking players, closes idle sockets
   with 1012 (the phone asks the directory again and moves), finishes its matches,
   then exits (15 min at most).
-- With several nodes: one shared `TICKET_SECRET`, and the purchases store moved
-  from SQLite to a shared database (implement `OwnershipStore` in
-  `server/src/store.ts` on Postgres). A Lagos Life webhook can land on any node:
-  it is only a nudge, so that is safe once the store is shared.
+- With several nodes: one shared `TICKET_SECRET`, and **the commerce service**
+  (v8 B2, `server/dist/commerce.mjs`) holds the purchases, the billboards and the
+  advertiser portal with its payments, so no node keeps any of it. Each node sets
+  `COMMERCE_URL` and passes those paths through (the player's address goes with
+  them); a Lagos Life or Paystack webhook can land on any node. With
+  `REDIS_URL` and `PROFILE_URL` too, a node keeps nothing on disk.
+- **Splitting by itself** (v8 B2): `scripts/split-services.sh` creates it all on
+  Fly (prints the plan only; `--go` runs it: billed, so on hold). After that
+  `server/fly.autoscaler.toml` starts a node per ~1,500 players and stops the
+  spares; each new machine names itself (`NODE_URL=auto`, `SHARD=auto`) and
+  Fly's proxy replays a socket to its machine (`?m=<id>`, `fly-replay`). The
+  services sleep when idle and wake on the next call (Fly auto stop/start).
+  Locally, free: `docker compose --profile split up -d --build` (two nodes, the
+  directory, Redis, the profile and commerce services).
 
 | Env (node) | |
 |---|---|
 | `DIRECTORY` | the directory's https address |
 | `DIR_SECRET` | shared by the directory and every node (beats are refused without it) |
-| `NODE_URL` | this node's public `wss://` address |
-| `SHARD` | one letter from `NET.codeAlphabet`, different on every node |
+| `NODE_URL` | this node's public `wss://` address (`auto` on Fly: the app's, with its machine id) |
+| `SHARD` | one letter from `NET.codeAlphabet`, different on every node (`auto`: the first free one) |
+| `COMMERCE_URL` | the commerce service (with `SERVICE_SECRET`); unset: this node runs the shop and billboards |
 | `NODE_CAP` | players it should hold (default 2000) |
 | `WARM_WORLDS=0` | skip building the worlds and walk grids at start (tests only) |
 

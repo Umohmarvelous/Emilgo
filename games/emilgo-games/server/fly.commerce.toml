@@ -1,0 +1,55 @@
+# v8 (B2): the commerce service, its own Fly app: the shop (Lagos Life purchases), the billboards (the match feed,
+# the seconds seen), the advertiser portal and its payments (commerceMain.ts). Only the game nodes call it, over
+# Fly's private network (Flycast, so Fly's proxy can start it when it's asleep):
+#   COMMERCE_URL = http://lootline-commerce.flycast:8820   (on each node, with the same SERVICE_SECRET and TICKET_SECRET)
+#
+# Created by scripts/split-services.sh (ON HOLD until the owner says go: a volume and a machine are billed).
+# By hand, from games/emilgo-games:
+#   fly apps create lootline-commerce
+#   fly volumes create lootline_commerce --app lootline-commerce --region lhr --size 1
+#   fly ips allocate-v6 --private --app lootline-commerce          (the Flycast address: no public IP)
+#   fly secrets set SERVICE_SECRET=… TICKET_SECRET=… ADMIN_TOKEN=… VATAR_SECRET=… VATAR_RESULTS_SECRET=… \
+#     VATAR_WEBHOOK_SECRET=… SUPABASE_URL=… SUPABASE_ANON_KEY=… GAME_ADS_KEY=… AD_BILLING_KEY=… PAYSTACK_SECRET_KEY=… \
+#     --app lootline-commerce
+#   fly deploy --config server/fly.commerce.toml
+# Moving from one node: stop it, copy /data/emilgo-games.db and /data/billboards.json to this volume (fly sftp),
+# deploy, then set COMMERCE_URL on the node. One machine: SQLite on one volume is the one authority.
+#
+# Auto stop/start: idle, the proxy stops it (no money for CPU while nobody buys); the next shop or ad call starts it
+# again in a second or two. A node's billboards poll (every 20 s) keeps it awake while players are online.
+
+app = "lootline-commerce"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8820"
+  DATA_DIR = "/data"
+
+[processes]
+  app = "node --enable-source-maps --no-warnings=ExperimentalWarning commerce.mjs"
+
+[[mounts]]
+  source = "lootline_commerce"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8820
+  force_https = false
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

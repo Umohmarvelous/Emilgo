@@ -78,6 +78,13 @@ export function setBillboards(on: boolean): void {
   }
 }
 
+/** v8 (B2): a node in front of the commerce service copies its switch (not saved here: the service keeps it). True if it moved. */
+export function mirrorBillboards(on: boolean): boolean {
+  if (boardsOn === on) return false;
+  boardsOn = on;
+  return true;
+}
+
 /** What the phones are told is off: the modes, and "billboards" while the switch is off (the lobby hides Advertise). */
 export function offForPhones(off: readonly string[]): string[] {
   return boardsOn ? [...off] : [...off, "billboards"];

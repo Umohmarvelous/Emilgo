@@ -1,10 +1,11 @@
 # The profile service (v6 max, 3.12: SPEC-V6 "Microservices"), its own Fly app.
-# Only the game nodes call it, over Fly's private network:
-#   PROFILE_URL = http://emilgo-games-profiles.internal:8810   (on each node, with the same SERVICE_SECRET)
-# Nothing public: no [http_service]. From games/emilgo-games:
+# Only the game nodes call it, over Fly's private network (v8 B2: Flycast, so the proxy can start it when asleep):
+#   PROFILE_URL = http://emilgo-games-profiles.flycast:8810   (on each node, with the same SERVICE_SECRET)
+# Nothing public: a private (Flycast) address only. From games/emilgo-games (or scripts/split-services.sh):
 #
 #   fly apps create emilgo-games-profiles
 #   fly volumes create emilgo_profiles --app emilgo-games-profiles --region lhr --size 1
+#   fly ips allocate-v6 --private --app emilgo-games-profiles
 #   fly secrets set SERVICE_SECRET=… --app emilgo-games-profiles
 #   fly deploy --config server/fly.profiles.toml
 #
@@ -29,10 +30,18 @@ primary_region = "lhr"
   source = "emilgo_profiles"
   destination = "/data"
 
-[checks]
-  [checks.health]
-    type = "http"
-    port = 8810
+# v8 (B2): auto stop/start. Idle, the proxy stops it; the next call starts it again. A node keeps a profile it has
+# read in memory (HttpProfiles), so a sleeping service costs a player one short wait, once.
+[http_service]
+  internal_port = 8810
+  force_https = false
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    method = "GET"
     path = "/health"
     interval = "15s"
     timeout = "3s"

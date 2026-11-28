@@ -38,6 +38,11 @@
 //   PROFILE_URL       the profile service (profileMain.ts, server/fly.profiles.toml), with
 //   SERVICE_SECRET    its shared secret (16+ chars). Unset: profiles in DATA_DIR/profiles.db here
 //   ANALYTICS_URL     where batched analytics go (NDJSON POST), with ANALYTICS_TOKEN. Unset: DATA_DIR/analytics-*.ndjson
+//   COMMERCE_URL      v8 (B2): the commerce service (commerceMain.ts, server/fly.commerce.toml): the shop, the
+//                     billboards, the portal and its payments, with SERVICE_SECRET and the same TICKET_SECRET.
+//                     Unset: this node runs them itself
+//   NODE_URL=auto, SHARD=auto   v8 (B2): on Fly, for the autoscaler's identical machines (README, scripts/split-services.sh)
+//   GET /metrics/prom  the player counts for Prometheus (Fly scrapes it; the autoscaler reads it)
 // On SIGTERM such a node drains: no new players, and it exits when its last match ends.
 //
 // Lagos Life matches (Phase 3) — server-side only, never in the game's code:
@@ -75,10 +80,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 
 import { familyOn, liveOffList, NET } from "../../src/config";
-import { billboardsOn, loadBillboardSwitch, loadSwitches, offForPhones, saveSwitches, setBillboards } from "./switches";
-import { Billing } from "./billing";
-import { checkoutFromEnv } from "./checkout";
-import { portalHtml } from "./portal";
+import { loadBillboardSwitch, loadSwitches, mirrorBillboards, offForPhones, saveSwitches } from "./switches";
+import { commerceProxy, createCommerce, isCommercePath, SERVICE_HEADERS } from "./commerce";
 import { cleanName, ERROR_TEXT, parseClient, type ClientMsg, type ErrorCode } from "../../src/net/protocol";
 import { now } from "./clock";
 import { Lobby } from "./lobby";
@@ -99,21 +102,28 @@ import { divisionIndex } from "../../src/content/validate";
 import { WEAPON_RANK, type RunWeapon } from "../../src/config";
 import { BOOST_IDS, BOOST_SLOTS } from "../../src/shop/boosts";
 import { allowedLook, type WireLook } from "../../src/shop/catalog";
-import { adsBackendFromEnv, Billboards } from "./ads";
 import { startBeating } from "./directory";
 import { worldFor } from "./ffa";
 import { reachOf } from "../../src/game/core/reach";
 import { BUILTIN_MANIFEST } from "../../src/content/modes";
-import { Shop } from "./shop";
-import { SqliteStore } from "./store";
-import { VatarApi, vatarConfigFromEnv, webhookSigned } from "./vatar";
+import { Tickets } from "./shop";
+import { VatarApi, vatarConfigFromEnv } from "./vatar";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // v4 room directory (directory.ts): set all four to run as one node of many.
+// v8 (B2): on Fly, NODE_URL=auto and SHARD=auto let the autoscaler add identical machines: each one's address is
+// the app's with its machine id (?m=…, Fly's proxy replays the socket to that machine), and its letter is the first
+// one free in the directory.
+const FLY_MACHINE = /^[0-9a-f]{6,24}$/.test(process.env.FLY_MACHINE_ID ?? "") ? process.env.FLY_MACHINE_ID! : "";
 const DIR = {
   url: process.env.DIRECTORY?.trim() || "",
   secret: process.env.DIR_SECRET?.trim() || "",
-  node: process.env.NODE_URL?.trim() || "",
+  node:
+    process.env.NODE_URL?.trim() === "auto"
+      ? FLY_MACHINE && process.env.FLY_APP_NAME
+        ? `wss://${process.env.FLY_APP_NAME}.fly.dev/?m=${FLY_MACHINE}`
+        : ""
+      : process.env.NODE_URL?.trim() || "",
   shard: (process.env.SHARD?.trim() || "").toUpperCase(),
   cap: Number(process.env.NODE_CAP ?? 2000),
 };
@@ -137,17 +147,65 @@ const lobby = new Lobby(vatar, (event, info) => {
 }, {
   ballHaunt: process.env.BALL_HAUNT === "1",
   xpOf: (peer) => (peer.profile ? (profiles.get(peer.profile)?.xp ?? 0) : 0),
-  shard: DIR.shard,
+  shard: DIR.shard === "AUTO" ? "" : DIR.shard,
 });
 // v6 max (3.12): what the nodes share (Redis when REDIS_URL is set, else this process's memory), the weekly
 // leaderboard on it, and write-only analytics.
 const shared = sharedFromEnv(process.env);
-const NODE_NAME = DIR.shard || "solo";
+const NODE_NAME = DIR.shard === "AUTO" ? FLY_MACHINE || `n${randomBytes(4).toString("hex")}` : DIR.shard || "solo";
 const presence = new Presence(lobby, shared, NODE_NAME);
 const leaderboard = new Leaderboard(shared);
 const analytics = analyticsFromEnv(process.env, NODE_NAME);
-const store = vatar ? new SqliteStore(`${process.env.DATA_DIR ?? "./data"}/emilgo-games.db`) : null;
-const shop = vatar && store ? new Shop(vatar, store, process.env.TICKET_SECRET, (e, info) => console.log(`shop ${e} ${JSON.stringify(info)}`)) : null;
+// v8 (B2): commerce (the shop, the billboards, the portal and its payments, commerce.ts). COMMERCE_URL unset: this
+// node runs it, as it always did. Set: the commerce service (commerceMain.ts) does, and this node passes those paths
+// through; it only checks tickets (the same TICKET_SECRET) and mirrors the owner's billboards switch for the phones.
+const COMMERCE_URL = process.env.COMMERCE_URL?.trim() || "";
+const commerce = COMMERCE_URL
+  ? null
+  : createCommerce(process.env, { addressOf, originOf, onBillboards: () => tellPhonesOff() });
+const tickets = commerce ? (commerce.shop?.tickets ?? null) : vatar ? new Tickets(process.env.TICKET_SECRET, vatar.mode) : null;
+if (COMMERCE_URL && vatar && (process.env.TICKET_SECRET?.length ?? 0) < 32) console.warn("commerce: set TICKET_SECRET (32+ chars, the same as the commerce service's) or bought looks won't show");
+const proxy = COMMERCE_URL ? commerceProxy(COMMERCE_URL, process.env.SERVICE_SECRET?.trim() ?? "", { addressOf, originOf }) : null;
+
+function commerceRoute(req: IncomingMessage, res: import("node:http").ServerResponse): void {
+  if (commerce) return commerce.handle(req, res);
+  // The switch moved through this node: mirror it now and tell the phones (the others catch up within 20 s).
+  const onSwitch =
+    req.url === "/billboards" && req.method === "POST"
+      ? (status: number, body: Buffer) => {
+          if (status !== 200) return;
+          try {
+            const on = JSON.parse(body.toString("utf8"))?.on;
+            if (typeof on === "boolean" && mirrorBillboards(on)) tellPhonesOff();
+          } catch {
+            /* not JSON: nothing moved */
+          }
+        }
+      : undefined;
+  proxy!(req, res, onSwitch);
+}
+
+/** The phones' "off" list changed (a mode, or the billboards switch): say so to every one connected. */
+function tellPhonesOff(): void {
+  const off = offForPhones(liveOffList());
+  for (const p of peers.values()) if (p.connected) p.send({ t: "modes", off });
+}
+
+if (COMMERCE_URL) {
+  const pull = (): void => {
+    fetch(new URL("/billboards", COMMERCE_URL), { headers: { [SERVICE_HEADERS.auth]: process.env.SERVICE_SECRET?.trim() ?? "" }, signal: AbortSignal.timeout(5000) })
+      .then((r) => (r.ok ? (r.json() as Promise<{ on?: unknown }>) : null))
+      .then((v: { on?: unknown } | null) => {
+        if (typeof v?.on === "boolean" && mirrorBillboards(v.on)) tellPhonesOff();
+      })
+      .catch(() => {
+        /* the service asleep or restarting: keep what we had */
+      });
+  };
+  pull();
+  setInterval(pull, 20_000).unref();
+}
+
 /** The modes this server referees, and the signed copy it hands phones (content.ts). */
 const content = loadContent(process.env);
 // v6 max (3.12): PROFILE_URL set: the profile service (profileMain.ts) keeps them; else this node's own SQLite.
@@ -177,60 +235,6 @@ Room.onAward = (peer, facts) => {
 function withStreak(look: WireLook, streak: number): WireLook {
   const { st: _, ...rest } = look;
   return streak >= 3 ? { ...rest, st: Math.min(99, streak) } : rest;
-}
-
-// Billboards (SPEC-V3 §8): the feed per match, the seconds seen added up and sent each minute.
-const billboards = new Billboards(adsBackendFromEnv(process.env));
-billboards.paused = () => !billboardsOn();
-// v8 (A8): booking and paying for a board (billing.ts), through the checkout adapter (checkout.ts).
-const billing = new Billing(process.env, checkoutFromEnv(process.env));
-if (!billing.checkout.live) console.log(`billboards: no ${billing.checkout.id} key: checkouts run in test mode (no money moves)`);
-setInterval(() => void billboards.flush(), 60_000).unref();
-const adCalls = new Map<string, number[]>();
-
-/** The ads routes: open CORS (no cookies; nothing in them says who you are). */
-function adsRoute(req: IncomingMessage, res: import("node:http").ServerResponse, url: URL): void {
-  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET, POST" };
-  const reply = (status: number, body?: unknown): void => {
-    if (status === 204 || body === undefined) return void res.writeHead(status, { ...cors, "Cache-Control": "no-store" }).end();
-    res.writeHead(status, { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
-  };
-  if (req.method === "OPTIONS") return reply(204);
-  const ip = addressOf(req);
-  const t = Date.now();
-  const calls = (adCalls.get(ip) ?? []).filter((x) => t - x < 60_000);
-  if (calls.length >= 40) return reply(429, { error: "rate_limited" });
-  calls.push(t);
-  adCalls.set(ip, calls);
-  if (adCalls.size > 50_000) adCalls.clear();
-  if (url.pathname === "/ads/v1/match" && req.method === "GET") {
-    billboards
-      .feed(url.searchParams.get("map") ?? "", url.searchParams.get("host") ?? "")
-      .then((r) => reply(r.status, r.body))
-      .catch(() => reply(500, { error: "error" }));
-    return;
-  }
-  if (url.pathname === "/ads/v1/seen" && req.method === "POST") {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (c: Buffer) => {
-      size += c.length;
-      if (size > 8192) req.destroy();
-      else chunks.push(c);
-    });
-    req.on("end", () => {
-      let body: unknown = null;
-      try {
-        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      } catch {
-        return reply(400, { error: "bad_request" });
-      }
-      const r = billboards.seen(body);
-      reply(r.status, r.status === 204 ? undefined : r.body);
-    });
-    return;
-  }
-  reply(404, { error: "not_found" });
 }
 
 // Dead Streets runs (Phase 7): asked for, sent in parts, checked (runs.ts), counted.
@@ -276,11 +280,6 @@ Room.onCommend = (from, to) => {
   from.send({ t: "note", text: `You commended ${to.name}` });
 };
 
-/** Shop HTTP calls per address: 30 a minute is plenty for a person, tight for a script. */
-const shopCalls = new Map<string, number[]>();
-
-/** Webhook delivery ids already handled (each delivery has its own id; retries repeat it). */
-const deliveries = new Set<string>();
 const peers = new Map<string, Peer>(); // by id
 const byToken = new Map<string, Peer>();
 const perIp = new Map<string, number>();
@@ -307,31 +306,9 @@ const site = process.env.SITE_DIR ? loadSite(process.env.SITE_DIR) : null;
 if (process.env.SITE_DIR && !site) console.warn(`SITE_DIR ${process.env.SITE_DIR} has no index.html: serving no pages`);
 
 const http = createServer((req, res) => {
-  // v8 (A8): the advertiser portal, its payments, and the owner's switch.
-  if (req.url === "/advertise" || req.url?.startsWith("/advertise?")) {
-    if (req.method !== "GET") return void res.writeHead(405).end();
-    const page = portalHtml({ on: billboardsOn(), sb: billing.publicConfig(), provider: billing.checkout.id, live: billing.checkout.live });
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "same-origin" }).end(page);
-    return;
-  }
-  if (req.url?.startsWith("/ads/v1/checkout") || req.url?.startsWith("/ads/v1/verify/") || req.url?.startsWith("/ads/v1/webhook/")) {
-    billingRoute(req, res, new URL(req.url, "http://local"));
-    return;
-  }
-  if (req.url === "/billboards") {
-    billboardSwitchRoute(req, res);
-    return;
-  }
-  if (req.url?.startsWith("/ads/v1/")) {
-    adsRoute(req, res, new URL(req.url, "http://local"));
-    return;
-  }
-  if (req.url === "/shop/claim" || req.url === "/shop/owned") {
-    shopRoute(req, res, req.url);
-    return;
-  }
-  if (req.url === "/vatar-webhook" && req.method === "POST") {
-    webhook(req, res);
+  // v8 (B2): the shop, the billboards, the portal and its payments: here, or passed through to the commerce service.
+  if (isCommercePath(req.url)) {
+    commerceRoute(req, res);
     return;
   }
   if (req.url === "/reports") {
@@ -366,6 +343,26 @@ const http = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end("ok");
     return;
   }
+  // v8 (B2): the same counts for Fly's Prometheus (fly.toml [metrics]), which the autoscaler reads.
+  if (req.url === "/metrics/prom") {
+    const st = lobby.stats();
+    const sorted = [...tickCost].sort((a, b) => a - b);
+    const p99 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] : 0;
+    const lines = [
+      "# TYPE lootline_players gauge",
+      `lootline_players ${peers.size}`,
+      "# TYPE lootline_rooms gauge",
+      `lootline_rooms ${st.rooms}`,
+      "# TYPE lootline_playing gauge",
+      `lootline_playing ${st.playing}`,
+      "# TYPE lootline_tick_p99_ms gauge",
+      `lootline_tick_p99_ms ${round2(p99)}`,
+      "# TYPE lootline_draining gauge",
+      `lootline_draining ${draining ? 1 : 0}`,
+    ];
+    res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4", "Cache-Control": "no-store" }).end(lines.join("\n") + "\n");
+    return;
+  }
   if (req.url === "/metrics") {
     const sorted = [...tickCost].sort((a, b) => a - b);
     const pct = (p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : 0);
@@ -377,7 +374,7 @@ const http = createServer((req, res) => {
       tickMs: { p50: round2(pct(0.5)), p99: round2(pct(0.99)), max: round2(sorted[sorted.length - 1] ?? 0) },
       messagesIn,
       reports: reports.length,
-      ads: { on: billboards.configured, ...billboards.stats },
+      ads: commerce ? { on: commerce.billboards.configured, ...commerce.billboards.stats } : { split: COMMERCE_URL },
       rssMb: Math.round(process.memoryUsage().rss / 1e6),
     };
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
@@ -393,10 +390,13 @@ const wss = new WebSocketServer({
   server: http,
   maxPayload: NET.maxMessageBytes,
   perMessageDeflate: false, // CPU per message matters more than bytes at 6 KB/s
-  verifyClient: ({ req, origin }: { req: IncomingMessage; origin: string }, done: (ok: boolean, code?: number) => void) => {
+  verifyClient: ({ req, origin }: { req: IncomingMessage; origin: string }, done: (ok: boolean, code?: number, msg?: string, headers?: Record<string, string>) => void) => {
     if (ORIGINS.length && !ORIGINS.includes(origin)) return done(false, 403);
     if (peers.size >= MAX_PEERS) return done(false, 503);
     if ((perIp.get(addressOf(req)) ?? 0) >= MAX_PER_IP) return done(false, 429);
+    // v8 (B2): a socket meant for another machine of this app (its ?m=): Fly's proxy replays it there.
+    const m = /[?&]m=([0-9a-f]{6,24})(?:&|$)/.exec(req.url ?? "")?.[1];
+    if (FLY_MACHINE && m && m !== FLY_MACHINE) return done(false, 409, "replay", { "fly-replay": `instance=${m}` });
     done(true);
   },
 });
@@ -450,72 +450,6 @@ function originOf(req: IncomingMessage): string | null {
   if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) return null;
   const proto = process.env.TRUST_PROXY === "1" ? String(req.headers["x-forwarded-proto"] ?? "https").split(",")[0].trim() : "http";
   return `${proto === "http" ? "http" : "https"}://${host}`;
-}
-
-/**
- * v8 (A8): the portal's booking and payment check, and the providers' webhooks (billing.ts). All refused while the
- * owner's switch is off (a webhook still settles a payment already made: the money moved).
- */
-function billingRoute(req: IncomingMessage, res: import("node:http").ServerResponse, url: URL): void {
-  const reply = (r: { status: number; body: unknown }): void => void res.writeHead(r.status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(r.body));
-  const auth = String(req.headers.authorization ?? "");
-  const jwt = auth.startsWith("Bearer ") && auth.length < 4000 ? auth.slice(7) : null;
-  const hook = url.pathname.startsWith("/ads/v1/webhook/");
-  if (!hook && !billboardsOn()) return reply({ status: 503, body: { error: "Billboards aren't open yet." } });
-  if (url.pathname.startsWith("/ads/v1/verify/") && req.method === "GET") {
-    void billing.verify(jwt, decodeURIComponent(url.pathname.slice("/ads/v1/verify/".length))).then(reply, () => reply({ status: 500, body: { error: "Please try again." } }));
-    return;
-  }
-  if (req.method !== "POST") return reply({ status: 405, body: {} });
-  let raw = "";
-  req.on("data", (c) => {
-    raw += c;
-    if (raw.length > 65536) req.destroy();
-  });
-  req.on("end", () => {
-    if (hook) {
-      void billing.webhook(url.pathname.slice("/ads/v1/webhook/".length), req.headers, raw).then(reply, () => reply({ status: 500, body: {} }));
-      return;
-    }
-    let body: Record<string, unknown> = {};
-    try {
-      body = JSON.parse(raw) ?? {};
-    } catch {
-      return reply({ status: 400, body: { error: "bad_request" } });
-    }
-    void billing.book(jwt, body, originOf(req)).then(reply, () => reply({ status: 500, body: { error: "Please try again." } }));
-  });
-}
-
-/**
- * v8 (A8): the owner's billboards switch. GET /billboards: { on } (anyone). POST /billboards { on: true|false } with
- * the admin token: turn the whole feature on or off now, and tell every phone (the lobby's Advertise button).
- */
-function billboardSwitchRoute(req: IncomingMessage, res: import("node:http").ServerResponse): void {
-  const json = { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" };
-  if (req.method === "GET") return void res.writeHead(200, json).end(JSON.stringify({ on: billboardsOn() }));
-  if (req.method !== "POST") return void res.writeHead(405).end();
-  const token = process.env.ADMIN_TOKEN;
-  if (!token || token.length < 24 || String(req.headers.authorization ?? "") !== `Bearer ${token}`) return void res.writeHead(404).end();
-  let raw = "";
-  req.on("data", (c) => {
-    raw += c;
-    if (raw.length > 1024) req.destroy();
-  });
-  req.on("end", () => {
-    let on: unknown = null;
-    try {
-      on = JSON.parse(raw)?.on;
-    } catch {
-      on = null;
-    }
-    if (typeof on !== "boolean") return void res.writeHead(400, json).end(JSON.stringify({ error: "send { \"on\": true } or { \"on\": false }" }));
-    setBillboards(on);
-    const off = offForPhones(liveOffList());
-    for (const p of peers.values()) if (p.connected) p.send({ t: "modes", off });
-    console.log(`billboards: ${on ? "on" : "off"}`);
-    res.writeHead(200, json).end(JSON.stringify({ on }));
-  });
 }
 
 /**
@@ -663,7 +597,7 @@ function handle(peer: Peer, msg: ClientMsg): void {
     }
     case "look": {
       // Only what a genuine ticket says you own is ever shown to anyone.
-      const t = msg.ticket ? shop?.verify(msg.ticket) : null;
+      const t = msg.ticket ? tickets?.verify(msg.ticket) : null;
       peer.owned = new Set(t?.o ?? []);
       peer.look = withStreak(allowedLook(msg.look, peer.owned, peer.profile ? (profiles.get(peer.profile)?.xp ?? 0) : 0), peer.streak);
       // The room shows everyone's look while they wait together.
@@ -756,90 +690,6 @@ function handle(peer: Peer, msg: ClientMsg): void {
     case "hello":
       break;
   }
-}
-
-/**
- * Lagos Life webhooks: match.started, match.settled, purchase.paid. They are
- * nudges, never proof — nothing here grants or decides anything. We answer 2xx
- * fast (they allow 5 s), verify the signature in constant time, and drop
- * repeats by delivery id.
- */
-function webhook(req: IncomingMessage, res: import("node:http").ServerResponse): void {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  req.on("data", (c: Buffer) => {
-    size += c.length;
-    if (size > 64 * 1024) req.destroy();
-    else chunks.push(c);
-  });
-  req.on("end", () => {
-    const raw = Buffer.concat(chunks);
-    if (!vatarCfg?.webhookSecret) return void res.writeHead(503).end();
-    if (!webhookSigned(raw, req.headers["x-vatar-signature"], vatarCfg.webhookSecret)) return void res.writeHead(401).end();
-    const delivery = String(req.headers["x-vatar-delivery"] ?? "");
-    if (delivery && deliveries.has(delivery)) return void res.writeHead(200).end();
-    if (delivery) {
-      deliveries.add(delivery);
-      if (deliveries.size > 5000) deliveries.delete(deliveries.values().next().value!);
-    }
-    let evt: { type?: string; mode?: string; data?: { matchId?: string; id?: string; purchaseId?: string } } = {};
-    try {
-      evt = JSON.parse(raw.toString("utf8"));
-    } catch {
-      return void res.writeHead(400).end();
-    }
-    console.log(`webhook ${String(evt.type)} (${String(evt.mode)})`);
-    res.writeHead(200).end();
-    // A nudge only: the shop re-checks the purchase with the API before giving anything.
-    if (evt.type === "purchase.paid" && typeof evt.data?.purchaseId === "string" && shop) void shop.onPaidWebhook(evt.data.purchaseId);
-  });
-}
-
-/**
- * The shop's HTTP side. CORS is open: these calls carry no cookies and prove
- * who you are only with a Lagos Life session token in the body, which our
- * server checks with Lagos Life itself.
- */
-function shopRoute(req: IncomingMessage, res: import("node:http").ServerResponse, path: string): void {
-  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "POST" };
-  if (req.method === "OPTIONS") return void res.writeHead(204, cors).end();
-  if (req.method !== "POST") return void res.writeHead(405, cors).end();
-  const reply = (status: number, body: unknown): void => {
-    res.writeHead(status, { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
-  };
-  if (!shop) return reply(503, { error: "shop_off" });
-  const ip = addressOf(req);
-  const t = Date.now();
-  const calls = (shopCalls.get(ip) ?? []).filter((x) => t - x < 60_000);
-  if (calls.length >= 30) return reply(429, { error: "rate_limited" });
-  calls.push(t);
-  shopCalls.set(ip, calls);
-  const chunks: Buffer[] = [];
-  let size = 0;
-  req.on("data", (c: Buffer) => {
-    size += c.length;
-    if (size > 4096) req.destroy();
-    else chunks.push(c);
-  });
-  req.on("end", () => {
-    let body: { session?: unknown; purchaseId?: unknown } = {};
-    try {
-      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    } catch {
-      return reply(400, { error: "bad_request" });
-    }
-    const session = typeof body.session === "string" && body.session.length <= 900 ? body.session : null;
-    if (!session) return reply(400, { error: "bad_request" });
-    const work =
-      path === "/shop/claim"
-        ? typeof body.purchaseId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(body.purchaseId)
-          ? shop.claim(session, body.purchaseId)
-          : Promise.resolve({ ok: false as const, status: 400, error: "bad_request" })
-        : shop.owned(session);
-    work
-      .then((r) => (r.ok ? reply(200, { owned: r.owned, ticket: r.ticket, granted: r.granted }) : reply(r.status, { error: r.error })))
-      .catch(() => reply(500, { error: "error" }));
-  });
 }
 
 function sendErr(peer: Peer, code: ErrorCode | null): void {
@@ -954,33 +804,69 @@ http.listen(PORT, () => {
   console.log(`emilgo games server on :${PORT}${ORIGINS.length ? ` (origins: ${ORIGINS.join(", ")})` : ""}`);
   console.log(vatar ? `Lagos Life matches + shop: ON (${vatar.mode} mode, ${vatarCfg!.api})` : "Lagos Life matches + shop: off (no VATAR_SECRET / VATAR_RESULTS_SECRET)");
   if (vatar) void vatar.keyCheck().then((r) => console.log(r.detail));
-  // Finish any delivery a crash interrupted, now and every five minutes.
-  if (shop) {
-    void shop.retryUndelivered();
-    setInterval(() => void shop.retryUndelivered(), 5 * 60_000).unref();
-  }
+  commerce?.start();
+  if (COMMERCE_URL) console.log(`commerce: the service at ${COMMERCE_URL} (shop, billboards, portal)`);
 });
 
 // v4: one node of many: beat to the directory; on SIGTERM drain first.
 let draining = false;
-const stopBeating = ON_DIR
-  ? startBeating(DIR.url, DIR.secret, () => {
-      const sorted = [...tickCost].sort((a, b) => a - b);
-      const st = lobby.stats();
-      return {
-        shard: DIR.shard,
-        url: DIR.node,
-        peers: peers.size,
-        cap: DIR.cap,
-        rooms: st.rooms,
-        playing: st.playing,
-        tickP99: round2(sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] : 0),
-        rssMb: Math.round(process.memoryUsage().rss / 1e6),
-        draining,
-      };
-    })
-  : null;
-if (ON_DIR) console.log(`node ${DIR.shard} of the directory ${DIR.url} (cap ${DIR.cap})`);
+let stopBeating: (() => void) | null = null;
+const beatNow = () => {
+  const sorted = [...tickCost].sort((a, b) => a - b);
+  const st = lobby.stats();
+  return {
+    shard: DIR.shard,
+    url: DIR.node,
+    peers: peers.size,
+    cap: DIR.cap,
+    rooms: st.rooms,
+    playing: st.playing,
+    tickP99: round2(sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] : 0),
+    rssMb: Math.round(process.memoryUsage().rss / 1e6),
+    draining,
+  };
+};
+
+/** v8 (B2): SHARD=auto: take the first letter no live node holds (a race lost: the directory says taken, try the next). */
+async function claimShard(): Promise<boolean> {
+  const base = DIR.url.replace(/\/$/, "");
+  for (let tries = 0; tries < 8; tries++) {
+    let used = new Set<string>();
+    try {
+      const r = await fetch(`${base}/dir/nodes`, { signal: AbortSignal.timeout(5000) });
+      const v = (await r.json()) as { nodes?: { shard: string; url: string }[] };
+      used = new Set((v.nodes ?? []).filter((n) => n.url !== DIR.node).map((n) => n.shard));
+    } catch {
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
+    const free = [...NET.codeAlphabet].filter((c) => !used.has(c));
+    const letter = free[(tries + (FLY_MACHINE ? parseInt(FLY_MACHINE.slice(-4), 16) : 0)) % Math.max(1, free.length)];
+    if (!letter) return false;
+    DIR.shard = letter;
+    const ok = await fetch(`${base}/dir/beat`, { method: "POST", headers: { Authorization: `Bearer ${DIR.secret}`, "Content-Type": "application/json" }, body: JSON.stringify(beatNow()), signal: AbortSignal.timeout(5000) }).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (ok) {
+      lobby.setShard(letter);
+      return true;
+    }
+  }
+  return false;
+}
+
+if (ON_DIR && DIR.shard === "AUTO") {
+  DIR.shard = "";
+  void claimShard().then((ok) => {
+    if (!ok) return console.error(`directory ${DIR.url}: no free shard letter: this node takes no players from it`);
+    stopBeating = startBeating(DIR.url, DIR.secret, beatNow);
+    console.log(`node ${DIR.shard} (auto) of the directory ${DIR.url} (cap ${DIR.cap})`);
+  });
+} else if (ON_DIR) {
+  stopBeating = startBeating(DIR.url, DIR.secret, beatNow);
+  console.log(`node ${DIR.shard} of the directory ${DIR.url} (cap ${DIR.cap})`);
+}
 
 function drainThenShutdown(): void {
   if (!stopBeating || draining) return shutdown();
@@ -992,14 +878,14 @@ function drainThenShutdown(): void {
     for (const p of peers.values()) if (p.connected && !lobby.roomOf(p)?.playing) p.socket?.close(1012, "moved");
     if (lobby.stats().playing === 0 || now() - started > 15 * 60_000) {
       clearInterval(iv);
-      stopBeating();
+      stopBeating?.();
       shutdown();
     }
   }, 2000);
 }
 
 function shutdown(): void {
-  store?.close();
+  commerce?.close();
   console.log("emilgo games server: shutting down");
   for (const peer of peers.values()) peer.socket?.close(1012, "restart");
   http.close(() => process.exit(0));

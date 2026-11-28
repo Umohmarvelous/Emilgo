@@ -10,6 +10,11 @@
 //   analytics          batched lines, nothing that says who
 //   the profile service  started on its own; a node's client warms, awards,
 //                      commends, deletes; a wrong secret is refused
+//   the commerce service (v8 B2) started on its own, a node in front of it:
+//                      every path passes through, the player's address goes
+//                      with it (limits per player, not per node), the owner's
+//                      switch moves, no secret = refused, down = 503; tickets
+//                      signed there check on any node
 //
 //   npx tsx server/scripts/servicestest.ts
 
@@ -25,6 +30,9 @@ import { isoWeek, Leaderboard } from "../src/leaderboard";
 import type { Peer } from "../src/peer";
 import { Presence } from "../src/presence";
 import { HttpProfiles } from "../src/profiles";
+import { createServer as createHttpServer } from "node:http";
+import { commerceProxy, isCommercePath } from "../src/commerce";
+import { Tickets } from "../src/shop";
 import { encode, parseReply, type Reply } from "../src/redis";
 import { MemoryShared, RedisShared, type Shared } from "../src/shared";
 
@@ -308,6 +316,67 @@ console.log("\nthe profile service:");
   const gone = await fetch(`${url}/v1/profiles/${key}`, { headers: { Authorization: `Bearer ${secret}` } });
   check(gone.status === 404, "deleted on request");
   child.kill("SIGTERM");
+}
+
+console.log("\nthe commerce service:");
+{
+  const dir = mkdtempSync(join(tmpdir(), "cm-"));
+  const port = 8820 + Math.floor(Math.random() * 100);
+  const secret = "another-long-service-secret";
+  const admin = "an-admin-token-that-is-long-enough";
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), SERVICE_SECRET: secret, DATA_DIR: dir, ADMIN_TOKEN: admin, BILLBOARDS: "" };
+  for (const k of ["VATAR_SECRET", "VATAR_RESULTS_SECRET", "SUPABASE_URL", "SUPABASE_ANON_KEY", "GAME_ADS_KEY", "AD_BILLING_KEY", "PAYSTACK_SECRET_KEY", "FLUTTERWAVE_SECRET_KEY"]) delete env[k];
+  const child = spawn(process.execPath, ["--import", "tsx", "server/src/commerceMain.ts"], { env, stdio: "ignore" });
+  const svc = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(`${svc}/health`)).ok) break;
+    } catch {
+      await sleep(200);
+    }
+  }
+  check(isCommercePath("/shop/claim") && isCommercePath("/ads/v1/match?map=x") && isCommercePath("/advertise") && !isCommercePath("/health") && !isCommercePath("/modes"), "the paths that move are the shop's, the ads', the portal's, the switch's");
+  check((await fetch(`${svc}/billboards`)).status === 401, "called without the nodes' secret: refused");
+
+  // A node in front of it: the player's address from a header here, so two "players" can share one test machine.
+  let switched: boolean | null = null;
+  const pass = commerceProxy(svc, secret, { addressOf: (req) => String(req.headers["x-test-ip"] ?? "1.1.1.1"), originOf: () => "https://node.example" });
+  const node = createHttpServer((req, res) =>
+    isCommercePath(req.url)
+      ? pass(req, res, req.url === "/billboards" && req.method === "POST" ? (st, body) => (switched = st === 200 ? JSON.parse(body.toString()).on : null) : undefined)
+      : res.writeHead(404).end(),
+  );
+  await new Promise<void>((r) => node.listen(0, "127.0.0.1", () => r()));
+  const nodeUrl = `http://127.0.0.1:${(node.address() as { port: number }).port}`;
+  const g = (await fetch(`${nodeUrl}/billboards`).then((r) => r.json())) as { on?: boolean };
+  check(g.on === false, "through the node: the switch reads off (the default)");
+  const portal = await fetch(`${nodeUrl}/advertise`);
+  check(portal.status === 200 && (portal.headers.get("content-type") ?? "").includes("text/html") && (await portal.text()).length > 500, "the advertiser portal comes through");
+  const book = await fetch(`${nodeUrl}/ads/v1/checkout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  check(book.status === 503, "booking while the switch is off: refused there");
+  const on = await fetch(`${nodeUrl}/billboards`, { method: "POST", headers: { Authorization: `Bearer ${admin}` }, body: JSON.stringify({ on: true }) });
+  await sleep(50);
+  check(on.status === 200 && switched === true, "the owner turns billboards on through any node; that node hears it (to tell its phones)");
+  check(((await fetch(`${svc}/billboards`, { headers: { "x-lootline-service": secret } }).then((r) => r.json())) as { on?: boolean }).on === true, "and the service keeps it");
+  const shop = await fetch(`${nodeUrl}/shop/owned`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: "x" }) });
+  check(shop.status === 503 && ((await shop.json()) as { error?: string }).error === "shop_off", "the shop answers from the service (off with no Lagos Life keys)");
+  const lag = await fetch(`${nodeUrl}/ads/v1/match?map=freeplay&host=lagoslife`);
+  check(lag.status === 403, "no ads inside Lagos Life, as on one node");
+  let last = 0;
+  for (let i = 0; i < 40; i++) last = (await fetch(`${nodeUrl}/ads/v1/match?map=freeplay&host=lagoslife`, { headers: { "x-test-ip": "2.2.2.2" } })).status;
+  const over = await fetch(`${nodeUrl}/ads/v1/match?map=freeplay&host=lagoslife`, { headers: { "x-test-ip": "2.2.2.2" } });
+  const other = await fetch(`${nodeUrl}/ads/v1/match?map=freeplay&host=lagoslife`, { headers: { "x-test-ip": "3.3.3.3" } });
+  check(last === 403 && over.status === 429 && other.status === 403, "the call limit counts each player, not the node they came through");
+  child.kill("SIGTERM");
+  await sleep(400);
+  const down = await fetch(`${nodeUrl}/billboards`);
+  check(down.status === 503, "the service down: 503, the phone tries again");
+  node.close();
+
+  const ts = "t".repeat(40);
+  const ticket = new Tickets(ts, "test").issue("player-1", ["suit.gold"]);
+  check(new Tickets(ts, "test").verify(ticket)?.o[0] === "suit.gold", "a ticket the service signed checks on a node with the same TICKET_SECRET");
+  check(new Tickets("u".repeat(40), "test").verify(ticket) === null && new Tickets(ts, "live").verify(ticket) === null, "another secret, or the other mode: not trusted");
 }
 
 fake.close();

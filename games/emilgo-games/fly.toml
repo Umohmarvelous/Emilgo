@@ -64,6 +64,12 @@ primary_region = "lhr"
     timeout = "3s"
     grace_period = "10s"
 
+# v8 (B2): the player counts for Fly's Prometheus (scraping is free). After the split, server/fly.nodes.toml and
+# server/fly.autoscaler.toml grow and shrink the nodes from these (scripts/split-services.sh, on hold).
+[metrics]
+  port = 8787
+  path = "/metrics/prom"
+
 [[vm]]
   size = "shared-cpu-1x"
   memory = "512mb"

@@ -35,16 +35,18 @@ check(Array.isArray(welcome?.off), "welcome says what's off");
 
 check((await post(["hustle"], "wrong-token-wrong-token-wrong")).status === 404, "a wrong token: refused");
 check((await post(["no-such-mode"])).status === 400, "an unknown mode: refused, nothing changes");
-check((await post(["hold-the-flag"])).status === 200, "the right token: accepted");
-check(JSON.stringify((await wait("modes"))?.off) === '["hold-the-flag"]', "the phone hears at once");
-check(JSON.stringify(await (await fetch(`${HTTP}/modes`)).json()) === '{"off":["hold-the-flag"]}', "GET /modes says so");
-sock.send(JSON.stringify({ t: "fq", m: "hold-the-flag" }));
+check((await post(["treasure-hunt"])).status === 200, "the right token: accepted");
+// v8 (A8): "billboards" rides in the list while the owner's billboards switch is off: not a mode.
+const modesOnly = (off: unknown) => JSON.stringify(Array.isArray(off) ? off.filter((x) => x !== "billboards") : off);
+check(modesOnly((await wait("modes"))?.off) === '["treasure-hunt"]', "the phone hears at once");
+check(modesOnly(((await (await fetch(`${HTTP}/modes`)).json()) as { off?: unknown }).off) === '["treasure-hunt"]', "GET /modes says so");
+sock.send(JSON.stringify({ t: "fq", m: "treasure-hunt" }));
 check((await wait("err"))?.code === "mode_off", "the queue refuses it");
-sock.send(JSON.stringify({ t: "create", size: 8, m: "hold-the-flag" }));
+sock.send(JSON.stringify({ t: "create", size: 8, m: "treasure-hunt" }));
 check((await wait("err"))?.code === "mode_off", "a private room refuses it");
 await post([]);
 await wait("modes");
-sock.send(JSON.stringify({ t: "create", size: 8, m: "hold-the-flag" }));
+sock.send(JSON.stringify({ t: "create", size: 8, m: "treasure-hunt" }));
 const back = await wait("room");
 check(!!back, "back on: it opens again");
 sock.close();

@@ -1,0 +1,66 @@
+# v8 (B2): the game app AFTER the services split: the same app as fly.toml (lootline), with nothing on a volume, so
+# the autoscaler can add and remove identical machines. Every node shares Redis, the profile service, the commerce
+# service and the directory; each one names itself (NODE_URL=auto: wss://lootline.fly.dev/?m=<machine id>, which
+# Fly's proxy replays to that machine) and takes a free shard letter (SHARD=auto). Up to 24 nodes (the letters).
+#
+# Switched to by scripts/split-services.sh (ON HOLD until the owner says go): `fly deploy --config server/fly.nodes.toml`.
+# Secrets on the app (fly secrets set … --app lootline): REDIS_URL, SERVICE_SECRET, TICKET_SECRET, DIR_SECRET,
+# ADMIN_TOKEN, VATAR_*, SUPABASE_* (the shop's and billboards' keys move to lootline-commerce).
+#
+# Machines come and go with the players: server/fly.autoscaler.toml starts one per ~1,500 players (measured: one
+# node holds 1,500–2,000 in Free For All on one core) and stops the extra ones when it's quiet. A node being stopped
+# drains first (SIGTERM: no new players, out when its last match ends, at most kill_timeout).
+
+app = "lootline"
+primary_region = "lhr"
+kill_signal = "SIGTERM"
+kill_timeout = 300
+
+[build]
+  dockerfile = "server/Dockerfile"
+
+  [build.args]
+    VITE_GAMES_SERVER = "wss://lootline.fly.dev"
+
+[env]
+  PORT = "8787"
+  DATA_DIR = "/tmp/data"
+  TRUST_PROXY = "1"
+  MAX_PER_IP = "32"
+  SITE_DIR = "/app/site"
+  GAMES_ORIGINS = "https://lootline.fly.dev,https://play.emilgo.app,https://milgogames.pages.dev,https://games.emilgo.local"
+  PROFILE_URL = "http://emilgo-games-profiles.flycast:8810"
+  COMMERCE_URL = "http://lootline-commerce.flycast:8820"
+  DIRECTORY = "http://lootline-dir.flycast:8800"
+  NODE_URL = "auto"
+  SHARD = "auto"
+  NODE_CAP = "1800"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # The autoscaler starts and stops machines (a match must never be cut by the proxy's own idle stop).
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 1800
+    hard_limit = 2400
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+# Fly scrapes this (free) into the org's Prometheus; the autoscaler reads lootline_players from there.
+[metrics]
+  port = 8787
+  path = "/metrics/prom"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

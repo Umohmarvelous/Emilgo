@@ -39,8 +39,53 @@ export type ClaimResult =
   | { ok: true; owned: string[]; ticket: string; granted: boolean }
   | { ok: false; status: number; error: string };
 
-export class Shop {
+/**
+ * v8 (B2): the tickets on their own, so a game node can check one without the shop (the commerce service sells;
+ * every node only reads tickets). They must share TICKET_SECRET (32+ chars) and the Lagos Life mode.
+ */
+export class Tickets {
   private readonly secret: Buffer;
+
+  constructor(
+    ticketSecret: string | undefined,
+    private readonly mode: "live" | "test",
+  ) {
+    // Without a configured secret, tickets last until this process restarts —
+    // fine for one process; several processes MUST share TICKET_SECRET.
+    this.secret = ticketSecret && ticketSecret.length >= 32 ? Buffer.from(ticketSecret) : randomBytes(32);
+  }
+
+  issue(playerId: string, owned: string[]): string {
+    const t: Ticket = { p: playerId, o: owned, m: this.mode, exp: Date.now() + TICKET_TTL_MS };
+    const body = Buffer.from(JSON.stringify(t)).toString("base64url");
+    return `${body}.${this.sign(body)}`;
+  }
+
+  /** The ticket's contents if genuine and current, else null. */
+  verify(ticket: unknown): Ticket | null {
+    if (typeof ticket !== "string" || ticket.length > 2000) return null;
+    const dot = ticket.lastIndexOf(".");
+    if (dot < 1) return null;
+    const body = ticket.slice(0, dot);
+    const want = Buffer.from(this.sign(body));
+    const got = Buffer.from(ticket.slice(dot + 1));
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+    try {
+      const t = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Ticket;
+      if (typeof t.p !== "string" || !Array.isArray(t.o) || t.m !== this.mode || !(t.exp > Date.now())) return null;
+      return t;
+    } catch {
+      return null;
+    }
+  }
+
+  private sign(body: string): string {
+    return createHmac("sha256", this.secret).update(body).digest("base64url");
+  }
+}
+
+export class Shop {
+  readonly tickets: Tickets;
 
   constructor(
     private readonly api: VatarApi,
@@ -48,9 +93,7 @@ export class Shop {
     ticketSecret: string | undefined,
     private readonly log: (event: string, info: Record<string, unknown>) => void = () => {},
   ) {
-    // Without a configured secret, tickets last until this process restarts —
-    // fine for one process; several processes MUST share TICKET_SECRET.
-    this.secret = ticketSecret && ticketSecret.length >= 32 ? Buffer.from(ticketSecret) : randomBytes(32);
+    this.tickets = new Tickets(ticketSecret, api.mode);
   }
 
   /** The player claims a purchase they just made (or one restored after a reload). */
@@ -142,31 +185,12 @@ export class Shop {
   // ── Tickets ────────────────────────────────────────────────────────────────
 
   issue(playerId: string, owned: string[]): string {
-    const t: Ticket = { p: playerId, o: owned, m: this.api.mode, exp: Date.now() + TICKET_TTL_MS };
-    const body = Buffer.from(JSON.stringify(t)).toString("base64url");
-    return `${body}.${this.sign(body)}`;
+    return this.tickets.issue(playerId, owned);
   }
 
   /** The ticket's contents if genuine and current, else null. */
   verify(ticket: unknown): Ticket | null {
-    if (typeof ticket !== "string" || ticket.length > 2000) return null;
-    const dot = ticket.lastIndexOf(".");
-    if (dot < 1) return null;
-    const body = ticket.slice(0, dot);
-    const want = Buffer.from(this.sign(body));
-    const got = Buffer.from(ticket.slice(dot + 1));
-    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
-    try {
-      const t = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Ticket;
-      if (typeof t.p !== "string" || !Array.isArray(t.o) || t.m !== this.api.mode || !(t.exp > Date.now())) return null;
-      return t;
-    } catch {
-      return null;
-    }
-  }
-
-  private sign(body: string): string {
-    return createHmac("sha256", this.secret).update(body).digest("base64url");
+    return this.tickets.verify(ticket);
   }
 }
 

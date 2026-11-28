@@ -1,0 +1,32 @@
+# v8 (B2): the automatic split's other half: Fly's own autoscaler (github.com/superfly/fly-autoscaler) watching the
+# game nodes' player count (lootline_players, from /metrics/prom) and starting or stopping lootline's machines:
+# one node per 1,500 players, at least one, at most 24 (the shard letters). Nothing for the owner to do once it runs.
+#
+# Created by scripts/split-services.sh (ON HOLD until the owner says go: it is a small always-on machine, billed).
+# By hand, from games/emilgo-games:
+#   fly apps create lootline-autoscaler
+#   fly secrets set --app lootline-autoscaler \
+#     FAS_API_TOKEN="$(fly tokens create deploy -a lootline)" \
+#     FAS_PROMETHEUS_TOKEN="$(fly tokens create readonly <your-org>)"
+#   fly deploy --config server/fly.autoscaler.toml
+#   fly machine clone <a lootline machine id> --app lootline     (repeat: the spare machines it may start; a stopped
+#                                                                 machine costs only its disk, cents a month)
+
+app = "lootline-autoscaler"
+primary_region = "lhr"
+
+[build]
+  image = "flyio/fly-autoscaler:0.3.1"
+
+[env]
+  FAS_APP_NAME = "lootline"
+  FAS_ORG = "personal"
+  FAS_PROMETHEUS_ADDRESS = "https://api.fly.io/prometheus/personal"
+  FAS_PROMETHEUS_METRIC_NAME = "players"
+  FAS_PROMETHEUS_QUERY = "sum(lootline_players{app='lootline'})"
+  FAS_STARTED_MACHINE_COUNT = "min(24, max(1, ceil(players / 1500)))"
+  FAS_INTERVAL = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

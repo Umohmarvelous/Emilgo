@@ -23,6 +23,8 @@ if (!watch) {
   await build({ ...options, entryPoints: ["server/src/dirMain.ts"], outfile: "server/dist/directory.mjs" });
   // v6 max (3.12): the profile service, its own small service (PROFILE_URL on the nodes points at it).
   await build({ ...options, entryPoints: ["server/src/profileMain.ts"], outfile: "server/dist/profiles.mjs" });
+  // v8 (B2): the commerce service (the shop, billboards, the portal and payments; COMMERCE_URL on the nodes).
+  await build({ ...options, entryPoints: ["server/src/commerceMain.ts"], outfile: "server/dist/commerce.mjs" });
 } else {
   let child = null;
   const restart = () => {
