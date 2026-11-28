@@ -48,6 +48,7 @@ import type { LineId } from "../audio/voice";
 import { gunStats, type GunsModule } from "../game/modules/guns";
 import { CombatHud, GUN_NAMES } from "../ui/combat";
 import { avatarInner } from "../ui/avatars";
+import { Juice } from "../ui/juice";
 import { rankOf } from "../rank/ladder";
 import { FieldKit, leftLine, type ZombieBar } from "../ui/fieldkit";
 import { Vitals } from "../ui/vitals";
@@ -249,6 +250,13 @@ export class FfaMode implements GameMode {
   private autoWas = false;
   /** HUD A (v4 Phase 3): the watch, the plates, the edges, the zombies' bars. */
   private readonly fk = new FieldKit();
+  /** v9: damage numbers, hit-direction arcs, badges (ui/juice.ts). */
+  private readonly juice = new Juice();
+  /** v9: each body's armour as last seen (an armour break), your kills' times (streaks), who last dropped you. */
+  private readonly lastAr = new Map<string, number>();
+  private readonly killTimes: number[] = [];
+  private lastKiller: string | null = null;
+  private firstBloodDone = false;
   /** Dead Streets: each zombie's health when last seen, its most, and when it was last hurt (seconds of play). */
   private zPrev = new Float32Array(0);
   private zMax = new Float32Array(0);
@@ -444,6 +452,7 @@ export class FfaMode implements GameMode {
     h.ui.append(this.play.root);
     // HUD A, Field Kit: Free For All and Dead Streets (Ball Haunt keeps its own).
     h.ui.append(this.fk.root);
+    h.ui.append(this.juice.root);
     // v9: the profile plate (where the watch was): your picture, name and rank.
     this.fk.setProfile(me.name || "You", rankOf(h.settings.rankXp).name, avatarInner(h.settings.avatar, null, ""));
     h.hud.setFieldKit(true);
@@ -958,6 +967,12 @@ export class FfaMode implements GameMode {
         this.markHit(m, e.tg);
         if (e.by === me.id && e.tg !== me.id) {
           const dead = e.hp <= 0;
+          // v9: the number off them; an armour break is its own colour (and a badge).
+          const was = this.lastAr.get(e.tg) ?? 0;
+          const broke = was > 0 && e.ar <= 0;
+          const tc = m.get(e.tg);
+          if (tc) this.juice.damage(m.elapsed, e.tg, tc.x, tc.h + tc.y + (e.head ? 1.95 : 1.55), tc.z, e.amt, e.head ? "head" : broke ? "break" : "body");
+          if (broke && !dead) this.juice.award("break");
           this.combat?.hitMark(e.head, dead);
           h.sound.hitMarker(e.head, dead);
           h.haptic("select");
@@ -973,16 +988,24 @@ export class FfaMode implements GameMode {
             const a = Math.atan2(by.x - me.x, by.z - me.z);
             const fwd = Math.atan2(-Math.sin(yaw), -Math.cos(yaw));
             this.combat?.hurt(-Math.atan2(Math.sin(a - fwd), Math.cos(a - fwd)));
+            // v9: an arc per shooter, turning with you while it lasts.
+            this.juice.hurtFrom(m.elapsed, by.id, by.x, by.z, e.amt >= 20);
           }
           h.hud.flashRed();
           h.haptic("heavy");
         }
+        this.lastAr.set(e.tg, e.ar);
         break;
       case "kill": {
         const tg = m.get(e.tg);
         const by = e.by ? m.get(e.by) : null;
         if (!tg) break;
-        if (by === me && tg !== me) this.combat?.killed(tg.name, e.head);
+        if (by === me && tg !== me) {
+          this.combat?.killed(tg.name, e.head);
+          this.killBadges(m, me, tg, e.head);
+        }
+        if (tg === me && by && by !== me) this.lastKiller = by.id;
+        this.firstBloodDone = true;
         const how = e.how === "blast" ? t("blew up") : e.how === "melee" ? t("knocked out") : t("dropped");
         h.hud.pushFeed(by ? `${by === me ? t("You") : by.name} ${how} ${tg === me ? t("you") : tg.name}${e.head ? " · " + t("head") : ""}` : `${tg === me ? t("You") : tg.name} ${e.how === "zone" ? t("fell to the zone") : t("went down")}`, tg === me ? "out" : by === me ? "safe" : "info");
         break;
@@ -1529,6 +1552,7 @@ export class FfaMode implements GameMode {
     const heat = ps ? (ps.outside ? 0.35 + 0.65 * ps.exposure : ps.exposure * 0.5) : 0;
     this.fk.update({ watch, armour, armourMax: GUNS.armour.max, tag, health: alive ? health : 1, heat: alive ? heat : 0, doomed: !!ps?.doomed });
     this.fk.setKills(this.kills);
+    this.juiceFrame(m, me);
     // v7: near death (shot, or worn down by the gas): the breath, the heart, the voice, the world muffled.
     this.nearDeath(alive && g && !this.over ? g.weakness(me.index) : 0);
     if (!sv) {
@@ -1595,6 +1619,43 @@ export class FfaMode implements GameMode {
   }
 
   /** v5: a small health bar over anyone being shot (3 s after the last hit), near and on screen, nearest first. */
+  /** v9: the badges a kill of yours earns (first blood, headshot, distance, streaks, revenge). */
+  private killBadges(m: Match, me: Contestant, tg: Contestant, head: boolean): void {
+    const j = this.juice;
+    if (!this.firstBloodDone) j.award("first", tg.name);
+    const now = m.elapsed;
+    this.killTimes.push(now);
+    while (this.killTimes.length && now - this.killTimes[0] > 4) this.killTimes.shift();
+    const streak = this.killTimes.length;
+    if (streak >= 4) j.award("multi", `×${streak}`);
+    else if (streak === 3) j.award("triple");
+    else if (streak === 2) j.award("double");
+    if (this.lastKiller === tg.id) {
+      j.award("revenge", tg.name);
+      this.lastKiller = null;
+    }
+    const d = Math.hypot(tg.x - me.x, tg.z - me.z);
+    if (d >= 45) j.award("longshot", `${Math.round(d)} m`);
+    else if (d <= 3) j.award("blank");
+    if (head) j.award("headshot");
+  }
+
+  /** v9: the juice's frame (numbers follow their body, arcs turn with you, the next badge). */
+  private juiceFrame(m: Match, me: Contestant): void {
+    const { w: W, h: H } = gameSize();
+    const cam = this.host.camera;
+    this.juice.frame(
+      m.elapsed,
+      (x, y, z) => {
+        _bar.set(x, y, z).project(cam);
+        if (_bar.z > 1) return null;
+        return { x: ((_bar.x + 1) / 2) * W, y: ((1 - _bar.y) / 2) * H };
+      },
+      me,
+      this.host.rig.aimYaw,
+    );
+  }
+
   private playerBars(m: Match, me: Contestant, g: GunsModule): void {
     const { w: W, h: H } = gameSize();
     const cam = this.host.camera;
@@ -1903,6 +1964,7 @@ export class FfaMode implements GameMode {
     this.vitals?.root.remove();
     this.vitals?.count.remove();
     this.fk.dispose();
+    this.juice.dispose();
     this.worldSound.dispose();
     h.scene.remove(this.scenery.group);
     this.scenery.dispose();

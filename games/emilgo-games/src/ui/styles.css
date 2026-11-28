@@ -3245,3 +3245,32 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 .fk-pro-bar > i { display: block; height: 100%; background: var(--amber, #ffb23a); transform-origin: left; }
 .fk-pro.urgent .fk-pro-bar > i { background: #ff6b4a; }
 .fieldkit-layer .fk-rig { left: calc(var(--safe-l) + 188px); top: calc(var(--safe-t) + 60px); }
+
+/* v9: combat juice (ui/juice.ts): damage numbers, hit arcs, badges. Transforms and opacity only. */
+.jc-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.jc-num { position: absolute; left: 0; top: 0; opacity: 0; font: 900 15px var(--head, system-ui); color: #fff; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.7); transform-origin: 50% 100%; will-change: transform, opacity; }
+.jc-num.head { color: #ffcf4a; font-size: 18px; }
+.jc-num.head::after { content: " ◆"; font-size: 0.6em; vertical-align: 0.25em; }
+.jc-num.break { color: #8fd6ff; }
+.jc-num.break::before { content: "⟋ "; font-size: 0.8em; }
+.jc-arc { position: absolute; left: 50%; top: 50%; width: 230px; height: 230px; margin: -115px 0 0 -115px; opacity: 0; transition: opacity 0.5s; }
+.jc-arc > i { position: absolute; left: 50%; top: 0; width: 64px; height: 26px; margin-left: -32px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: radial-gradient(120% 100% at 50% 100%, transparent 58%, rgba(255, 60, 40, 0.85) 62%, rgba(255, 60, 40, 0) 100%); filter: drop-shadow(0 0 4px rgba(255, 40, 20, 0.6)); }
+.jc-arc > i::after { content: ""; position: absolute; left: 50%; top: -9px; margin-left: -6px; border: 6px solid transparent; border-bottom: 8px solid rgba(255, 90, 60, 0.95); }
+.jc-arc.on { opacity: 1; transition: opacity 0.05s; }
+.jc-arc.heavy > i { width: 88px; margin-left: -44px; }
+.jc-badge { position: absolute; left: 50%; top: calc(30% + 8px); display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 26px 7px; transform: translate(-50%, -14px) scale(0.85); opacity: 0; transition: transform 0.18s cubic-bezier(0.2, 1.5, 0.4, 1), opacity 0.18s; background: linear-gradient(90deg, rgba(16, 17, 12, 0) 0, rgba(16, 17, 12, 0.88) 18%, rgba(16, 17, 12, 0.88) 82%, rgba(16, 17, 12, 0) 100%); }
+.jc-badge::before, .jc-badge::after { content: ""; position: absolute; left: 12%; right: 12%; height: 1px; background: linear-gradient(90deg, transparent, var(--jc, #ffb23a), transparent); }
+.jc-badge::before { top: 0; }
+.jc-badge::after { bottom: 0; }
+.jc-badge b { font: 900 16px var(--head, system-ui); letter-spacing: 0.16em; color: var(--jc, #ffb23a); text-shadow: 0 0 10px color-mix(in srgb, var(--jc, #ffb23a) 50%, transparent), 0 1px 0 #000; }
+.jc-badge small { font-size: 9px; letter-spacing: 0.12em; color: #d8d2b8; min-height: 0; }
+.jc-badge small:empty { display: none; }
+.jc-badge .jc-chev { position: absolute; top: 50%; left: 6px; right: 6px; height: 0; }
+.jc-badge .jc-chev::before, .jc-badge .jc-chev::after { content: "»"; position: absolute; top: -10px; font: 900 14px system-ui; color: var(--jc, #ffb23a); opacity: 0.8; }
+.jc-badge .jc-chev::before { left: 0; transform: scaleX(-1); }
+.jc-badge .jc-chev::after { right: 0; }
+.jc-badge.t1 { --jc: #f3ead2; }
+.jc-badge.t2 { --jc: #ffb23a; }
+.jc-badge.t3 { --jc: #ff6b4a; }
+.jc-badge.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+@media (prefers-reduced-motion: reduce) { .jc-badge { transition: opacity 0.15s; } }
