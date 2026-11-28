@@ -35,14 +35,12 @@ export interface ChallengeDef {
   goal: number;
 }
 
-/** Free For All's and Dead Streets' (SPEC-V3). */
+/** Free For All's (SPEC-V3). */
 const V3_POOL: ChallengeDef[] = [
   { kind: "matches", label: "Play 3 matches", goal: 3 },
   { kind: "wins", label: "Win a Free For All match", goal: 1 },
   { kind: "online", label: "Play 1 online match", goal: 1 },
   { kind: "emotes", label: "Use 3 emotes", goal: 3 },
-  { kind: "runs", label: "Play a Dead Streets run", goal: 1 },
-  { kind: "zombies", label: "Down 15 zombies", goal: 15 },
 ];
 
 const POOL = V3_POOL;

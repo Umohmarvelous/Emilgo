@@ -12,7 +12,6 @@ import type { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import type { Sound } from "../audio/sound";
 import type { ModeDef } from "../content/modes";
 import type { Standing } from "../game/core/match";
-import type { RunTally } from "../game/modules/survival";
 import type { GradeLook } from "../graphics/grade";
 import type { TierSpec } from "../graphics/tiers";
 import type { Controls } from "../input/controls";
@@ -97,8 +96,6 @@ export interface ModeResult {
   stats?: { damage: number; survived: number; armour: number; killer?: { who: string; how: string; m: number; heads: number } };
   /** Where you went (§10.22): x, z every second, and 1 where you had the objective in hand. */
   trail?: [number, number, number][];
-  /** A Dead Streets run: what it did, and where it went (t, x, z, the floor's height, a second apart) for the server's check. */
-  run?: { tally: RunTally; trace: number[]; missed: [number, number][] };
   /** v6 max (3.10): what you did, for the awards (the session adds the run and whether it was ranked). */
   feats?: MatchFeats;
 }

@@ -32,7 +32,6 @@ import type { GunsModule } from "./guns";
 
 /** v7: Med Kits a backpack holds at most. */
 export const MED_KITS_MAX = 2;
-import type { SurvivalModule } from "./survival";
 import type { TagModule } from "./tag";
 import type { VehiclesModule } from "./vehicles";
 
@@ -67,9 +66,9 @@ export class ItemsModule implements RuleModule {
   readonly id = "items" as const;
   readonly items: GroundItem[] = [];
 
-  /** A backpack's slots in this match (Dead Streets' Pack Mule and the six-slot charm change it). */
-  private size(m: Match): number {
-    return m.module<SurvivalModule>("survival")?.slots(LOOT.slots) ?? LOOT.slots;
+  /** A backpack's slots in this match. */
+  private size(_m: Match): number {
+    return LOOT.slots;
   }
   readonly bags: LootBag[] = [];
   packs: Pack[] = [];
@@ -360,10 +359,6 @@ export class ItemsModule implements RuleModule {
         m.setEffect(c, "heal", fx.s, fx.hp / fx.s);
         break;
       }
-      case "survival":
-        // Dead Streets': survival.ts does it when it hears the "use" (if it would do anything now).
-        if (!m.module<SurvivalModule>("survival")?.can(m, c, kind)) return;
-        break;
       case "gadget":
         // The §10 items: gadgets.ts does it when it hears the "use" (if it can be done now).
         if (!m.module<GadgetsModule>("gadgets")?.can(m, c, kind)) return;

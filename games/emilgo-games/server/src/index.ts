@@ -75,11 +75,11 @@
 //
 //   SITE_DIR              a web build of the game to serve at / (site.ts). Unset = no pages, as on the docker-compose server
 
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 
-import { familyOn, liveOffList, NET } from "../../src/config";
+import { liveOffList, NET } from "../../src/config";
 import { loadBillboardSwitch, loadSwitches, mirrorBillboards, offForPhones, saveSwitches } from "./switches";
 import { commerceProxy, createCommerce, isCommercePath, SERVICE_HEADERS } from "./commerce";
 import { cleanName, ERROR_TEXT, parseClient, type ClientMsg, type ErrorCode } from "../../src/net/protocol";
@@ -93,13 +93,9 @@ import { analyticsFromEnv, type Props } from "./analytics";
 import { Leaderboard } from "./leaderboard";
 import { sharedFromEnv } from "./shared";
 import { Room } from "./room";
-import { matchXp, runXp } from "../../src/rank/xp";
-import { RunBoard, verifyRun } from "./runs";
+import { matchXp } from "../../src/rank/xp";
 import { loadSite } from "./site";
-import { dailySeed } from "../../src/game/modules/survival";
 import { rankOf } from "../../src/rank/ladder";
-import { divisionIndex } from "../../src/content/validate";
-import { WEAPON_RANK, type RunWeapon } from "../../src/config";
 import { BOOST_IDS, BOOST_SLOTS } from "../../src/shop/boosts";
 import { allowedLook, type WireLook } from "../../src/shop/catalog";
 import { startBeating } from "./directory";
@@ -237,42 +233,6 @@ function withStreak(look: WireLook, streak: number): WireLook {
   return streak >= 3 ? { ...rest, st: Math.min(99, streak) } : rest;
 }
 
-// Dead Streets runs (Phase 7): asked for, sent in parts, checked (runs.ts), counted.
-const runBoard = new RunBoard(`${process.env.DATA_DIR ?? "./data"}/runs.db`);
-const runs = new Map<string, { id: string; seed: number; at: number; pts: number[]; daily: string | null }>();
-
-function runEnd(peer: Peer, msg: Extract<ClientMsg, { t: "runend" }>): void {
-  const r = runs.get(peer.id);
-  if (!r || r.id !== msg.id) return void peer.send({ t: "runres", ok: false, why: "unknown run" });
-  runs.delete(peer.id);
-  const claim = { secs: msg.secs, fin: msg.fin, kills: msg.kills, heads: msg.heads, route: msg.route };
-  // A rank weapon only from the rank that gives it (§2.4).
-  const wp = (msg.wp ?? "pistol") as RunWeapon;
-  const need = WEAPON_RANK[wp];
-  const xpNow = peer.profile ? (profiles.get(peer.profile)?.xp ?? 0) : 0;
-  if (!need || rankOf(xpNow).k < divisionIndex(need)) return void peer.send({ t: "runres", ok: false, why: "weapon" });
-  const v = verifyRun(r.pts, claim, (Date.now() - r.at) / 1000);
-  if (!v.ok) {
-    console.log(`run refused: ${v.why}`);
-    return void peer.send({ t: "runres", ok: false, why: v.why });
-  }
-  const day = utcDay();
-  const had = peer.profile ? profiles.get(peer.profile) : null;
-  const gain = runXp({ finished: msg.fin, seconds: msg.secs, route: msg.fin ? 1 : msg.route, kills: msg.kills, headshots: msg.heads, lore: 0, charm: msg.charm ?? 1, firstToday: !!peer.profile && had?.lastDay !== day });
-  let best: number | undefined;
-  let place: number | undefined;
-  if (peer.profile) {
-    const p = profiles.award(peer.profile, gain, msg.fin, day);
-    leaderboard.add(peer.profile, peer.name, gain);
-    analytics.track("run_end", { finished: msg.fin, daily: !!r.daily });
-    peer.send({ t: "rank", xp: p.xp, gain, st: p.streak });
-    if (msg.fin && r.daily) place = runBoard.putDaily(peer.profile, r.daily, Math.round(msg.secs * 10) / 10);
-    else if (msg.fin) ({ best, place } = runBoard.put(peer.profile, Math.round(msg.secs * 10) / 10, gain, day));
-  } else peer.send({ t: "rank", gain, off: 1 });
-  const board = r.daily ? runBoard.topDaily(r.daily, peer.profile) : runBoard.top(peer.profile);
-  peer.send({ t: "runres", ok: true, gain, ...(best !== undefined ? { best } : {}), ...(place !== undefined ? { place } : {}), board, ...(r.daily ? { daily: true } : {}) });
-}
-
 // Commends (§10.12): counted on the commended player's profile (a guest just hears it).
 Room.onCommend = (from, to) => {
   const n = to.profile ? profiles.commend(to.profile) : undefined;
@@ -335,7 +295,6 @@ const http = createServer((req, res) => {
     if (!token || token.length < 24 || got !== `Bearer ${token}`) return void res.writeHead(404).end();
     const key = decodeURIComponent(req.url.slice("/profiles/".length));
     const gone = profiles.remove(key);
-    runBoard.remove(key);
     res.writeHead(gone ? 204 : 404).end();
     return;
   }
@@ -550,24 +509,6 @@ function handle(peer: Peer, msg: ClientMsg): void {
       break;
     case "mvote":
       room?.airfallVote(peer, msg.c);
-      break;
-    case "runstart": {
-      if (!familyOn("survival")) return void peer.send({ t: "err", code: "mode_off", msg: ERROR_TEXT.mode_off });
-      const id = randomBytes(6).toString("hex");
-      // The Daily Run: one seed for everyone today, its own board.
-      const daily = msg.daily ? utcDay() : null;
-      const seed = daily ? dailySeed(daily) : randomInt(1, 2 ** 31 - 1);
-      runs.set(peer.id, { id, seed, at: Date.now(), pts: [], daily });
-      peer.send({ t: "runtok", id, seed });
-      break;
-    }
-    case "runpart": {
-      const r = runs.get(peer.id);
-      if (r && r.id === msg.id && r.pts.length + msg.pts.length <= 12000) r.pts.push(...msg.pts);
-      break;
-    }
-    case "runend":
-      runEnd(peer, msg);
       break;
     case "sping":
       room?.squadPing(peer, msg.k, msg.x, msg.z);

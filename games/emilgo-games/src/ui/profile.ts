@@ -8,7 +8,7 @@ import { AWARDS, AWARD_BY_ID, badgeCount, shown, type AwardState } from "../rank
 import { divisionStart, rankOf } from "../rank/ladder";
 import type { DmThread, MatchRecord } from "../social/profile";
 import { awardTitle, badgeEmblem, emblem } from "./awards";
-import { esc, fmtTime } from "./dom";
+import { esc } from "./dom";
 import { t } from "./i18n";
 import { icon } from "./icons";
 
@@ -24,7 +24,6 @@ export interface ProfileView {
   honourTitle: string | null;
   form: string;
   streak: number;
-  runBest: number;
   /** Friends with a thread or on the list: name, state, unread. */
   inbox: { fid: string; name: string; on: boolean; unread: number; last: string }[];
   dmsOn: boolean;
@@ -90,7 +89,7 @@ export function profileBody(p: ProfileView): string {
       ${stat("Matches", st.matches)}${stat("Wins", st.wins, `${winRate}%`)}${stat("Top three", st.podiums)}${stat("Kills", st.kills)}
       ${stat("Head shots", st.heads, st.kills ? `${Math.round((st.heads / st.kills) * 100)}%` : "")}${stat("Treasures", st.treasures)}${stat("Crates", st.crates)}${stat("Items used", st.items)}
       ${stat("Knock-downs", st.downs)}${stat("Swum", `${shown(AWARD_BY_ID.swimmer, st.swum).toLocaleString()} m`)}${stat("Played", `${Math.floor(st.seconds / 3600)} h ${Math.floor((st.seconds % 3600) / 60)} m`)}${stat("CP", p.cp)}
-      ${stat("Commends", p.honour)}${stat("Best streak now", p.streak)}${stat("Runs to the Mast", st.runs)}${stat("Best run", p.runBest ? fmtTime(p.runBest) : "—")}
+      ${stat("Commends", p.honour)}${stat("Best streak now", p.streak)}
     </div>
     ${p.form ? `<div class="pf-form">${esc(t("Form"))} <b>${[...p.form].map((x) => `<i class="${x === "W" ? "w" : "l"}">${x}</i>`).join("")}</b></div>` : ""}
     <div class="label" style="margin:14px 0 8px">${esc(t("Awards"))} · <span class="num">${got} / ${all}</span></div>

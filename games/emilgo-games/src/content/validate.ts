@@ -45,7 +45,6 @@ const SCHEMAS: Record<ModuleId, Record<string, Spec>> = {
   traffic: {},
   zips: {},
   guns: { royale: ["bool"] },
-  survival: { bleedAfter: ["num", 120, 1800], bleedRate: ["num", 0, 0.1], route: ["num", 200, 5000], zombies: ["tuple", [["int", 1, 40], ["int", 1, 40], ["int", 1, 40]]] },
 };
 
 function fits(v: unknown, s: Spec): boolean {
@@ -84,7 +83,7 @@ export function modeErrors(m: unknown): string[] {
   const d = m as Partial<ModeDef>;
   if (typeof d.id !== "string" || !ID.test(d.id)) e.push("id");
   if (!Number.isInteger(d.v) || (d.v as number) < 1) e.push("v");
-  if (d.family !== "ffa" && d.family !== "survival") e.push("family");
+  if (d.family !== "ffa") e.push("family");
   for (const k of ["name", "blurb"] as const) {
     const t = d[k];
     if (!t || typeof t.en !== "string" || !t.en || t.en.length > 120 || (t.pcm !== undefined && (typeof t.pcm !== "string" || t.pcm.length > 160))) e.push(k);

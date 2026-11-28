@@ -49,7 +49,6 @@ import { errorCode, errorText } from "../platform/vatarErrors";
 import { DEFAULT_WHEEL, LOOK_PRESETS, resetPrefs, saveSettings, type Settings } from "../settings";
 import { BOOST_BY_ID, BOOST_ROUNDS, BOOST_SLOTS, boostsToWire, cpForMatch, type BoostId } from "../shop/boosts";
 import { Friends, type Notice } from "../social/friends";
-import { fmtTime, ordinal } from "../ui/dom";
 import { getLang, setLang, t, translateTree } from "../ui/i18n";
 import { Rotator, gameSize } from "../ui/rotate";
 import { EMOTE_PACK, PRODUCT_BY_ID, fromWire, toWireLook } from "../shop/catalog";
@@ -75,8 +74,6 @@ import {
 } from "../social/emotes";
 
 
-/** Dead Streets' run weapons, as the lobby's loadout names them. */
-const RUN_WEAPON_NAME: Record<string, string> = { pistol: "Pistol", dane: "Dane gun", pestle: "Thunder Pestle", flame: "Gen-Set Torch" };
 import { Bubbles, ChatPanel, EmoteWheel } from "../ui/social";
 import { CameraRig } from "../world/camera";
 import { Crowd } from "../world/crowd";
@@ -101,11 +98,9 @@ import { catalog, games } from "../content/catalog";
 import { getAppDue, linkPlay, showGetApp, tapToPlay } from "../ui/getapp";
 import type { ModeDef } from "../content/modes";
 import type { OpenWorld } from "../maps/open/build";
-import { dailySeed, medalOf, MUTATOR_NAME, RUN_MUTATOR_NAME, runMutator, weeklyMutator } from "./weekly";
+import { dailySeed, MUTATOR_NAME, weeklyMutator } from "./weekly";
 import { divisionIndex } from "../content/validate";
 import { divisionStart } from "../rank/ladder";
-import { WEAPON_RANK, type RunWeapon } from "../config";
-import { saveGhost } from "./ghost";
 import type { MatchSnap, WireEvent } from "../net/matchWire";
 import type { FfaMode } from "../modes/ffa";
 
@@ -227,23 +222,13 @@ export class Game {
   private gm: FfaMode | null = null;
   /** The open world for Free For All: Naija World, or (v4) Naija Max, the big world; one at a time. */
   private naija: { tier: Tier; id: string; p: Promise<OpenWorld>; w: OpenWorld | null } | null = null;
-  /** Spooky World (Dead Streets), built when a run is first asked for. */
-  private spooky: { tier: Tier; p: Promise<OpenWorld>; w: OpenWorld | null } | null = null;
-  /** The run on screen, as the server knows it (none: played offline, not counted). */
-  private runTok: { id: string; seed: number } | null = null;
-  private runWait: ((tok: { id: string; seed: number } | null) => void) | null = null;
-  private runWeapon = "pistol";
-  /** Today's best Daily Run times, as the server last said (the loading screen's top 3). */
-  private dailyTop: number[] = [];
-  /** The fastest runs on the board (no names), from the last result; Lagos Life's own top names (shown there only). */
-  private runTop: number[] = [];
   private llTop: { name: string; score: number }[] = [];
   /** Billboard feeds being fetched for a match (map → the answer), and when. */
   private readonly adFeeds = new Map<string, { at: number; p: Promise<AdFeed | null> }>();
   private ffaWait: { start: StartInfo; log: WireEvent[]; snap?: MatchSnap } | null = null;
   private ffaRes: FfaResultView | null = null;
   /** v8 (A3): the Free For All practice or run last started, for the pause menu's Restart. */
-  private lastFfa: { kind: "ffa" | "run"; def: ModeDef } | null = null;
+  private lastFfa: { kind: "ffa"; def: ModeDef } | null = null;
   private party: { code: string; members: { id: string; name: string }[]; lead: string } | null = null;
   private hostObj: ModeHost | null = null;
   /** start() has run: until then a resize draws nothing (the boot cover is up). */
@@ -609,7 +594,7 @@ export class Game {
       badge: this.settings.badge && !!this.shop?.owned.has("badge_gold"),
       awards: { wear: badgeOf(this.settings.awards), fresh: this.settings.awards.fresh.length },
       dms: unreadDms(this.settings.dms),
-      ffa: !familyOn("ffa") ? "Dead Streets" : (this.ffaPick()?.name.en ?? "Free For All"),
+      ffa: this.ffaPick()?.name.en ?? "Free For All",
       ...this.lobbyA(),
     });
     this.stage.setFraming("center");
@@ -656,7 +641,7 @@ export class Game {
 
     // Loadout line.
     const kit = KITS[this.myLook().hoodie % KITS.length];
-    const loadout = { kit: kit.id[0].toUpperCase() + kit.id.slice(1), armour: 0, dead: !familyOn("survival") ? "" : RUN_WEAPON_NAME[this.settings.runWeapon] ?? "Pistol" };
+    const loadout = { kit: kit.id[0].toUpperCase() + kit.id.slice(1), armour: 0, dead: "" };
 
     // Mode families for Clean Ops: Free For All · Survival.
     const ffaDef = pick;
@@ -670,16 +655,8 @@ export class Game {
         goal: ffaDef?.modules.zone?.clock === true ? "Last team standing" : "Loot · fight · survive",
         map: ffaMapId.startsWith("max-world") ? "Meridian Max" : "Meridian City",
       },
-      {
-        tab: "Survival",
-        name: "Dead Streets",
-        line: "Cross the dead city to the Mast",
-        img: artForMap("spooky-world")?.url ?? "",
-        goal: "Survive the night",
-        map: "Spooky World",
-      },
     ];
-    const selectedMode = this.settings.game === "survival" ? 1 : 0;
+    const selectedMode = 0;
 
     // Career line.
     const played = this.settings.played || 0;
@@ -933,7 +910,6 @@ export class Game {
       honourTitle: honourTitle(this.settings.honour),
       form: this.settings.form,
       streak: this.settings.streak,
-      runBest: this.settings.runBest,
       inbox: this.inboxRows(),
       dmsOn: this.settings.dmsOn,
       cardPublic: this.settings.cardPublic,
@@ -1070,24 +1046,6 @@ export class Game {
     const list = games(this.content.manifest, { xp: this.rankXp });
     // A game switched off in code (FEATURES) can't stay picked: the first one left takes over.
     if (!list.some((g) => g.id === this.settings.game) && list[0]) this.settings.game = list[0].id;
-    if (this.settings.game === "survival") {
-      const k = rankOf(this.rankXp).k;
-      const st = this.settings;
-      const mu = runMutator(Date.now());
-      this.screens.playRun({
-        games: list,
-        best: st.runBest,
-        error: this.playError,
-        weapon: st.runWeapon,
-        perks: st.runPerks,
-        charms: st.runCharms,
-        mods: st.runMods,
-        daily: st.runDaily,
-        open: { dane: k >= divisionIndex(WEAPON_RANK.dane), pestle: k >= divisionIndex(WEAPON_RANK.pestle), flame: k >= divisionIndex(WEAPON_RANK.flame), perk2: k >= divisionIndex("legendary-1") },
-        mutator: mu ? RUN_MUTATOR_NAME[mu] : "",
-      });
-      return;
-    }
     {
       const net = this.net;
       this.screens.playFfa({
@@ -1376,20 +1334,6 @@ export class Game {
         if (m.st !== undefined) this.settings.streak = m.st;
         this.onRank(m);
         break;
-      case "runtok":
-        this.runWait?.({ id: m.id, seed: m.seed });
-        break;
-      case "runres": {
-        if (m.daily && m.board) this.dailyTop = m.board.map((b) => b.secs);
-        if (!m.daily && m.board) this.runTop = m.board.map((b) => b.secs);
-        const f = this.ffaRes;
-        if (f) {
-          f.runNote = m.ok ? `${t("Checked")}: +${m.gain ?? 0} XP${m.place ? ` · ${ordinal(m.place)} ${t("on the board")}` : ""}` : `${t("Not counted")}: ${m.why ?? ""}`;
-          if (m.board) f.board = m.board;
-          if (this.screens.name === "results") this.screens.updateRun(f);
-        }
-        break;
-      }
       case "honour":
         if (m.n !== undefined) {
           const was = honourTitle(this.settings.honour);
@@ -1507,22 +1451,20 @@ export class Game {
   }
 
   /** The match loading screen (Brief 1) while the world builds: you on the stage, the cards, the map card, the route sign. */
-  private showLoading(kind: "ffa" | "run", def: ModeDef, players?: { name: string; rank: string; squad: number; me: boolean }[]): void {
-    void this.adFeed(kind === "run" ? "spooky-world" : "max-world");
+  private showLoading(kind: "ffa", def: ModeDef, players?: { name: string; rank: string; squad: number; me: boolean }[]): void {
+    void this.adFeed("max-world");
     this.sound.score.play("menu");
     this.view = "lobby";
     this.stage.setMode("lobby");
     this.stage.setDummy(false);
     this.stage.setLook(this.myLook(), this.settings.lobbyPose);
     this.stage.setFraming("center");
-    // v4: the drop's picture full-bleed behind you (Dead Streets keeps its night street).
-    const art = kind === "run" ? null : artForMap(def.map);
+    // v4: the drop's picture full-bleed behind you.
+    const art = artForMap(def.map);
     this.stage.setBackdrop(art?.url ?? null);
     const mods = def.modules as Record<string, unknown>;
-    const guns = kind === "ffa" && (!!mods.guns || (!!mods.melee && !mods.tag && !mods.blackout));
-    const kit: [string, string, string][] = kind === "run"
-      ? [["Run weapon", RUN_WEAPON_NAME[this.settings.runWeapon] ?? "Pistol", "#ff5a4a"], ["Torch", "Battery: full", "#ffb020"]]
-      : guns
+    const guns = (!!mods.guns || (!!mods.melee && !mods.tag && !mods.blackout));
+    const kit: [string, string, string][] = guns
         ? [["Spawn with", "Pistol", "#b9bcc2"], ["Loot", "Rifle · SMG · shotgun", "#ffb020"]]
         : [["Hands", "Gidigbo", "#3a9bff"], ["Loot", "Items", "#ffb020"]];
     const me = { name: this.host.player.name || "You", rank: rankOf(this.rankXp).name, squad: 0, me: true };
@@ -1532,13 +1474,12 @@ export class Game {
       goal: def.blurb.en,
       // v7: when the zone is the clock there are no minutes to show (0: the loading screen shows none).
       time: def.modules.zone?.clock === true ? 0 : def.time,
-      map: kind === "run" ? "Spooky World" : def.map.includes(":") ? "Meridian City · the arcade" : def.map.startsWith("naija-max") ? "Meridian Max" : "Meridian City",
+      map: def.map.includes(":") ? "Meridian City · the arcade" : def.map.startsWith("naija-max") ? "Meridian Max" : "Meridian City",
       players: players?.length ? players.map((p) => (p.me ? { ...p, rank: me.rank } : p)) : [me],
-      drop: art?.name ?? "Spooky World",
+      drop: art?.name ?? "Meridian City",
       kit,
-      size: kind === "run" ? 1 : Math.max(players?.length ?? 1, def.players.max),
+      size: Math.max(players?.length ?? 1, def.players.max),
       tips: loadTips(kind, def, guns),
-      ...(kind === "run" ? { best: this.settings.runBest, ...(this.settings.runDaily ? { daily: new Date().toISOString().slice(0, 10) } : {}), top: this.dailyTop } : {}),
     });
   }
 
@@ -2294,7 +2235,7 @@ export class Game {
       // Clean Ops lobby: the three mode tabs set the family directly.
       case "setmode": {
         const i = Number(d.i);
-        const games = ["ffa", "survival"] as const;
+        const games = ["ffa"] as const;
         if (games[i] && this.settings.game !== games[i]) {
           this.settings.game = games[i];
           saveSettings(this.host, this.settings);
@@ -2356,7 +2297,7 @@ export class Game {
         this.go();
         break;
       case "pick-game":
-        this.settings.game = d.g === "survival" && familyOn("survival") ? "survival" : familyOn("ffa") ? "ffa" : "survival";
+        this.settings.game = "ffa";
         saveSettings(this.host, this.settings);
         this.showPlay();
         break;
@@ -2408,23 +2349,6 @@ export class Game {
         setTimeout(() => document.addEventListener("pointerdown", done, true), 50);
         break;
       }
-      case "run-weapon":
-      case "run-perk":
-      case "run-charm":
-      case "run-mod":
-      case "run-daily": {
-        const id = node.dataset.id ?? "";
-        const st = this.settings;
-        const flip = (list: string[], most: number) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id].slice(-most));
-        if (act === "run-weapon") st.runWeapon = id;
-        else if (act === "run-perk") st.runPerks = flip(st.runPerks, rankOf(this.rankXp).k >= divisionIndex("legendary-1") ? 2 : 1);
-        else if (act === "run-charm") st.runCharms = flip(st.runCharms, 3);
-        else if (act === "run-mod") st.runMods = flip(st.runMods, 2);
-        else st.runDaily = !st.runDaily;
-        saveSettings(this.host, st);
-        this.showPlay();
-        break;
-      }
       case "chest": {
         // v6: the daily chest: its CP paid now, the lid opened on screen.
         const f = this.ffaRes;
@@ -2462,12 +2386,11 @@ export class Game {
         break;
       case "again":
       case "restart":
-        // v8 (A3): Restart in Free For All (or a Dead Streets run) restarts that match.
+        // v8 (A3): Restart in Free For All restarts that match.
         this.paused = false;
         this.sound.hush(false);
         this.sound.resume();
-        if (this.lastFfa?.kind === "run") this.goRun();
-        else if (this.lastFfa) this.practiceFfa(this.lastFfa.def);
+        if (this.lastFfa) this.practiceFfa(this.lastFfa.def);
         else this.go();
         break;
       case "tutorial":
@@ -2805,7 +2728,7 @@ export class Game {
       .filter((d): d is ModeDef => !!d)
       .map((d) => ({ name: d.name[lang] ?? d.name.en, blurb: d.blurb[lang] ?? d.blurb.en }));
     const day = new Date().toISOString().slice(0, 10);
-    return { kind: this.host.kind, family, modes, daily: { seed: dailySeed(day), top: this.dailyTop }, top: this.host.kind === "lagoslife" ? this.llTop : [], runTop: this.runTop };
+    return { kind: this.host.kind, family, modes, daily: { seed: dailySeed(day), top: [] }, top: this.host.kind === "lagoslife" ? this.llTop : [], runTop: [] };
   }
 
   /** What the session lends a mode (modes/types.ts). */
@@ -2909,58 +2832,6 @@ export class Game {
         });
         break;
     }
-  }
-
-  /** Spooky World for this graphics tier, at night: built once, in slices between frames, then kept. */
-  private ensureSpooky(): Promise<OpenWorld> {
-    const tier = this.spec.tier;
-    if (this.spooky && this.spooky.tier === tier) return this.spooky.p;
-    if (this.spooky?.w && !this.gm) this.spooky.w.dispose();
-    const slot: { tier: Tier; p: Promise<OpenWorld>; w: OpenWorld | null } = { tier, p: Promise.resolve(null as unknown as OpenWorld), w: null };
-    slot.p = this.loadV3().then((v) => v.buildOpenWorldIdle(v.buildSpookyWorld(), this.spec, { night: true, onStep: this.buildSteps("spooky-world") })).then((w) => {
-      slot.w = w;
-      return w;
-    });
-    slot.p.catch(() => {
-      if (this.spooky === slot) this.spooky = null;
-    });
-    this.spooky = slot;
-    return slot.p;
-  }
-
-  /** START on Dead Streets: a solo run (its first time, the cards first). */
-  private goRun(): void {
-    const def = this.content.manifest.modes.find((d) => d.id === "dead-streets");
-    if (!def) return;
-    this.lastFfa = { kind: "run", def };
-    this.leaveOnline();
-    this.endRound();
-    this.mode = "practice";
-    this.showLoading("run", def);
-    // Online, the server hands out the run (its seed and the clock); offline it's played, not counted.
-    const net = this.net;
-    const tok =
-      net && net.state === "open"
-        ? new Promise<{ id: string; seed: number } | null>((res) => {
-            this.runWait = res;
-            net.send({ t: "runstart", ...(this.settings.runDaily ? { daily: true } : {}) });
-            setTimeout(() => res(null), 2500);
-          })
-        : Promise.resolve(null);
-    void Promise.all([this.ensureSpooky(), tok]).then(([w, k]) => {
-      this.runWait = null;
-      if (this.screens.name !== "room" || this.room || this.gm) return;
-      this.runTok = k;
-      // The loadout: a rank weapon only from its rank; this week's mutator (the Daily Run's too).
-      const st = this.settings;
-      const kk = rankOf(this.rankXp).k;
-      const weapon = kk >= divisionIndex(WEAPON_RANK[st.runWeapon as RunWeapon] ?? "rookie-1") ? st.runWeapon : "pistol";
-      const loadout = { weapon, perks: st.runPerks, charms: st.runCharms, mods: st.runMods, mutator: runMutator(Date.now()) };
-      const runDef = { ...def, modules: { ...def.modules, survival: { ...def.modules.survival, ...loadout } } };
-      this.runWeapon = weapon;
-      const seed = k?.seed ?? (st.runDaily ? dailySeed(new Date().toISOString().slice(0, 10)) : randomSeed());
-      this.beginFfa(this.v3!.FfaMode.run(this.modeHost(), w, runDef, seed, this.host.player.name || "You"));
-    }, () => this.matchLoadFailed());
   }
 
   /** Practice: the mode on your own (there are no bots in Free For All, ever). */
@@ -3106,8 +2977,7 @@ export class Game {
   private onFfaEnd(r: ModeResult): void {
     const online: FfaResultView["online"] = r.online ? (this.vPlaying ? "match" : this.room?.kind === "private" ? "private" : "quick") : null;
     const me = r.standings.find((x) => x.me);
-    // A Dead Streets run's circle is you alone (the others were the dead).
-    const top = r.run ? r.standings.filter((x) => x.me) : r.standings.slice(0, 3);
+    const top = r.standings.slice(0, 3);
     const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
     this.ffaRes = {
       mode: r.def.name.en,
@@ -3137,14 +3007,12 @@ export class Game {
     this.ffaRes.cpParts = pay.parts;
     // v6 max (3.10): the awards: the match's feats counted, what they reached shown, each paying its CP once.
     if (r.feats) {
-      const ty = r.run?.tally;
       let day: ReturnType<typeof countDay> = null;
       const got = recordMatch(
         this.settings.awards,
         {
           ...r.feats,
           ranked: !!this.ranked && !!online,
-          ...(ty ? { run: { finished: ty.finished, seconds: ty.seconds, kills: ty.kills, heads: ty.headshots, hurt: ty.hurt } } : {}),
         },
         (a: AwardState) => (day = countDay(a)),
       );
@@ -3168,13 +3036,13 @@ export class Game {
       }
     }
     // v6 max (3.11): the profile's history, and the public card's new numbers.
-    this.settings.history = addHistory(this.settings.history, { mode: r.run ? "Dead Streets" : this.ffaRes.mode, won: r.won, place: me?.place ?? 0, sides: this.ffaRes.sides, kills: r.kills ?? 0, cp: this.ffaRes.cp ?? 0, online: !!online, at: Date.now() });
+    this.settings.history = addHistory(this.settings.history, { mode: this.ffaRes.mode, won: r.won, place: me?.place ?? 0, sides: this.ffaRes.sides, kills: r.kills ?? 0, cp: this.ffaRes.cp ?? 0, online: !!online, at: Date.now() });
     this.sendCard();
     // v6: the day's chest, until it's opened (on this screen or the next match's).
     const aw = this.settings.awards;
     const chest = chestOffer(this.settings.chest, undefined, aw.day === today() ? aw.run : 0);
     if (chest) this.ffaRes.chest = { ...chest, run: aw.day === today() ? aw.run : 0, shield: aw.shield > 0 };
-    if (online && !r.run && me) {
+    if (online && me) {
       this.ffaRes.rewards = xpParts({
         players: this.ffaRes.sides,
         place: me.place,
@@ -3193,41 +3061,9 @@ export class Game {
     const d = this.settings.daily;
     this.ffaRes.completed = [
       ...addProgress(d, "matches", 1),
-      ...(r.won && !r.run ? addProgress(d, "wins", 1) : []),
-      ...(r.online && !r.run ? addProgress(d, "online", 1) : []),
-      ...(r.run ? [...addProgress(d, "runs", 1), ...addProgress(d, "zombies", r.run.tally.kills)] : []),
+      ...(r.won ? addProgress(d, "wins", 1) : []),
+      ...(r.online ? addProgress(d, "online", 1) : []),
     ];
-    // A Dead Streets run: its line, your best here, and the server's check.
-    if (r.run) {
-      const ty = r.run.tally;
-      const secs = ty.finished ? ty.seconds : r.seconds;
-      this.ffaRes.mode = "Dead Streets";
-      this.ffaRes.measure = "";
-      this.ffaRes.runLine = `${ty.finished ? `${t("At the Mast in")} ${fmtTime(secs)}` : `${Math.round(ty.route * 100)}% ${t("of the way")}`} · ${ty.kills} ${t("down")} · ${ty.headshots} ${t("head shots")}`;
-      if (ty.finished && (!this.settings.runBest || secs < this.settings.runBest)) {
-        this.settings.runBest = Math.round(secs);
-        // Your best run's ghost (§3.4 #12): kept on this phone.
-        saveGhost(this.host, r.run.trace);
-      }
-      const medal = medalOf(ty);
-      const flawless = ty.finished && ty.hurt <= 0;
-      if (medal || flawless) this.ffaRes.runLine += ` · ${medal ? t(medal[0].toUpperCase() + medal.slice(1)) : ""}${flawless ? ` ${t("Flawless")}` : ""}`;
-      if (!ty.finished) {
-        const tr = r.run.trace;
-        if (tr.length >= 4) this.settings.runDeaths = [...this.settings.runDeaths, [tr[tr.length - 3], tr[tr.length - 2]] as [number, number]].slice(-30);
-      }
-      this.ffaRes.runMap = { trace: r.run.trace, deaths: this.settings.runDeaths, missed: r.run.missed };
-      const net = this.net;
-      const tok = this.runTok;
-      this.runTok = null;
-      if (tok && net && net.state === "open") {
-        this.ffaRes.runNote = t("Checking your run…");
-        this.ffaRes.online = "quick";
-        const pts = r.run.trace;
-        for (let i = 0; i < pts.length; i += 540) net.send({ t: "runpart", id: tok.id, pts: pts.slice(i, i + 540) });
-        net.send({ t: "runend", id: tok.id, secs: Math.round(secs * 10) / 10, fin: ty.finished, kills: ty.kills, heads: ty.headshots, route: Math.round(ty.route * 1000) / 1000, wp: this.runWeapon, charm: ty.charm });
-      } else this.ffaRes.runNote = t("Played offline: not counted");
-    }
     // The Form badge (§10.18): online matches only.
     if (online) this.settings.form = ((r.won ? "W" : "L") + this.settings.form).slice(0, 5);
     this.endFfa();
@@ -3292,9 +3128,6 @@ export class Game {
 
   /** START on the play screen. */
   private go(): void {
-    // A saved pick of a game now switched off falls through to one that's on.
-    if (this.settings.game === "survival" && familyOn("survival")) return this.goRun();
-    if (!familyOn("ffa") && familyOn("survival")) return this.goRun();
     this.goFfa();
   }
 

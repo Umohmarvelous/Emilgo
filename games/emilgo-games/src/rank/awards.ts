@@ -29,7 +29,7 @@ export const FEAT_CP = 40;
 
 /** What is counted, over every match. */
 export const STAT_IDS = [
-  "matches", "wins", "podiums", "kills", "heads", "treasures", "uploads", "crates", "items", "downs", "helps", "swum", "runs", "seconds",
+  "matches", "wins", "podiums", "kills", "heads", "treasures", "uploads", "crates", "items", "downs", "helps", "swum", "seconds",
   // v7 (2.7): the best day streak.
   "days",
 ] as const;
@@ -62,7 +62,6 @@ export interface MatchFeats {
   /** Metres swum. */
   swum: number;
   /** A Dead Streets run. */
-  run?: { finished: boolean; seconds: number; kills: number; heads: number; hurt: number };
   /** The hour on the phone's clock when it ended (0–23). */
   hour: number;
 }
@@ -99,7 +98,6 @@ export const AWARDS: readonly AwardDef[] = [
   { id: "brawler", name: "Brawler", blurb: "Rivals knocked down by hand", icon: "fist", stat: "downs", steps: [10, 100, 500, 2500] },
   { id: "lifeline", name: "Lifeline", blurb: "Squad mates helped up", icon: "heal", stat: "helps", steps: [5, 50, 250, 1000] },
   { id: "swimmer", name: "River Rat", blurb: "Metres swum", icon: "wave", stat: "swum", steps: [100, 1000, 10000, 50000], unit: "m" },
-  { id: "survivor", name: "Survivor", blurb: "Dead Streets runs to the Mast", icon: "flag", stat: "runs", steps: [1, 10, 50, 200] },
   { id: "dedicated", name: "Dedicated", blurb: "Hours played", icon: "timer", stat: "seconds", steps: [3600, 36000, 180000, 720000], unit: "h" },
   // ── Achievements ──
   { id: "rampage", name: "Rampage", blurb: "5 kills in one match", icon: "fire", feat: (f) => f.kills >= 5 },
@@ -113,8 +111,6 @@ export const AWARDS: readonly AwardDef[] = [
   { id: "hot-streak", name: "Hot Streak", blurb: "3 wins in a row", icon: "fire", feat: (f, _s, streak) => f.won && streak >= 3 },
   { id: "dynasty", name: "Dynasty", blurb: "5 wins in a row", icon: "trophy", feat: (f, _s, streak) => f.won && streak >= 5, cp: 100 },
   { id: "ranked-win", name: "Ranked Victor", blurb: "Win a ranked match", icon: "medal", feat: (f) => f.won && f.ranked, cp: 75 },
-  { id: "speedrun", name: "Mast Sprinter", blurb: "Reach the Mast in under 7 minutes", icon: "timer", feat: (f) => !!f.run?.finished && f.run.seconds < 420, cp: 75 },
-  { id: "untouched", name: "Untouched", blurb: "Reach the Mast without a scratch", icon: "brace", feat: (f) => !!f.run?.finished && f.run.hurt <= 0, cp: 100 },
   { id: "night-owl", name: "Night Owl", blurb: "Finish a match between midnight and 4 am", icon: "moon", feat: (f) => f.hour >= 0 && f.hour < 4 },
   { id: "explorer", name: "Explorer", blurb: "Play 5 different modes", icon: "map", feat: (_f, s) => s.modes.length >= 5 },
   { id: "deep-end", name: "In the Deep End", blurb: "Swim 100 m in one match", icon: "wave", feat: (f) => f.swum >= 100 },
@@ -226,14 +222,14 @@ export function countDay(s: AwardState, now = today()): { day: number; cp: numbe
  * v7: `day` (when given) takes the day streak's step first (countDay), so its awards come out with the match's.
  */
 export function recordMatch(s: AwardState, f: MatchFeats, day?: (s: AwardState) => void): Unlock[] {
-  if (f.seconds < 60 && !f.won && !f.run?.finished) return [];
+  if (f.seconds < 60 && !f.won) return [];
   day?.(s);
   const add = (k: StatId, v: number) => (s.stats[k] = Math.max(0, (s.stats[k] ?? 0) + Math.max(0, Number.isFinite(v) ? v : 0)));
   add("matches", 1);
   if (f.won) add("wins", 1);
   if (f.place > 0 && f.place <= 3 && f.sides > 3) add("podiums", 1);
-  add("kills", f.kills + (f.run?.kills ?? 0));
-  add("heads", f.heads + (f.run?.heads ?? 0));
+  add("kills", f.kills);
+  add("heads", f.heads);
   add("treasures", f.treasures);
   add("uploads", f.uploads);
   add("crates", f.crates);
@@ -241,11 +237,9 @@ export function recordMatch(s: AwardState, f: MatchFeats, day?: (s: AwardState) 
   add("downs", f.downs);
   add("helps", f.helps);
   add("swum", f.swum);
-  if (f.run?.finished) add("runs", 1);
   add("seconds", Math.min(3600, f.seconds));
   if (f.mode && !s.modes.includes(f.mode)) s.modes = [...s.modes, f.mode].slice(0, 40);
-  // A run has no rivals to beat: it neither makes nor breaks a streak.
-  if (!f.run) s.streak = f.won ? s.streak + 1 : 0;
+  s.streak = f.won ? s.streak + 1 : 0;
   const out: Unlock[] = [];
   for (const def of AWARDS) {
     const had = s.got[def.id] ?? 0;

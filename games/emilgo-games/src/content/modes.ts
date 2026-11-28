@@ -11,7 +11,7 @@
 /** The rule modules (SPEC-V3 §1.1). */
 export const MODULE_IDS = [
   "zone", "items", "airfall", "vehicles", "melee",
-  "flags", "dropzones", "capture", "economy", "rooms", "tag", "riddles", "blackout", "survival",
+  "flags", "dropzones", "capture", "economy", "rooms", "tag", "riddles", "blackout",
   // The §10 items' effects in the world (Phase 6): rides along with `items`, never named by a mode.
   "gadgets", "harmattan", "traffic", "zips",
   // v5: Treasure Hunt.
@@ -22,9 +22,9 @@ export const MODULE_IDS = [
 export type ModuleId = (typeof MODULE_IDS)[number];
 
 /** The modules this build can play. Grows phase by phase (SPEC-V3 §13). */
-export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "survival", "guns", "treasure"]);
+export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "guns", "treasure"]);
 
-export type Family = "ffa" | "survival";
+export type Family = "ffa";
 export type Text = { en: string; pcm?: string };
 
 export type WinKind =
@@ -240,16 +240,6 @@ export const BUILTIN_MANIFEST: Manifest = {
       respawn: { on: true, delay: 8 },
       modules: { zone: MAX_ZONE, items: { table: "ffa-core", density: 0.5 }, vehicles: { count: [4, 6], kinds: ["danfo", "keke", "tokunbo"] }, airfall: AIRFALL, melee: MELEE, flags: { count: 1, claimHold: 15 } },
       win: { kind: "first", event: "flags.claimed" },
-    },
-    // ── Dead Streets (Spooky World) ──
-    {
-      id: "dead-streets", v: 1, family: "survival", minRank: "rookie-1", players: { min: 1, max: 1, squad: [1, 1] }, map: "spooky-world", time: 900,
-      name: { en: "Dead Streets", pcm: "Dead Streets" },
-      blurb: { en: "Cross the dead city to the Mast. Fast, and alive.", pcm: "Cross the dead city reach the Mast. Quick quick, and alive." },
-      respawn: { on: false },
-      modules: { survival: { bleedAfter: 720, bleedRate: 0.01, route: 1400, zombies: [14, 20, 24] }, items: { table: "ds-core", density: 1 } },
-      win: { kind: "first", event: "survival.mast" },
-      ranked: { "survival.bleedAfter": 660, "items.density": 0.75 },
     },
   ],
 };

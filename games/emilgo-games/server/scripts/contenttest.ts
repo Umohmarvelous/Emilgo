@@ -28,7 +28,7 @@ const ffa = BUILTIN_MANIFEST.modes.filter((m) => m.family === "ffa" && !m.tags?.
 check(ffa.filter((m) => !m.tags?.includes("dev")).length === 13, "thirteen Free For All modes (v4: the ten and Naija Max's two; v5: Treasure Hunt)");
 check(BUILTIN_MANIFEST.rotation[0] === "treasure-hunt" && ffa.some((m) => m.id === "treasure-hunt" && m.modules.treasure?.need === 4 && !!m.modules.treasure?.area && m.win.measure === "treasure.count" && m.modules.zone?.clock === true), "Treasure Hunt first in the rotation, won by uploading all 4 (v8: four treasures; v7: the chests round the machine, the zone the clock)");
 check(BUILTIN_MANIFEST.modes.some((m) => m.tags?.includes("staked") && m.players.max <= 4), "the staked duel: 2–4 seats");
-check(BUILTIN_MANIFEST.modes.some((m) => m.family === "survival"), "Dead Streets is there");
+check(BUILTIN_MANIFEST.modes.every((m) => m.family === "ffa"), "v9: Free For All is the only game");
 check(own.manifest.rotation.length >= 3 && own.manifest.rotation.length <= 4, "a featured rotation of 3–4");
 
 console.log("\nbad modes are dropped, alone:");
@@ -98,12 +98,10 @@ check([...allIds].every((id) => BUILTIN_MANIFEST.modes.some((m) => m.id === id))
 const seen = () => catalog(BUILTIN_MANIFEST, { xp: 1e9 }).map((e) => e.def.id);
 setLiveOff(["hustle"]);
 check(!seen().includes("hustle") && seen().includes("treasure-hunt"), "one mode off: gone, the rest stay");
-setLiveOff(["dead-streets"]);
-check(!familyOn("survival") && !games(BUILTIN_MANIFEST, { xp: 0 }).some((g) => g.id === "survival"), "a game's only mode off: the game is gone too");
 setLiveOff(["ffa"]);
 check(!familyOn("ffa") && !games(BUILTIN_MANIFEST, { xp: 0 }).some((g) => g.id === "ffa"), "a whole game off");
 setLiveOff([]);
-check(familyOn("ffa") && (familyOn("survival") || !FEATURES.deadStreets) && seen().includes("hustle"), "all back on");
+check(familyOn("ffa") && seen().includes("hustle"), "all back on");
 
 FEATURES.huntOnly = huntWas;
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");

@@ -63,12 +63,12 @@ export interface GameEntry {
   sub: string;
 }
 
-const FAMILY_NAME: Record<Family, string> = { survival: "Dead Streets", ffa: "Free For All" };
+const FAMILY_NAME: Record<Family, string> = { ffa: "Free For All" };
 
 /** The Play menu's strip of games: one entry per family the player can see . */
 export function games(manifest: Manifest, o: CatalogOptions): GameEntry[] {
   const list = catalog(manifest, o);
-  const order: Family[] = ["survival", "ffa"];
+  const order: Family[] = ["ffa"];
   const out: GameEntry[] = [];
   for (const f of order) {
     const mine = list.filter((e) => e.def.family === f);

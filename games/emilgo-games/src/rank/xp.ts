@@ -81,37 +81,6 @@ export function xpParts(f: MatchFacts): XpPart[] {
   return out;
 }
 
-export interface RunFacts {
-  finished: boolean;
-  /** Seconds from the start to the Mast (finished runs). */
-  seconds: number;
-  /** 0…1 along the route (runs that didn't finish). */
-  route: number;
-  kills: number;
-  headshots: number;
-  lore: number;
-  /** Juju charms taken (voluntary handicaps): 1 … 1.5. */
-  charm?: number;
-  ranked?: boolean;
-  firstToday?: boolean;
-}
-
-/** Dead Streets: deliberately below Free For All per hour (the owner: FFA ranks you faster). */
-export function runXp(f: RunFacts): number {
-  let xp = f.finished ? 100 + 80 * clamp01((720 - f.seconds) / 360) : 80 * clamp01(f.route);
-  xp += Math.min(60, 1.5 * f.kills) + Math.min(45, 1.5 * f.headshots) + Math.min(15, 5 * f.lore);
-  xp *= Math.min(1.5, Math.max(1, f.charm ?? 1));
-  if (f.ranked) xp *= 2;
-  if (f.firstToday) xp += 100;
-  return Math.round(xp);
-}
-
-/** Dead Streets' leaderboard number (separate from XP: the board is about speed and skill). */
-export function runScore(f: RunFacts): number {
-  if (!f.finished) return Math.round(20 * Math.max(0, f.route) * 1400);
-  return Math.max(1, Math.round(10000 - 5 * f.seconds + 25 * f.kills + 40 * f.headshots + 100 * f.lore));
-}
-
 function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;
 }

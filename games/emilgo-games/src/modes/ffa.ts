@@ -11,7 +11,7 @@ import { Birds } from "../maps/birds";
 import { Vector3 } from "three";
 
 import { RADIO_IDS, RADIO_NAME, type RadioId } from "../audio/radio";
-import { GROWTH, GUN_KINDS, GUNS, HARMATTAN, MOVE, SURVIVAL, VEHICLES } from "../config";
+import { GROWTH, GUN_KINDS, GUNS, HARMATTAN, MOVE, VEHICLES } from "../config";
 import { ITEM_DEFS } from "../content/items";
 import { type ModeDef } from "../content/modes";
 import { Rng } from "../core/rng";
@@ -38,8 +38,6 @@ import type { MapMark } from "../ui/hud";
 import type { AirfallModule } from "../game/modules/airfall";
 import type { AdFeed } from "../net/ads";
 import { BillboardView } from "../world/billboards";
-import { DeadView } from "../world/deadView";
-import type { SurvivalModule } from "../game/modules/survival";
 import type { ItemsModule } from "../game/modules/items";
 import type { TreasureModule } from "../game/modules/treasure";
 import type { ZoneModule } from "../game/modules/zone";
@@ -113,11 +111,10 @@ class LocalSource implements Source {
   readonly match: Match;
   readonly me: Contestant;
 
-  constructor(readonly def: ModeDef, seed: number, world: MatchWorld, name: string, zombies = 0) {
-    // A run has no weekly Free For All mutator (Dead Streets' own come later), and brings its zombie pool.
-    const mu = def.tags?.includes("staked") || def.family === "survival" ? undefined : weeklyMutator(Date.now());
-    const pool = Array.from({ length: zombies }, (_, i) => ({ id: `z${i}`, name: "", bot: true, squad: 1 }));
-    this.match = new Match({ seed, world, settings: settingsOf(def, false, mu), contestants: [{ id: "me", name, bot: false }, ...pool], countdown: 3 });
+  constructor(readonly def: ModeDef, seed: number, world: MatchWorld, name: string) {
+    // A staked match has no weekly mutator.
+    const mu = def.tags?.includes("staked") ? undefined : weeklyMutator(Date.now());
+    this.match = new Match({ seed, world, settings: settingsOf(def, false, mu), contestants: [{ id: "me", name, bot: false }], countdown: 3 });
     this.me = this.match.contestants[0];
   }
 
@@ -145,11 +142,6 @@ class LocalSource implements Source {
     return this.match.drain();
   }
   dispose(): void {}
-}
-
-/** A run's result: the tally, the trace, and the caches, lore and vault it missed. */
-function runResult(sv: SurvivalModule, trace: number[]): NonNullable<ModeResult["run"]> {
-  return { tally: { ...sv.tally }, trace: trace.slice(), missed: sv.finds.filter((f) => !sv.found.has(f.k) && f.kind !== "egg").map((f) => [f.x, f.z] as [number, number]) };
 }
 
 const _bar = new Vector3();
@@ -209,7 +201,6 @@ export class FfaMode implements GameMode {
   /** v6 max (3.10): what you did this match, for the awards (rank/awards.ts MatchFeats). */
   private readonly feats = { heads: 0, deaths: 0, deadAt: -9, treasures: 0, uploads: 0, crates: 0, items: 0, boosters: [] as string[], downs: 0, helps: 0, swum: 0 };
   /** Dead Streets' screen side (a run only). */
-  private readonly dead: DeadView | null;
   /** The billboards (SPEC-V3 §8), this match's ads once they come, and whether their seconds have been sent. */
   private readonly boards: BillboardView | null;
   private boardFeed: AdFeed | null = null;
@@ -257,9 +248,7 @@ export class FfaMode implements GameMode {
   private readonly killTimes: number[] = [];
   private lastKiller: string | null = null;
   private firstBloodDone = false;
-  /** Dead Streets: each zombie's health when last seen, its most, and when it was last hurt (seconds of play). */
-  private zPrev = new Float32Array(0);
-  private zMax = new Float32Array(0);
+  /** When each body was last hurt (seconds of play): its health bar shows for 3 s. */
   private zHitAt = new Float32Array(0);
   private readonly zBars: ZombieBar[] = [];
   /** v4 Phase 8: the places' sounds and the score; the turbines' rotors. */
@@ -278,9 +267,6 @@ export class FfaMode implements GameMode {
   private best = { score: 0, text: "" };
   private readonly trail: [number, number, number][] = [];
   private trailAt = 0;
-  /** A run's trace for the server's check: t, x, z and the floor under you, once a second of play. */
-  private readonly trace: number[] = [];
-  private traceAt = 0;
   private lastCount = -1;
   private spectate = -1;
   /** The spectators' Airfall vote panel (§10.6), and which vote it shows (−1: hidden). */
@@ -304,9 +290,7 @@ export class FfaMode implements GameMode {
     // Everyone in their own clothes (Free For All has no match suit); strangers as the seed dresses them.
     const rng = new Rng(m.seed ^ 0x5eed);
     // v6 max (3.8): the figurines worn: yours (if owned), what the others' phones sent, now and then a bot's.
-    const zombieMatch = !!m.module("survival");
     const figs = m.contestants.map((c, i) => {
-      if (zombieMatch && c !== me) return null;
       if (c === me) return h.settings.figs.includes(h.settings.fig) ? (FIGURINE_BY_ID[h.settings.fig] ?? null) : null;
       if (wire[i]) return FIGURINE_BY_ID[wire[i]!.fg ?? ""] ?? null;
       const r = new Rng((m.seed ^ 0xf19) + i * 7919);
@@ -320,10 +304,8 @@ export class FfaMode implements GameMode {
       if ((w?.st ?? 0) >= 3) h.crowd.setTint(i, null, STREAK_GLOW);
     });
     h.crowd.hideMyHead = h.rig.firstPerson;
-    // v4: everyone a tactical operator (their kit by their colours); Dead Streets' zombies stay as they are.
-    const zombies = !!m.module("survival");
+    // v4: everyone a tactical operator (their kit by their colours).
     m.contestants.forEach((_c, i) => {
-      if (zombies && i !== me.index) return;
       h.crowd.setGear(i, KITS[looks[i].hoodie % KITS.length], 0);
       h.crowd.setFigurine(i, figs[i]);
     });
@@ -361,7 +343,7 @@ export class FfaMode implements GameMode {
     if (this.cars) h.scene.add(this.cars.group);
     this.gadgets = new GadgetView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
     // v8 (A19): the flocks from Ball Haunt's sky, crossing Free For All's (by day: not Dead Streets' night, not Lights Out).
-    this.birds = !m.module("survival") && !m.module("blackout") ? new Birds(m.seed, 0, true) : null;
+    this.birds = !m.module("blackout") ? new Birds(m.seed, 0, true) : null;
     if (this.birds) h.scene.add(this.birds.group);
     h.scene.add(this.gadgets.group);
     this.modes6 = new ModesView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
@@ -393,39 +375,28 @@ export class FfaMode implements GameMode {
     if (this.treasure) h.scene.add(this.treasure.group);
     const guns = m.module<GunsModule>("guns");
     this.gunsView = guns ? new GunsView({ crowd: h.crowd, sound: h.sound, tier: h.spec.tier, me: me.index, blood: h.settings.blood }) : null;
-    this.combat = guns || m.module("survival") ? new CombatHud() : null;
+    this.combat = guns ? new CombatHud() : null;
     this.vitals = guns ? new Vitals() : null;
     if (this.gunsView) h.scene.add(this.gunsView.group);
-    this.killCam = guns && !m.module("survival") ? new KillCam(h.crowd) : null;
+    this.killCam = guns ? new KillCam(h.crowd) : null;
     this.kcUi = this.killCam ? new ReplayOverlay(h.ui) : null;
     this.kcUi?.skipBtn.addEventListener("click", () => {
       h.sound.ui();
       this.endKillCam();
     });
     this.worldSound = new WorldSound(h.sound, h.spec.tier === 0 ? 6 : 12);
-    this.worldSound.theme = m.module("survival") ? "dead" : "ffa";
+    this.worldSound.theme = "ffa";
     this.worldSound.setEmitters(emittersOf(world.layout));
     this.scenery = new Scenery(world.layout);
     h.scene.add(this.scenery.group);
-    this.dead = m.module("survival") ? new DeadView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index, layer: h.ui, tier: h.spec.tier, blood: h.settings.blood }) : null;
-    if (this.dead) {
-      h.scene.add(this.dead.group);
-      this.dead.setup(m, world.fog, world.clear);
-      // Harmattan Haze week (§3.4 #11): the dust over the dead city.
-      if (m.module<SurvivalModule>("survival")?.mutator === "haze") {
-        this.dust = this.dustSet = 0.6;
-        world.setDust(0.6, HARMATTAN.see * 1.4);
-      }
-      h.renderer.setClearColor(world.clear);
-    }
 
     // The billboards: house boards at once, the booked ads when the feed comes (never asked in Lagos Life).
     const slots = world.layout.boards ?? [];
     this.boards = slots.length
       ? new BillboardView(slots, {
           tier: h.spec.tier,
-          night: !!this.dead,
-          info: h.houseInfo(this.dead ? "dead" : "ffa"),
+          night: false,
+          info: h.houseInfo("ffa"),
           feed: null,
           space: world.space,
           cellOn: (x, z) => world.cellOn(x, z),
@@ -457,7 +428,6 @@ export class FfaMode implements GameMode {
     this.fk.setProfile(me.name || "You", rankOf(h.settings.rankXp).name, avatarInner(h.settings.avatar, null, ""));
     h.hud.setFieldKit(true);
     this.play.root.classList.add("fieldkit");
-    this.dead?.setFieldKit(true);
     if (this.combat) {
       h.ui.append(this.combat.root);
       this.combat.onSwap = () => h.controls.swap();
@@ -483,7 +453,6 @@ export class FfaMode implements GameMode {
     c.onPack = () => this.play.openPack(!this.play.packOpen);
     c.onSlot = (slot, drop) => this.play.key(slot, drop);
     c.onRadio = () => this.nextStation();
-    if (this.dead) c.setSurvival(true);
     c.setGuns(!!guns);
     h.rig.follow(true, { x: me.x, z: me.z, y: me.y, stance: me.stance, ground: me.h });
   }
@@ -497,11 +466,6 @@ export class FfaMode implements GameMode {
 
   static fromSync(host: ModeHost, world: OpenWorld, sync: MatchSync, myId: string, net: NetClient): FfaMode {
     return FfaMode.online(host, world, { seed: sync.seed, s: sync.s, roster: sync.roster, init: [], ffa: sync.ffa }, myId, net, sync.log, sync.snap);
-  }
-
-  /** A Dead Streets run: you and the zombie pool, refereed here (the server checks it after). */
-  static run(host: ModeHost, world: OpenWorld, def: ModeDef, seed: number, name: string): FfaMode {
-    return new FfaMode(host, world, new LocalSource(def, seed, matchWorldFor(world, def.map), name, SURVIVAL.cap), [], null);
   }
 
   /** Practice: the mode on your own. */
@@ -627,7 +591,7 @@ export class FfaMode implements GameMode {
     const g = m.module<GunsModule>("guns");
     const slot = g ? g.slot[me.index] : 0;
     if (g && g.mag[me.index][slot] <= 0) return (this.autoWas = false);
-    const range = g ? GUNS.kinds[GUN_KINDS[g.gun[me.index][slot]] ?? "pistol"].range : SURVIVAL.gun.range;
+    const range = g ? GUNS.kinds[GUN_KINDS[g.gun[me.index][slot]] ?? "pistol"].range : GUNS.kinds.pistol.range;
     const yaw = h.rig.aimYaw;
     const pitch = h.rig.aimPitch;
     const cp = Math.cos(pitch);
@@ -639,7 +603,7 @@ export class FfaMode implements GameMode {
     const space = m.world.space;
     const gd = m.module<GadgetsModule>("gadgets");
     for (const c of m.contestants) {
-      if (c === me || c.status !== "alive" || (!this.dead && m.squads[c.index] === m.squads[me.index]) || m.seated(c)) continue;
+      if (c === me || c.status !== "alive" || m.squads[c.index] === m.squads[me.index] || m.seated(c)) continue;
       // v6 max: auto-shoot can't see into smoke or camouflage, and takes a rival in your colours for a mate.
       if (gd && (gd.hidden(m, c.index) || gd.shownSquad(m, c.index) === m.squads[me.index])) continue;
       const px = c.x - o.x;
@@ -671,7 +635,7 @@ export class FfaMode implements GameMode {
     const live = me.status === "alive" && m.phase === "play" && !this.over && !h.paused;
     // The awards' metres swum.
     if (live && me.swim) this.feats.swum += Math.min(10, Math.hypot(me.vx, me.vz)) * dt;
-    c.autoTrigger = live && !m.seated(me) && h.settings.autoFire && (!!this.gunsView || !!this.dead) && this.onEnemy(m, me);
+    c.autoTrigger = live && !m.seated(me) && h.settings.autoFire && !!this.gunsView && this.onEnemy(m, me);
     c.update();
     c.enabled = (m.phase === "play" || m.phase === "countdown") && !this.over && !h.paused;
     // v8 (B5): your rise: you stop and strike the pose; the controls wait until the camera is nearly back.
@@ -693,8 +657,6 @@ export class FfaMode implements GameMode {
       src.setActions(c.attacks, c.grabs);
       src.setMatchButtons(c.brace, this.press, this.hold, this.packAct);
       if (this.gunsView) src.setAim(h.rig.aimYaw, h.rig.aimPitch, c.trigger, c.ads, c.reloads, c.swaps);
-      // Dead Streets: shooting, you face where you aim (v4 rework: "when my 3d model fires a bullet he does not aim").
-      if (this.dead && c.trigger) me.heading = h.rig.aimYaw + Math.PI;
     } else {
       src.setInput(0, 0);
       src.setButtons(false, 0, c.jumps);
@@ -702,7 +664,6 @@ export class FfaMode implements GameMode {
       if (this.gunsView) src.setAim(h.rig.aimYaw, h.rig.aimPitch, false, false, c.reloads, c.swaps);
     }
     src.step(dt);
-    if (live && this.dead && c.trigger) me.heading = h.rig.aimYaw + Math.PI;
     const events = src.drain();
     const cam = h.camera.position;
     this.ms.events(events, m, cam);
@@ -712,7 +673,6 @@ export class FfaMode implements GameMode {
     this.power.events(events, m, cam);
     this.modes6.events(events, m);
     this.treasure?.events(events, m, cam);
-    this.dead?.events(events, m);
     this.killCam?.note(events, m);
     if (!this.killCam?.active) this.gunsView?.events(events, m, cam);
     for (const e of events) this.onEvent(e);
@@ -721,12 +681,6 @@ export class FfaMode implements GameMode {
       this.trailAt = m.elapsed + 1;
       const flags = m.module<FlagsModule>("flags");
       this.trail.push([Math.round(me.x), Math.round(me.z), flags?.heldBy(me.index) ? 1 : 0]);
-    }
-    // A run: where you went, for the server's check (and where the run ended).
-    if (this.dead && m.phase !== "walkout" && m.phase !== "countdown" && (m.elapsed >= this.traceAt || (m.over && this.trace[this.trace.length - 4] !== m.elapsed))) {
-      this.traceAt = m.elapsed + 1;
-      const r1 = (v: number) => Math.round(v * 10) / 10;
-      this.trace.push(r1(m.elapsed), r1(me.x), r1(me.z), r1(me.h));
     }
     if (this.endAt > 0 && performance.now() >= this.endAt && !this.over) this.finish();
   }
@@ -828,7 +782,7 @@ export class FfaMode implements GameMode {
       case "eliminated": {
         // The announcer: who is out (you, a teammate, an enemy; the name is on screen).
         const c = m.get(e.id);
-        if (c && !(m.module("survival") && c.bot)) h.sound.voice.eliminated(c === me ? "you" : m.sameSquad(c, me) ? "mate" : "enemy");
+        if (c) h.sound.voice.eliminated(c === me ? "you" : m.sameSquad(c, me) ? "mate" : "enemy");
         break;
       }
       case "flag":
@@ -1286,7 +1240,6 @@ export class FfaMode implements GameMode {
     };
     const { pin } = this.ms.update(dt, m, cam, this.marks, extra);
     const { goal: flagGoal } = this.view.update(dt, m, h.camera, this.marks, h.rig.firstPerson && target === me);
-    const deadPin = this.dead?.update(dt, m, cam, this.marks).pin ?? null;
     if (this.gunsView) this.gunFrame(dt, m, me, kc);
     this.fieldFrame(m, me);
     this.soundFrame(dt, m, me);
@@ -1295,7 +1248,7 @@ export class FfaMode implements GameMode {
     this.power.update(dt, m, cam, me.index, h.rig.firstPerson);
     this.water.update(dt, m, cam, me.index);
     this.printFrame(m, me);
-    const goal = trPin ?? flagGoal ?? deadPin ?? this.modes6.update(dt, m, this.marks).pin;
+    const goal = trPin ?? flagGoal ?? this.modes6.update(dt, m, this.marks).pin;
     // The Harmattan: the siren, then the dust; footprints gone; headlights on (or in a power cut).
     const hm = m.module<HarmattanModule>("harmattan");
     if (hm) {
@@ -1358,8 +1311,7 @@ export class FfaMode implements GameMode {
     const live = me.status === "alive" && m.phase === "play";
     h.controls.showActions(live || m.phase === "countdown");
     const seated = m.seated(me);
-    if (this.dead) h.controls.setSurvival(live);
-    else if (!seated) h.controls.setNear(live, live);
+    if (!seated) h.controls.setNear(live, live);
     const mel = m.module<MeleeModule>("melee");
     h.controls.setFinisher(!!mel && live && mel.clinchOf(me.index) >= 0);
     h.controls.setStamina(me.stamina, me.sprinting);
@@ -1383,8 +1335,7 @@ export class FfaMode implements GameMode {
     this.worldSound.update(dt, cam.position, _fwd);
     this.feet(dt, m, me);
     const g = m.module<GunsModule>("guns");
-    const sv = m.module<SurvivalModule>("survival");
-    const hp = sv ? sv.hp / SURVIVAL.you.hp : g ? g.hp[me.index] / GUNS.hp : 1;
+    const hp = g ? g.hp[me.index] / GUNS.hp : 1;
     const fight = m.elapsed - this.actionAt < 8;
     const final = !!this.play.state?.zone?.final;
     // v5: the score carries on while you wait to respawn (it stopped and restarted: part of "the music keeps skipping").
@@ -1499,11 +1450,9 @@ export class FfaMode implements GameMode {
   private readonly weak = { on: false, last: 0, beat: 0, breath: 0, groan: 2.5, inhale: true };
 
   private fieldFrame(m: Match, me: Contestant): void {
-    const h = this.host;
-    this.armourLook(m, me);
+    this.armourLook(m);
     this.captains(m);
     const ps = this.play.state;
-    const sv = m.module<SurvivalModule>("survival");
     const g = m.module<GunsModule>("guns");
     const alive = me.status === "alive";
     const playing = m.phase === "play" || m.phase === "countdown";
@@ -1513,20 +1462,7 @@ export class FfaMode implements GameMode {
     let health = 1;
     let armour = 0;
     let tag = "";
-    if (sv) {
-      // Dead Streets: the run's clock, the bleed (or the Mast's hold) under it.
-      const bleed = Math.max(0, sv.bleedAfter - m.elapsed);
-      const stand = sv.standAt >= 0 && !sv.tally.finished ? Math.max(0, Math.ceil(sv.standAt + SURVIVAL.stand.s - m.elapsed)) : -1;
-      watch = {
-        big: fmtTime(Math.max(0, m.elapsed)),
-        line: stand >= 0 ? `${t("Hold the Mast")} ${stand} s` : bleed > 0 ? `${t("Bleed")} ${fmtTime(bleed)}` : t("Bleeding"),
-        arc: bleed / sv.bleedAfter,
-        urgent: bleed <= 0 || stand >= 0,
-      };
-      health = sv.hp / SURVIVAL.you.hp;
-      armour = sv.armour;
-      tag = `${t("Torch")} ${Math.round(sv.torch)}% · ${Math.round(sv.tally.route * 100)}%`;
-    } else {
+    {
       const z = ps?.zone;
       const left = m.contestants.filter((c) => c.status === "alive").length;
       // v7 (the owner: "remove the timer"): when the zone is the clock the watch counts down to the next circle, or to
@@ -1555,60 +1491,7 @@ export class FfaMode implements GameMode {
     this.juiceFrame(m, me);
     // v7: near death (shot, or worn down by the gas): the breath, the heart, the voice, the world muffled.
     this.nearDeath(alive && g && !this.over ? g.weakness(me.index) : 0);
-    if (!sv) {
-      if (g) this.playerBars(m, me, g);
-      return;
-    }
-    // Dead Streets' centre: health and the torch round the dot, the rounds by it.
-    const cb = this.combat;
-    if (cb) {
-      cb.show(alive && m.phase === "play");
-      cb.update({
-        hp: sv.hp,
-        hpMax: SURVIVAL.you.hp,
-        armour: sv.torch,
-        armourMax: 100,
-        torch: true,
-        kind: "pistol",
-        rarity: 0,
-        mag: sv.ammo,
-        magMax: SURVIVAL.you.ammo,
-        res: -1,
-        reload: -1,
-        gap: 6,
-        ads: false,
-        two: false,
-      });
-    }
-    // The zombies' bars: the ones hurt in the last 3 s, near and in front, nearest first.
-    const n = m.contestants.length;
-    if (this.zPrev.length !== n) {
-      this.zPrev = new Float32Array(n);
-      this.zMax = new Float32Array(n);
-      this.zHitAt = new Float32Array(n).fill(-99);
-    }
-    // The game's size without asking the page for its layout (that forces one, every frame, after the HUD's writes).
-    const { w: W, h: H } = gameSize();
-    const cam = h.camera;
-    this.zBars.length = 0;
-    const list: [number, ZombieBar][] = [];
-    for (let i = 1; i < n; i++) {
-      const z = m.contestants[i];
-      const hp = sv.zhp[i];
-      // A new one risen (its health went up): its most is what it has now.
-      if (hp > this.zPrev[i] + 1e-3) this.zMax[i] = hp;
-      else if (hp < this.zPrev[i] - 1e-3) this.zHitAt[i] = m.elapsed;
-      this.zPrev[i] = hp;
-      if (z.status !== "alive" || hp <= 0 || m.elapsed - this.zHitAt[i] > 3) continue;
-      const d = Math.hypot(z.x - me.x, z.z - me.z);
-      if (d > 40) continue;
-      _bar.set(z.x, z.h + z.y + 2.05, z.z).project(cam);
-      if (_bar.z > 1 || Math.abs(_bar.x) > 1.05 || Math.abs(_bar.y) > 1.05) continue;
-      list.push([d, { x: ((_bar.x + 1) / 2) * W, y: ((1 - _bar.y) / 2) * H, v: hp / Math.max(1, this.zMax[i]), on: true, masked: sv.kindOf(i) === "masked" }]);
-    }
-    list.sort((a, b) => a[0] - b[0]);
-    for (const [, b] of list) this.zBars.push(b);
-    this.fk.zombies(this.zBars);
+    if (g) this.playerBars(m, me, g);
   }
 
   private markHit(m: Match, id: string): void {
@@ -1618,7 +1501,6 @@ export class FfaMode implements GameMode {
     this.zHitAt[c.index] = m.elapsed;
   }
 
-  /** v5: a small health bar over anyone being shot (3 s after the last hit), near and on screen, nearest first. */
   /** v9: the badges a kill of yours earns (first blood, headshot, distance, streaks, revenge). */
   private killBadges(m: Match, me: Contestant, tg: Contestant, head: boolean): void {
     const j = this.juice;
@@ -1656,6 +1538,7 @@ export class FfaMode implements GameMode {
     );
   }
 
+  /** v5: a small health bar over anyone being shot (3 s after the last hit), near and on screen, nearest first. */
   private playerBars(m: Match, me: Contestant, g: GunsModule): void {
     const { w: W, h: H } = gameSize();
     const cam = this.host.camera;
@@ -1678,13 +1561,11 @@ export class FfaMode implements GameMode {
   }
 
   /** The armour ladder's look: each body's gear follows its armour (a changed tier re-dresses it). */
-  private armourLook(m: Match, me: Contestant): void {
+  private armourLook(m: Match): void {
     const g = m.module<GunsModule>("guns");
-    const sv = m.module<SurvivalModule>("survival");
     const crowd = this.host.crowd;
     for (const c of m.contestants) {
-      if (sv && c !== me) continue;
-      const points = sv ? sv.armour * 1.5 : g ? g.armour[c.index] : 0;
+      const points = g ? g.armour[c.index] : 0;
       const tier = armourTier(points);
       const h = crowd.human(c.index);
       if (h && h.gearTier >= 0 && h.gearTier !== tier) crowd.setGear(c.index, KITS[this.looks[c.index].hoodie % KITS.length], tier);
@@ -1920,7 +1801,6 @@ export class FfaMode implements GameMode {
       },
       ...(this.best.text ? { play: this.best.text } : {}),
       trail: this.trail,
-      ...(this.dead ? { run: runResult(m.module<SurvivalModule>("survival")!, this.trace) } : {}),
     };
     this.sendBoards();
     this.host.sound.voice.say(r.won ? "victory" : "defeat", true);
@@ -1972,11 +1852,6 @@ export class FfaMode implements GameMode {
     h.hud.setFieldKit(false);
     h.rig.adsWant = 0;
     h.controls.setGuns(false);
-    if (this.dead) {
-      h.scene.remove(this.dead.group);
-      this.dead.dispose();
-      h.controls.setSurvival(false);
-    }
     this.modes6.dispose(this.src.match);
     if (this.treasure) {
       h.scene.remove(this.treasure.group);
@@ -2018,7 +1893,6 @@ export { MUTATOR_NAME };
 /** The announcer's first order of a match, by what the mode is. */
 function startLine(m: Match): LineId {
   if (m.module("treasure")) return "start_treasure";
-  if (m.module("survival")) return "start_generic";
   const f = m.module<FlagsRules>("flags");
   if (m.module("dropzones")) return "start_deliver";
   if (m.module("capture")) return "start_rally";

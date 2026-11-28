@@ -75,14 +75,8 @@ const GLOW: Partial<Record<ItemId, readonly [number, number, number]>> = {
   // v6 max (3.2): fire for strength, electric blue for speed.
   "strength-booster": [1.7, 0.42, 0.05],
   "speed-booster": [0.3, 0.85, 1.8],
-  bandage: [0.25, 1.35, 0.45],
-  medkit: [0.25, 1.35, 0.45],
   "med-kit": [0.25, 1.45, 0.5],
   "fools-gold": [1.5, 1.15, 0.2],
-  ammo: [1.35, 0.8, 0.2],
-  armour: [0.3, 0.65, 1.55],
-  battery: [1.3, 1.2, 0.2],
-  nv: [0.35, 1.4, 0.75],
 };
 const GLOW_DEFAULT = [0.2, 0.85, 1.25] as const;
 

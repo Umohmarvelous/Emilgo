@@ -3,7 +3,7 @@
 //   Offline (no server): the boards stand in both worlds where nothing else
 //   is (clear of every other solid, every road and every start, apart from
 //   each other), with stable ids, built the same every time, their solids on
-//   the end (Spooky World's gates still point at their own solids). The
+//   the end. The
 //   phone's side: Lagos Life never asks and never reports; a feed is checked
 //   field by field (http elsewhere than this machine, a bad id, a slideshow
 //   with no pictures: dropped); offline it plays the kept copy for a day,
@@ -19,7 +19,6 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import { buildNaijaWorld } from "../../src/maps/open/naija";
-import { buildSpookyWorld } from "../../src/maps/open/spooky";
 import { BOARD_DEPTH, faceOf } from "../../src/maps/open/billboards";
 import { adsUrl, checkFeed, fetchFeed, reportSeen } from "../../src/net/ads";
 import { Billboards, boardIds, type AdsBackend, type SeenRow } from "../src/ads";
@@ -32,15 +31,14 @@ function check(ok: boolean, label: string): void {
 
 console.log("the boards in the worlds:");
 const naija = buildNaijaWorld();
-const spooky = buildSpookyWorld();
-for (const L of [naija, spooky]) {
+for (const L of [naija]) {
   const boards = L.boards ?? [];
   const name = L.id;
-  check(boards.length >= (L === naija ? 10 : 6), `${name}: ${boards.length} boards`);
-  const pre = L === naija ? "nw" : "sw";
+  check(boards.length >= 10, `${name}: ${boards.length} boards`);
+  const pre = "nw";
   check(boards.every((b, i) => new RegExp(`^${pre}-\\d{2}$`).test(b.id) && (i === 0 || b.id > boards[i - 1].id)), `${name}: ids in order (${boards.map((b) => b.id.slice(3)).join(" ")})`);
   check(boards.some((b) => b.premium), `${name}: premium boards (${boards.filter((b) => b.premium).map((b) => b.id).join(", ")})`);
-  const again = (L === naija ? buildNaijaWorld() : buildSpookyWorld()).boards ?? [];
+  const again = buildNaijaWorld().boards ?? [];
   check(JSON.stringify(again) === JSON.stringify(boards), `${name}: built the same again`);
   // Their solids: two each, the last ones.
   const n = boards.length * 2;
@@ -91,16 +89,14 @@ for (const L of [naija, spooky]) {
   check(faces.every((f, i) => Math.abs(Math.hypot(f.nx, f.nz) - 1) < 1e-9 && f.y > boards[i].y), `${name}: each face is up on its pole, facing out`);
 }
 {
-  const run = spooky.run;
-  const ok = run.gates.every((g) => Math.hypot(spooky.solids[g.solid].x - g.x, spooky.solids[g.solid].z - g.z) < 3);
-  check(ok, `Spooky World: the ${run.gates.length} gates still point at their own solids`);
-  check(boardIds("naija-world")?.size === naija.boards?.length && boardIds("spooky-world")?.size === spooky.boards?.length && boardIds("nowhere") === null, "the server knows the same boards per map");
+  check(boardIds("naija-world")?.size === naija.boards?.length && boardIds("spooky-world") === null && boardIds("nowhere") === null, "the server knows the same boards per map");
   // The ad stack's list of boards (supabase/migrations/migration_game_billboards.sql) is the same list.
   const sql = new URL("../../../../supabase/migrations/migration_game_billboards.sql", import.meta.url);
   if (existsSync(sql)) {
     const text = readFileSync(sql, "utf8");
-    const rows = [...text.matchAll(/\('([a-z]{2}-\d{2})', '([a-z-]+)', '([a-z]+)', (TRUE|FALSE) ?, '/g)].map((m) => `${m[1]} ${m[2]} ${m[3]} ${m[4] === "TRUE"}`);
-    const game = [...(naija.boards ?? []).map((b) => `${b.id} naija-world ${b.kind} ${b.premium}`), ...(spooky.boards ?? []).map((b) => `${b.id} spooky-world ${b.kind} ${b.premium}`)];
+    // (v9: Dead Streets is gone; the migration's Spooky World rows stay in the database, unused.)
+    const rows = [...text.matchAll(/\('([a-z]{2}-\d{2})', '([a-z-]+)', '([a-z]+)', (TRUE|FALSE) ?, '/g)].map((m) => `${m[1]} ${m[2]} ${m[3]} ${m[4] === "TRUE"}`).filter((r) => r.includes(" naija-world "));
+    const game = (naija.boards ?? []).map((b) => `${b.id} naija-world ${b.kind} ${b.premium}`);
     check(JSON.stringify(rows) === JSON.stringify(game), `the ad stack lists the same ${game.length} boards (${rows.length} in the migration)`);
   } else check(false, "the billboards migration is where it should be");
 }
@@ -124,7 +120,7 @@ const good = {
 {
   const f = checkFeed(good, "naija-world");
   check(f?.ads.length === 2 && f.ads[1].premium && f.ads[0].cycle === 10, `a feed is checked field by field: 2 of 6 kept (${f?.ads.length})`);
-  check(checkFeed({ ...good, map: "spooky-world" }, "naija-world") === null, "a feed for another map is refused");
+  check(checkFeed({ ...good, map: "max-world" }, "naija-world") === null, "a feed for another map is refused");
   check(adsUrl("lagoslife", "wss://games.example", "naija-world") === null, "Lagos Life: no ads address at all");
   check(adsUrl("web", "wss://games.example", "naija-world") === "https://games.example/ads/v1/match?map=naija-world&host=web", "the web: our server's ads address");
   const mem = new Map<string, string>();
@@ -200,7 +196,7 @@ console.log("the server:");
   await bb.flush();
   check(recorded.length === 1 && recorded[0].length === 2 && bb.waiting().length === 0, "sent on, and the count starts again");
   const none = new Billboards(null, () => {});
-  const nf = (await none.feed("spooky-world", "emilgo")) as { status: number; body: { ads: unknown[]; tok: string } };
+  const nf = (await none.feed("max-world", "emilgo")) as { status: number; body: { ads: unknown[]; tok: string } };
   check(nf.status === 200 && nf.body.ads.length === 0 && !!nf.body.tok, "no ad stack: no creatives (house boards everywhere)");
 }
 
@@ -210,16 +206,16 @@ if (GAME) {
   const http = GAME.replace(/^ws/, "http").replace(/\/+$/, "");
   const ll = await fetch(`${http}/ads/v1/match?map=naija-world&host=lagoslife`);
   check(ll.status === 403, `GET for Lagos Life: ${ll.status}`);
-  const res = await fetch(`${http}/ads/v1/match?map=spooky-world&host=web`);
+  const res = await fetch(`${http}/ads/v1/match?map=max-world&host=web`);
   const body = (await res.json()) as { v: number; map: string; ads: unknown[]; tok: string };
-  check(res.status === 200 && body.v === 1 && body.map === "spooky-world" && Array.isArray(body.ads) && !!body.tok, `GET for the web: ${res.status}, ${body.ads?.length} creatives, a token`);
+  check(res.status === 200 && body.v === 1 && body.map === "max-world" && Array.isArray(body.ads) && !!body.tok, `GET for the web: ${res.status}, ${body.ads?.length} creatives, a token`);
   check(res.headers.get("access-control-allow-origin") === "*", "open CORS (no cookies, nothing about who)");
   const post = (b: unknown) => fetch(`${http}/ads/v1/seen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-  const r1 = await post({ v: 1, map: "spooky-world", host: "web", tok: body.tok, seen: [] });
+  const r1 = await post({ v: 1, map: "max-world", host: "web", tok: body.tok, seen: [] });
   check(r1.status === 204, `a report: ${r1.status}`);
-  const r2 = await post({ v: 1, map: "spooky-world", host: "web", tok: body.tok, seen: [] });
+  const r2 = await post({ v: 1, map: "max-world", host: "web", tok: body.tok, seen: [] });
   check(r2.status === 409, `the same token again: ${r2.status}`);
-  const r3 = await post({ v: 1, map: "spooky-world", host: "lagoslife", tok: body.tok, seen: [] });
+  const r3 = await post({ v: 1, map: "max-world", host: "lagoslife", tok: body.tok, seen: [] });
   check(r3.status === 403, `a Lagos Life report: ${r3.status}`);
   const m = (await (await fetch(`${http}/metrics`)).json()) as { ads?: { refused: number; feeds: number } };
   check(!!m.ads && m.ads.refused >= 2 && m.ads.feeds >= 1, `the metrics count it (${JSON.stringify(m.ads)})`);

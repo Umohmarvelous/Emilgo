@@ -14,7 +14,6 @@ export type ItemId =
   | "pepper-powder" | "megaphone" | "slipper" | "decoy-flag" | "talking-drum" | "aso-ebi"
   | "golden-slipper" | "zone-shield" | "jerrycan" | "danfo-key"
   | "zanku" | "shaku" | "odogwu" | "breakdance"
-  | "bandage" | "medkit" | "ammo" | "armour" | "battery" | "nv"
   | "titan-serum" | "map-print"
   // v6 max (3.2): the boosters, taken the moment you touch them.
   | "strength-booster" | "speed-booster"
@@ -42,8 +41,6 @@ export type ItemEffect =
   | { kind: "call" }
   /** The §10 items (Phase 6): what each does is in modules/gadgets.ts. */
   | { kind: "gadget" }
-  /** Dead Streets' (Phase 7): what each does is in modules/survival.ts. */
-  | { kind: "survival" }
   /** v5: one level of growth (config GROWTH): less damage taken, a fiercer look. */
   | { kind: "grow" }
   /** v5: the whole map, live, for `s` seconds; once a match. */
@@ -104,13 +101,6 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
   shaku: { ...def("shaku", "Shuffle Shield", "Shuffle Shield", "2 s nobody can knock you back, then 2 s slow", "2 seconds nobody fit push you, then 2 seconds slow", { kind: "gadget" }, false, "melee"), counter: { en: "Wait it out, then hit them while they're slow", pcm: "Wait make e finish, then hit dem as dem slow" } },
   odogwu: { ...def("odogwu", "Hero Pose", "Hero Pose", "At an objective: +10% for your squad for 4 s; you're rooted", "For objective: +10% for your squad for 4 seconds; you no fit move", { kind: "gadget" }, false, "melee"), counter: { en: "A posing body can't move: push them off it", pcm: "Person wey dey pose no fit move: push am comot" } },
   breakdance: { ...def("breakdance", "Breakdance Sweep", "Breakdance Sweep", "Trips everyone round you; you're Dazed after", "E go trip everybody round you; you go hang after", { kind: "gadget" }, false, "melee"), counter: { en: "Jump it, brace, or stand back and hit them after", pcm: "Jump am, brace, or stand far then hit dem after" } },
-  // Dead Streets' (Phase 7: modules/survival.ts).
-  bandage: def("bandage", "Bandage", "Bandage", "+25 health", "+25 health", { kind: "survival" }, false, "survival"),
-  medkit: def("medkit", "First-aid Kit", "First-aid Box", "+60 health", "+60 health", { kind: "survival" }, false, "survival"),
-  ammo: def("ammo", "Ammo Box", "Bullet Box", "+12 rounds", "+12 bullets", { kind: "survival" }, false, "survival"),
-  armour: def("armour", "Armour Plates", "Armour Plates", "+50 armour: takes half of every hit", "+50 armour: e go take half of every hit", { kind: "survival" }, false, "survival"),
-  battery: def("battery", "Battery", "Battery", "Fills your torch", "E go full your torch", { kind: "survival" }, false, "survival"),
-  nv: def("nv", "Night Vision", "Night Vision", "See in the dark for 60 s", "See for dark for 60 seconds", { kind: "survival" }, false, "survival"),
   // v5 (3.2): growth, and the Map Print.
   "titan-serum": { ...def("titan-serum", "Titan Serum", "Titan Serum", "Grow one level (to 3): you take less damage and look fiercer. Lost when you go down", "Grow one level (reach 3): bullet no go do you like before, you go look strong. E go go when you fall", { kind: "grow" }), counter: { en: "Shoot them more, or knock them down: they lose it all", pcm: "Shoot dem more, or knock dem down: everything go comot" } },
   "map-print": { ...def("map-print", "Map Print", "Map Print", "The whole map for 20 s: everyone and everything hidden, live. Once a match", "The whole map for 20 seconds: everybody and everything wey hide, live. Once for one match", { kind: "print", s: 20 }, true), counter: { en: "Keep moving: it shows where you are, not where you'll be", pcm: "Dey move: e dey show where you dey now, no be where you go reach" } },
@@ -140,7 +130,6 @@ export const LOOT_TABLES: Record<string, LootTable> = {
   // v7 (2.2, the owner: "players pick up health ... and use it when they are about to die outside of safe zone"): the Med Kit.
   "ffa-core": [["med-kit", 2.6], ["decoy-flag", 1.2], ["talking-drum", 2.4], ["aso-ebi", 1.6], ["titan-serum", 2], ["map-print", 0.5], ["strength-booster", 1.1], ["speed-booster", 1.3], ["fools-gold", 0.5]],
   airfall: [["med-kit", 1], ["fools-gold", 0.5], ["titan-serum", 1.4], ["map-print", 1], ["talking-drum", 0.5], ["strength-booster", 0.9], ["speed-booster", 0.9]],
-  "ds-core": [["bandage", 5], ["medkit", 1.5], ["ammo", 6], ["armour", 1.2], ["battery", 3], ["nv", 0.8]],
 };
 
 /**
