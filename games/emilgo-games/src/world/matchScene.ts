@@ -59,6 +59,8 @@ export class MatchScene {
   /** v6: the pickup light round whoever picks something up. */
   readonly pickFx: PickupFx;
   private readonly o: MatchSceneOptions;
+  /** v8 (B6): the match last drawn (the pickup FX's pose hook reads its bodies). */
+  private lastMatch: Match | null = null;
   /** Each body's beam, from its laser event to its fall. */
   private readonly beams = new Map<string, { fromYaw: number; lean: number }>();
   private beat = 0;
@@ -72,6 +74,13 @@ export class MatchScene {
     this.items = new ItemsView(o.tier);
     this.prints = new Footprints(o.ground);
     this.pickFx = new PickupFx(o.tier);
+    // v8 (B6): the orbit's absorption pose, once the scoop is done (standing still only: a running body keeps its
+    // stride); the fire skin through the suit's cracks.
+    this.pickFx.onAbsorb = (who) => {
+      const c = this.lastMatch?.contestants[who];
+      if (c && c.status === "alive" && Math.hypot(c.vx, c.vz) < 1.2) o.crowd.human(who)?.act("powerup");
+    };
+    this.pickFx.onSkin = (who, a, rgb, time) => o.crowd.setFx(who, 0, 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, a, time);
     // v5: no footprints (the owner: "remove foot prints that traces any player"). `prints` stays for its callers' wipes.
     this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group);
     this.laser.setViewport(innerHeight);
@@ -174,6 +183,7 @@ export class MatchScene {
    * and the objective line).
    */
   update(dt: number, m: Match, cam: Vector3, marks: MapMark[], extra?: { target: (NonNullable<PlayHudState["target"]> & { d: number }) | null; objective: string; car?: PlayHudState["car"]; smoke?: boolean; riddle?: PlayHudState["riddle"] }): { pin: ItemPin | null } {
+    this.lastMatch = m;
     const zone = m.module<ZoneModule>("zone");
     const items = m.module<ItemsModule>("items");
     const air = m.module<AirfallModule>("airfall");

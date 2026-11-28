@@ -28,14 +28,30 @@
 // second), a white-hot core in a halo of the item's colour; and sparks fly
 // off the charge and burst out at the snap (one more instanced draw, their
 // flight worked out in the vertex shader too).
+//
+// v8 (B6), the owner's four pickup FX (gyro and helix retired; STYLE_OF says
+// which item gets which):
+//   orbit   the original v6 orbit (the comets, no crackle) on the physical
+//           items; the body scoops, then (standing still) the absorption pose,
+//           and your own gets the 360° camera (ffa.ts, swingOf)
+//   spark   electricity along the body's contour, tight on the chest: short
+//           jagged arcs that crawl over the torso and jump to the shoulders
+//   fire    a fire skin: the suit's glowing cracks (crowd.setFx, through
+//           onSkin) and tongues of flame licking up off the body's surface
+//   glass   Glass Shatter: a crystal shell forms over the body, cracks from
+//           the chest out, bursts into shards that fly out, hang, and fly
+//           back into the chest (the shell: one more instanced draw)
 
 import {
   AdditiveBlending,
+  CapsuleGeometry,
   DoubleSide,
   Float32BufferAttribute,
   Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   ShaderMaterial,
   Vector3,
@@ -54,9 +70,16 @@ const SEG = 14;
 const SPARKS_BY_TIER = [10, 18, 28] as const;
 const MAX_SPARKS = 28;
 
-/** v7 (2.8): the orbit's design. */
-export type OrbitStyle = "vortex" | "gyro" | "helix" | "storm";
-const STYLE_CODE: Record<OrbitStyle, number> = { vortex: 0, gyro: 1, helix: 2, storm: 3 };
+/** v8 (B6): the four pickup FX. */
+export type OrbitStyle = "orbit" | "spark" | "fire" | "glass";
+const STYLE_CODE: Record<OrbitStyle, number> = { orbit: 0, spark: 1, fire: 2, glass: 3 };
+/** v8 (B6): Glass Shatter's beats (seconds): the shell formed, cracked through, and the shards back in the chest. */
+const GLASS_FORM = 0.4;
+const GLASS_BURST = 1.0;
+const GLASS_BACK = 1.62;
+/** v8 (B6): the orbit's absorption pose starts once the scoop is done; the 360° camera's length. */
+const ABSORB_AT = 0.45;
+export const PICK_SWING_S = 1.6;
 /** The orbit, then the snap into the chest, then the flash's fade (seconds). */
 const LIFE = 1.5;
 const SNAP = 0.2;
@@ -68,48 +91,30 @@ uniform float uTime;
 // position.x: 0 head … 1 tail along the streak; position.y: −1 / +1 across it.
 attribute vec4 aSeed;       // start angle, radius, spin (rad/s), weave (0..1)
 attribute vec4 aFx;         // start time, centre x, y, z
-attribute vec4 aColor;      // rgb, the design (0 vortex, 1 gyro, 2 helix, 3 storm)
+attribute vec4 aColor;      // rgb, the design (0 orbit, 1 spark, 2 fire, 3 glass)
 varying float vU;
 varying float vSide;
 varying float vA;
 varying vec3 vC;
+varying float vMode;
 
 const float LIFE = ${LIFE.toFixed(3)};
 const float SNAP = ${SNAP.toFixed(3)};
+const float G_BURST = ${GLASS_BURST.toFixed(3)};
+const float G_BACK = ${GLASS_BACK.toFixed(3)};
 
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 
-vec3 orbit(float t, vec4 s, float mode) {
+// The original orbit (v6): comets spiralling round the body, faster and faster, then snapping into the chest.
+vec3 orbit(float t, vec4 s) {
   float k = clamp((t - LIFE) / SNAP, 0.0, 1.0);
-  if (mode < 0.5) {
-    // A vortex: the spin speeds up as it goes.
-    float ang = s.x + s.z * t + sign(s.z) * 2.4 * t * t;
-    float r = s.y * (1.0 - 0.3 * smoothstep(0.0, LIFE, t)) * (1.0 - k * k);
-    float h = 0.75 * sin(t * (1.6 + s.w * 1.4) + s.w * 6.283) - 0.15;
-    float tilt = (s.w - 0.5) * 0.9;
-    h += sin(ang) * tilt * r;
-    h *= 1.0 - k;
-    return vec3(cos(ang) * r, h, sin(ang) * r);
-  }
-  if (mode < 1.5) {
-    // A gyroscope: three rings (by s.w), each on its own tilt, turning about the body as they climb to the chest.
-    float ring = floor(s.w * 2.999);
-    float ang = s.x + s.z * 1.3 * t;
-    float r = s.y * 1.25 * (1.0 - k * k);
-    vec3 p = vec3(cos(ang) * r, 0.0, sin(ang) * r);
-    float tx = 0.35 + ring * 0.55;
-    p = vec3(p.x, -p.z * sin(tx), p.z * cos(tx));
-    float ty = ring * 2.094 + t * (1.4 + ring * 0.5);
-    p = vec3(p.x * cos(ty) - p.z * sin(ty), p.y, p.x * sin(ty) + p.z * cos(ty));
-    p.y += mix(-0.95, 0.05, smoothstep(0.0, LIFE * 0.75, t)) * (1.0 - k);
-    return p;
-  }
-  // A helix: two strands (by s.w) climbing from the feet past the head, twisting.
-  float strand = step(0.5, s.w);
-  float y = mix(-1.05, 1.15, fract(s.x * 0.159 + t * 0.62));
-  float ang = strand * 3.1416 + y * 6.5 - t * 5.0;
-  float r = s.y * (0.9 + 0.25 * sin(y * 3.0)) * (1.0 - k * k);
-  return vec3(cos(ang) * r, y * (1.0 - k), sin(ang) * r);
+  float ang = s.x + s.z * t + sign(s.z) * 2.4 * t * t;
+  float r = s.y * (1.0 - 0.3 * smoothstep(0.0, LIFE, t)) * (1.0 - k * k);
+  float h = 0.75 * sin(t * (1.6 + s.w * 1.4) + s.w * 6.283) - 0.15;
+  float tilt = (s.w - 0.5) * 0.9;
+  h += sin(ang) * tilt * r;
+  h *= 1.0 - k;
+  return vec3(cos(ang) * r, h, sin(ang) * r);
 }
 
 void main() {
@@ -120,58 +125,89 @@ void main() {
   vec3 c = aFx.yzw;
   float k = clamp((age - LIFE) / SNAP, 0.0, 1.0);
   float a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(LIFE + SNAP * 0.7, LIFE + SNAP, age));
-  // A fresh noise ~28 times a second: the charge crackles and flickers.
   float tick = floor(uTime * 28.0);
   float id = aSeed.x * 17.0 + aSeed.w * 131.0;
   vec3 p;
   vec3 tang;
   float w;
-  float tr = age;
-  if (mode > 2.5) {
-    // Lightning: a bolt from one point round the body to another; it strikes again elsewhere ~8 times a second.
-    float strike = floor(age * (7.0 + aSeed.w * 4.0) + aSeed.w * 9.0);
+  if (mode < 0.5) {
+    // The orbit: each streak draws an arc of its own path (where the head was a moment ago). No crackle: the v6 look.
+    float tr = age - u * 0.3;
+    float tt = max(tr, 0.0);
+    p = c + orbit(tt, aSeed);
+    vec3 q = c + orbit(tt - 0.015, aSeed);
+    tang = p - q;
+    tang = length(tang) > 1e-5 ? normalize(tang) : vec3(0.0, 1.0, 0.0);
+    w = 0.085 * (1.0 - 0.65 * u) * mix(0.15, 1.0, smoothstep(0.0, 0.12, u));
+    a *= smoothstep(0.0, 0.04, tr);
+  } else if (mode < 1.5) {
+    // Electric spark: short jagged arcs along the body's contour, tight on the chest; each strikes again elsewhere
+    // ~14 times a second, crawling over the torso, now and then jumping out to a shoulder.
+    float strike = floor(age * (11.0 + aSeed.w * 6.0) + aSeed.w * 9.0);
     float h1 = hash(strike * 1.7 + id);
     float h2 = hash(strike * 3.1 + id * 0.7);
     float h3 = hash(strike * 5.3 + id * 1.3);
-    float rr = aSeed.y * 1.6 * (1.0 - k * k);
+    float rr = (0.15 + 0.08 * h1) * (1.0 - k * k);
     float a1 = h1 * 6.283;
-    float a2 = a1 + 1.2 + h2 * 2.5;
-    vec3 A = vec3(cos(a1) * rr, (h2 - 0.5) * 1.9, sin(a1) * rr) * (1.0 - k);
-    vec3 B = vec3(cos(a2) * rr * 0.6, (h3 - 0.5) * 1.6, sin(a2) * rr * 0.6) * (1.0 - k);
+    float a2 = a1 + (0.45 + h2 * 0.9) * (h3 > 0.5 ? 1.0 : -1.0);
+    float y1 = (h2 - 0.5) * 0.62;
+    float jump = step(0.82, h3);
+    float y2 = mix(y1 + (h3 - 0.5) * 0.3, 0.2, jump);
+    float r2 = mix(rr * (0.9 + 0.2 * h3), 0.36, jump);
+    vec3 A = vec3(cos(a1) * rr, y1, sin(a1) * rr * 0.75) * (1.0 - k);
+    vec3 B = vec3(cos(a2) * r2, y2, sin(a2) * r2 * 0.75) * (1.0 - k);
     p = c + mix(A, B, u);
     tang = normalize(B - A + vec3(1e-4));
     vec3 toCam0 = normalize(cameraPosition - p);
     vec3 n0 = normalize(cross(tang, toCam0) + vec3(1e-5));
-    // The jags: three octaves of noise across the bolt, pinned at its ends.
     float seg = floor(u * ${SEG}.0 + 0.5);
-    float j = (hash(seg + strike * 7.0 + id) - 0.5) * 0.22 + (hash(seg * 2.3 + tick + id) - 0.5) * 0.08;
+    float j = (hash(seg + strike * 7.0 + id) - 0.5) * 0.26 + (hash(seg * 2.3 + tick + id) - 0.5) * 0.1;
     p += n0 * j * sin(3.1416 * u) * length(B - A);
-    w = 0.03;
-    a *= 0.55 + 0.9 * hash(tick + id * 3.0);
-    tr = age;
+    w = 0.026;
+    a *= 0.8 + 1.0 * hash(tick + id * 3.0);
+  } else if (mode < 2.5) {
+    // Fire skin: tongues of flame licking up off the body's surface, each born low, rising and thinning, again and
+    // again (the suit's glowing cracks come with it: onSkin).
+    float ph = fract(age * 2.3 + aSeed.w * 5.0);
+    float r = 0.17 + fract(aSeed.w * 7.1) * 0.09;
+    float hb = mix(-1.05, 0.5, fract(aSeed.w * 3.3 + aSeed.x * 0.11));
+    float L = 0.34 * (1.0 - ph * 0.4);
+    float ang = aSeed.x;
+    p = c + vec3(cos(ang) * r, hb + ph * 0.28 + u * L, sin(ang) * r);
+    p.x += sin(u * 6.0 + age * 14.0 + id) * 0.03 * u;
+    p.z += cos(u * 5.0 + age * 12.0 + id) * 0.03 * u;
+    tang = vec3(0.0, 1.0, 0.0);
+    w = 0.09 * (1.0 - u * 0.85) * sin(3.1416 * ph);
+    a *= smoothstep(0.0, 0.25, age) * (1.0 - smoothstep(1.25, LIFE + SNAP, age)) * (0.8 + 0.4 * hash(tick + id));
   } else {
-    // The trail: where the head was a moment ago, so each streak draws an arc of its own path (the gyro's longer).
-    float trail = mode > 0.5 && mode < 1.5 ? 0.55 : 0.3;
-    tr = age - u * trail;
-    float tt = max(tr, 0.0);
-    p = c + orbit(tt, aSeed, mode);
-    vec3 q = c + orbit(tt - 0.015, aSeed, mode);
-    tang = p - q;
-    tang = length(tang) > 1e-5 ? normalize(tang) : vec3(0.0, 1.0, 0.0);
-    // A comet: pointed at the head, widest just behind it, narrowing to the tail (the gyro's rings even).
-    w = mode > 0.5 && mode < 1.5 ? 0.055 * (1.0 - 0.4 * u) : 0.085 * (1.0 - 0.65 * u) * mix(0.15, 1.0, smoothstep(0.0, 0.12, u));
-    a *= smoothstep(0.0, 0.04, tr) * (0.75 + 0.5 * hash(tick + id));
+    // Glass Shatter: the shards. Hidden till the shell bursts; out from its surface, tumbling, slowing and falling;
+    // then drawn back into the chest, faster and faster.
+    float a0 = aSeed.x;
+    float hy = (aSeed.w - 0.5) * 1.55 - 0.3;
+    vec3 P0 = vec3(cos(a0) * 0.42, hy, sin(a0) * 0.42);
+    vec3 dir = normalize(vec3(cos(a0), 0.35 + aSeed.w * 0.5, sin(a0)));
+    float sp = 2.2 + fract(aSeed.w * 9.7) * 2.2;
+    float to = G_BURST + 0.32;
+    float t1 = clamp(age - G_BURST, 0.0, to - G_BURST);
+    vec3 out1 = P0 + dir * sp * t1 * (1.0 - t1 * 0.9) + vec3(0.0, -2.2, 0.0) * t1 * t1;
+    float back = clamp((age - to) / (G_BACK - to), 0.0, 1.0);
+    vec3 P = mix(out1, vec3(0.0), back * back);
+    p = c + P;
+    float spin = age * (7.0 + aSeed.w * 6.0) + id;
+    tang = normalize(vec3(cos(spin), sin(spin * 1.3) * 0.8, sin(spin)));
+    p += tang * (u - 0.5) * (0.09 + fract(aSeed.w * 4.3) * 0.08);
+    w = 0.05 * (1.0 - u);
+    a *= step(G_BURST, age) * (1.0 - smoothstep(G_BACK - 0.05, G_BACK + 0.04, age)) * (0.7 + 0.6 * hash(floor(spin * 2.0) + id));
   }
   vec3 toCam = normalize(cameraPosition - p);
   vec3 across = cross(tang, toCam);
   across = length(across) > 1e-5 ? normalize(across) : vec3(1.0, 0.0, 0.0);
-  // The crackle: every streak trembles across itself (not at its head).
-  if (mode < 2.5) p += across * (hash(floor(u * ${SEG}.0) + tick * 1.3 + id) - 0.5) * 0.07 * u;
   p += across * side * w;
   vU = u;
   vSide = side;
   vC = aColor.rgb;
-  vA = a * (1.0 + 1.5 * k);
+  vMode = mode;
+  vA = a * (mode < 0.5 ? 1.0 + 1.5 * k : 1.0);
   // An unused or finished streak (the whole ribbon at once, never a single vertex): behind the camera, nothing drawn.
   gl_Position = a <= 0.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
@@ -181,13 +217,81 @@ varying float vU;
 varying float vSide;
 varying float vA;
 varying vec3 vC;
+varying float vMode;
 void main() {
   float core = exp(-vSide * vSide * 14.0);
   float halo = (1.0 - vSide * vSide) * 0.35;
-  float tail = pow(1.0 - vU * 0.85, 0.8);
-  float k = tail * vA;
-  // A white-hot core (a touch of electric blue in it) inside the item's colour.
-  gl_FragColor = vec4(vC * (core * 1.7 + halo) * k + vec3(0.85, 0.92, 1.0) * core * core * k * 0.75, 1.0);
+  vec3 c;
+  if (vMode > 1.5 && vMode < 2.5) {
+    // Flame: white-yellow at its root, the fire's colour up the tongue, dark red at the tip.
+    vec3 fire = mix(vec3(1.0, 0.95, 0.7), mix(vC, vec3(0.6, 0.06, 0.0), smoothstep(0.5, 1.0, vU)), smoothstep(0.0, 0.55, vU));
+    c = fire * (core * 1.5 + halo * 1.3) * vA;
+  } else if (vMode > 2.5) {
+    // A shard of glass: a cold glint with a touch of the item's colour.
+    c = (vec3(0.8, 0.93, 1.0) * core * 1.6 + vC * halo) * vA;
+  } else {
+    float tail = vMode < 0.5 ? pow(1.0 - vU * 0.85, 0.8) : 1.0;
+    float k = tail * vA;
+    // A white-hot core (a touch of electric blue in it) inside the item's colour.
+    c = vC * (core * 1.7 + halo) * k + vec3(0.85, 0.92, 1.0) * core * core * k * (vMode > 0.5 ? 1.3 : 0.75);
+  }
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+// v8 (B6): Glass Shatter's crystal shell over the body: it forms (in from a little larger), facets catching the
+// light, cracks spreading from the chest, then gone the moment it bursts (the shards are the streaks).
+const SHELL_VERT = /* glsl */ `
+attribute float aStart;
+attribute vec3 aCol;
+varying vec3 vW;
+varying vec3 vO;
+varying float vAge;
+varying vec3 vC;
+uniform float uTime;
+void main() {
+  vAge = uTime - aStart;
+  vC = aCol;
+  vO = position;
+  float form = smoothstep(0.0, ${GLASS_FORM.toFixed(3)}, vAge);
+  vec3 p = position * mix(1.18, 1.0, form);
+  vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
+  vW = w.xyz;
+  float on = step(0.0, vAge) * step(vAge, ${GLASS_BURST.toFixed(3)});
+  gl_Position = on <= 0.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * w;
+}`;
+
+const SHELL_FRAG = /* glsl */ `
+varying vec3 vW;
+varying vec3 vO;
+varying float vAge;
+varying vec3 vC;
+vec2 h2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+float edges(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = g + h2(i + g) - f;
+    float d = dot(o, o);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return sqrt(d2) - sqrt(d1);
+}
+void main() {
+  // Facets: the face's own normal (flat), so the crystal catches the light plane by plane.
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  vec3 v = normalize(cameraPosition - vW);
+  float fres = pow(1.0 - abs(dot(n, v)), 2.2);
+  float form = smoothstep(0.0, ${GLASS_FORM.toFixed(3)}, vAge);
+  // The cracks: cell edges on the shell (round it, up it), spreading from the chest as the burst nears.
+  float crack = smoothstep(${GLASS_FORM.toFixed(3)}, ${GLASS_BURST.toFixed(3)}, vAge);
+  vec2 cyl = vec2(atan(vO.z, vO.x) * 1.6, vO.y * 2.6);
+  float e = 1.0 - smoothstep(0.0, 0.05, edges(cyl * 1.4));
+  float reach = 1.0 - smoothstep(crack * 1.4 - 0.15, crack * 1.4, length(vec2(vO.x, vO.y - 0.35)));
+  float glint = pow(max(0.0, dot(reflect(-v, n), normalize(vec3(0.4, 1.0, 0.3)))), 24.0);
+  vec3 c = vec3(0.7, 0.88, 1.0) * (0.06 + fres * 0.75) + vC * fres * 0.25 + vec3(glint * 0.8) + vec3(0.95, 1.0, 1.0) * e * reach * 1.6;
+  float flash = smoothstep(${GLASS_BURST.toFixed(3)} - 0.08, ${GLASS_BURST.toFixed(3)}, vAge);
+  gl_FragColor = vec4((c + vec3(flash * 0.8)) * form, 1.0);
 }`;
 
 /**
@@ -292,15 +396,29 @@ interface Fx {
   /** The body it follows (−1: none). */
   who: number;
   start: number;
+  /** v8 (B6): its design, its colour; the orbit's absorption pose started; the fire skin showing. */
+  style: OrbitStyle;
+  rgb: readonly [number, number, number];
+  absorbed: boolean;
+  skin: boolean;
 }
 
-/** v7 (2.8): each item's own design (any other: by its name). */
+/** v8 (B6): the fire skin's colour (the suit's cracks), whatever the item. */
+const FIRE_RGB = [1.0, 0.42, 0.08] as const;
+const _shellM = new Matrix4();
+
+/**
+ * v8 (B6): which of the four each item gets (any other: by its name). The orbit for what changes the body (the
+ * physical items); sparks for the electric and the gear; fire for what burns, stings or blasts; Glass Shatter for
+ * the tricks and disguises.
+ */
 const STYLE_OF: Readonly<Record<string, OrbitStyle>> = {
-  "med-kit": "helix", medkit: "helix", nv: "helix", "titan-serum": "helix",
-  ammo: "gyro", armour: "gyro", "map-print": "gyro",
-  battery: "storm", "strength-booster": "storm", "speed-booster": "storm",
+  "med-kit": "orbit", medkit: "orbit", "titan-serum": "orbit", armour: "orbit", shaku: "orbit", odogwu: "orbit", breakdance: "orbit", zanku: "orbit",
+  battery: "spark", ammo: "spark", "map-print": "spark", "talking-drum": "spark", nv: "spark",
+  "pepper-powder": "fire", megaphone: "fire", "smoke-pot": "fire", "banana-peel": "fire",
+  "aso-ebi": "glass", "decoy-flag": "glass", "fools-gold": "glass",
 };
-const STYLES: readonly OrbitStyle[] = ["vortex", "gyro", "helix", "storm"];
+const STYLES: readonly OrbitStyle[] = ["orbit", "spark", "fire", "glass"];
 
 /** v7 (2.8): an item's orbit design. */
 export function styleOf(kind: string): OrbitStyle {
@@ -329,7 +447,16 @@ export class PickupFx {
   private readonly pCol: InstancedBufferAttribute;
   private readonly per: number;
   private readonly perSpark: number;
-  private readonly slots: Fx[] = Array.from({ length: MAX_FX }, () => ({ who: -1, start: -99 }));
+  private readonly slots: Fx[] = Array.from({ length: MAX_FX }, () => ({ who: -1, start: -99, style: "orbit" as OrbitStyle, rgb: [1, 1, 1] as const, absorbed: true, skin: false }));
+  /** v8 (B6): Glass Shatter's crystal shells, one a slot. */
+  private readonly shells: InstancedMesh;
+  private readonly shellStart: InstancedBufferAttribute;
+  private readonly shellCol: InstancedBufferAttribute;
+  private readonly shellMat: ShaderMaterial;
+  /** v8 (B6): the orbit's scoop is done: the body's absorption pose (matchScene: only standing still). */
+  onAbsorb: (who: number) => void = () => {};
+  /** v8 (B6): the fire skin on a body: how strongly (0 at the end), in its colour (crowd.setFx). */
+  onSkin: (who: number, a: number, rgb: readonly [number, number, number], time: number) => void = () => {};
   private time = 0;
   private readonly at = new Vector3();
 
@@ -384,6 +511,28 @@ export class PickupFx {
     this.sparks.visible = false;
     this.sparks.renderOrder = 5;
     this.group.add(this.sparks);
+    // v8 (B6): the crystal shells.
+    {
+      const geo = new CapsuleGeometry(0.4, 1.1, 3, 12);
+      this.shellStart = new InstancedBufferAttribute(new Float32Array(MAX_FX).fill(-99), 1);
+      this.shellCol = new InstancedBufferAttribute(new Float32Array(MAX_FX * 3), 3);
+      geo.setAttribute("aStart", this.shellStart);
+      geo.setAttribute("aCol", this.shellCol);
+      this.shellMat = new ShaderMaterial({
+        uniforms: { uTime: { value: 0 } },
+        vertexShader: SHELL_VERT,
+        fragmentShader: SHELL_FRAG,
+        blending: AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      this.shells = new InstancedMesh(geo, this.shellMat, MAX_FX);
+      this.shells.frustumCulled = false;
+      this.shells.visible = false;
+      this.shells.renderOrder = 5;
+      this.group.add(this.shells);
+    }
     if (tier > 0) {
       const q = quadGeometry();
       this.fFx = new InstancedBufferAttribute(new Float32Array(MAX_FX * 4).fill(-99), 4);
@@ -419,10 +568,10 @@ export class PickupFx {
    * `power` (a booster's rise): a vortex: twice the streaks (two slots), wider and faster. v7: `style`, the design
    * (styleOf the item); a booster's rise is a storm round a vortex.
    */
-  spawn(who: number, rgb: readonly [number, number, number], power = false, style: OrbitStyle = "vortex"): void {
+  spawn(who: number, rgb: readonly [number, number, number], power = false, style: OrbitStyle = "orbit"): void {
     if (power) {
-      this.one(who, rgb, 1.25, 1.6, "vortex");
-      this.one(who, rgb, 0.85, 2.1, "storm");
+      this.one(who, rgb, 1.25, 1.6, "orbit");
+      this.one(who, rgb, 0.85, 2.1, "spark");
       return;
     }
     this.one(who, rgb, 1, 1, style);
@@ -433,14 +582,25 @@ export class PickupFx {
     let k = 0;
     for (let i = 1; i < MAX_FX; i++) if (this.slots[i].start < this.slots[k].start) k = i;
     const s = this.slots[k];
+    if (s.skin && s.who >= 0) this.onSkin(s.who, 0, FIRE_RGB, this.time);
     s.who = who;
     s.start = this.time;
+    s.style = style;
+    s.rgb = rgb;
+    s.absorbed = style !== "orbit";
+    s.skin = false;
     const mode = STYLE_CODE[style];
+    (this.shellStart.array as Float32Array)[k] = style === "glass" ? this.time : -99;
+    const sc = this.shellCol.array as Float32Array;
+    sc[k * 3] = rgb[0];
+    sc[k * 3 + 1] = rgb[1];
+    sc[k * 3 + 2] = rgb[2];
+    this.shellStart.needsUpdate = this.shellCol.needsUpdate = true;
     const seed = this.seed.array as Float32Array;
     const col = this.col.array as Float32Array;
     const fx = this.fx.array as Float32Array;
-    // A storm needs fewer, brighter bolts; the gyro's three rings share the streaks.
-    const per = mode === 3 ? Math.max(5, Math.round(this.per * 0.6)) : this.per;
+    // Sparks need fewer, brighter arcs.
+    const per = mode === 1 ? Math.max(6, Math.round(this.per * 0.7)) : this.per;
     for (let j = 0; j < MAX_STREAKS; j++) {
       const i = k * MAX_STREAKS + j;
       const on = j < per;
@@ -448,13 +608,14 @@ export class PickupFx {
       seed[i * 4 + 1] = (0.3 + Math.random() * 0.22) * wide;
       // Most turn one way (a vortex), a few the other (the weave).
       seed[i * 4 + 2] = (j % 4 === 3 ? -1 : 1) * (4 + Math.random() * 2.5) * fast;
-      // The gyro's ring and the helix's strand come from the weave: spread them evenly.
-      seed[i * 4 + 3] = mode === 1 ? ((j % 3) + 0.5) / 3 : mode === 2 ? (j % 2) * 0.5 + 0.25 : Math.random();
-      // Some streaks whiter, some deeper: the colour breathes.
+      // The fire's tongues and the glass's shards spread evenly up the body (the weave); the rest at random.
+      seed[i * 4 + 3] = mode >= 2 ? (j + Math.random() * 0.8) / per : Math.random();
+      // Some streaks whiter, some deeper: the colour breathes. (The fire is the fire's colour.)
       const w = 0.75 + Math.random() * 0.5;
-      col[i * 4] = rgb[0] * w;
-      col[i * 4 + 1] = rgb[1] * w;
-      col[i * 4 + 2] = rgb[2] * w;
+      const base = mode === 2 ? FIRE_RGB : rgb;
+      col[i * 4] = base[0] * w;
+      col[i * 4 + 1] = base[1] * w;
+      col[i * 4 + 2] = base[2] * w;
       col[i * 4 + 3] = mode;
       fx[i * 4] = on ? this.time : -99;
     }
@@ -491,6 +652,8 @@ export class PickupFx {
     this.time += dt;
     this.sMat.uniforms.uTime.value = this.time;
     this.pMat.uniforms.uTime.value = this.time;
+    this.shellMat.uniforms.uTime.value = this.time;
+    let glass = false;
     if (this.fMat) this.fMat.uniforms.uTime.value = this.time;
     let live = false;
     const fx = this.fx.array as Float32Array;
@@ -499,12 +662,29 @@ export class PickupFx {
     for (let k = 0; k < MAX_FX; k++) {
       const s = this.slots[k];
       if (s.who < 0) continue;
-      if (this.time - s.start > PICKUP_FX_SECONDS + 0.3) {
+      const age = this.time - s.start;
+      if (age > PICKUP_FX_SECONDS + 0.3) {
+        if (s.skin) this.onSkin(s.who, 0, FIRE_RGB, this.time);
+        s.skin = false;
         s.who = -1;
         continue;
       }
       if (!chest(s.who, this.at)) continue;
       live = true;
+      // v8 (B6): the orbit's absorption pose; the fire skin on the suit; the glass shell over the body.
+      if (!s.absorbed && age >= ABSORB_AT) {
+        s.absorbed = true;
+        this.onAbsorb(s.who);
+      }
+      if (s.style === "fire") {
+        const a = Math.min(1, age / 0.25) * (1 - Math.min(1, Math.max(0, (age - 1.3) / 0.45)));
+        this.onSkin(s.who, a, FIRE_RGB, this.time);
+        s.skin = a > 0;
+      }
+      if (s.style === "glass" && age <= GLASS_BURST + 0.05) {
+        glass = true;
+        this.shells.setMatrixAt(k, _shellM.makeTranslation(this.at.x, this.at.y - 0.35, this.at.z));
+      }
       for (let j = 0; j < MAX_STREAKS; j++) {
         const i = (k * MAX_STREAKS + j) * 4;
         fx[i + 1] = this.at.x;
@@ -530,10 +710,25 @@ export class PickupFx {
     }
     this.streaks.visible = live;
     this.sparks.visible = live;
+    this.shells.visible = glass;
+    if (glass) this.shells.instanceMatrix.needsUpdate = true;
     if (this.flash) this.flash.visible = live;
   }
 
+  /** v8 (B6): your orbit pickup's 360° camera: seconds into it (−1: none, or not the orbit). */
+  swingOf(who: number): number {
+    let best = -1;
+    for (const s of this.slots) {
+      if (s.who !== who || s.style !== "orbit") continue;
+      const age = this.time - s.start;
+      if (age >= 0 && age <= PICK_SWING_S && (best < 0 || age < best)) best = age;
+    }
+    return best;
+  }
+
   dispose(): void {
+    this.shells.geometry.dispose();
+    this.shellMat.dispose();
     this.streaks.geometry.dispose();
     this.sMat.dispose();
     this.sparks.geometry.dispose();

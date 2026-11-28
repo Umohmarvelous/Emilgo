@@ -69,6 +69,7 @@ import { ModesView } from "../world/modesView";
 import { TreasureView } from "../world/treasure";
 import { GrowthView } from "../world/growth";
 import { PEAK_S, POWER_CSS, PowerView, RISE_SECONDS, SLOW_S } from "../world/power";
+import { PICK_SWING_S } from "../world/pickupFx";
 import { WaterFx } from "../world/water";
 import { VehicleView } from "../world/vehicles";
 import type { GameMode, ModeHost, ModeResult } from "./types";
@@ -184,6 +185,8 @@ export class FfaMode implements GameMode {
   /** v6 max: your rise's camera: where it started (yaw, arm), or null. */
   /** v8 (B5): your rise's shot: the side of you it films from (a heading), chosen clear of walls at the start. */
   private powerCam: { dir: number } | null = null;
+  /** v8 (B6): your orbit pickup's 360° camera (the rig's yaw, arm and pitch to come back to), when you stood still. */
+  private pickCam: { yaw: number; arm: number; pitch: number } | null = null;
   private printOpened = false;
   /** The announcer's last look: seconds left, and whether you were outside the circle. */
   private lastLeft = Infinity;
@@ -652,7 +655,7 @@ export class FfaMode implements GameMode {
     // v8 (B5): your rise: you stop and strike the pose; the controls wait until the camera is nearly back.
     const rising = (() => {
       const r = this.power.riseOf(me.index);
-      return r >= 0 && r < RISE_SECONDS - 0.3;
+      return (r >= 0 && r < RISE_SECONDS - 0.3) || !!this.pickCam;
     })();
     if (live && rising) {
       src.setInput(0, 0);
@@ -1118,8 +1121,26 @@ export class FfaMode implements GameMode {
     // v8 (B5): your rise is a cinematic (powerShot, after the rig): the rig keeps following you behind it, untouched,
     // so the way back has nothing to snap to. Your look waits till it's done.
     const rise = !kc && me.status === "alive" && !h.rig.firstPerson ? this.power.riseOf(me.index) : -1;
+    // v8 (B6): your orbit pickup (the physical items), standing still: the camera swings once round you, in and up,
+    // and settles back where it was (a full turn: no snap); your look and your steps wait.
+    const swing = rise < 0 && !kc && me.status === "alive" && !h.rig.firstPerson ? this.ms.pickFx.swingOf(me.index) : -1;
+    if (swing >= 0 && !this.pickCam && swing < 0.1 && Math.hypot(me.vx, me.vz) < 1.2 && !c.ads) this.pickCam = { yaw: h.rig.yaw, arm: h.rig.arm, pitch: h.rig.pitch };
+    if (this.pickCam && (swing < 0 || swing > PICK_SWING_S)) {
+      h.rig.yaw = this.pickCam.yaw;
+      h.rig.arm = this.pickCam.arm;
+      h.rig.pitch = this.pickCam.pitch;
+      this.pickCam = null;
+    }
     if (rise >= 0 && rise <= RISE_SECONDS) {
       if (!this.powerCam) this.powerCam = { dir: this.shotDir(m, me) };
+      h.rig.adsWant = 0;
+    } else if (this.pickCam && swing >= 0) {
+      const u = swing / PICK_SWING_S;
+      const e = 0.5 - 0.5 * Math.cos(Math.PI * u);
+      const bump = Math.sin(Math.PI * u);
+      h.rig.yaw = this.pickCam.yaw + e * Math.PI * 2;
+      h.rig.pitch = this.pickCam.pitch - 0.18 * bump;
+      h.rig.arm = this.pickCam.arm * (1 - 0.35 * bump);
       h.rig.adsWant = 0;
     } else {
       this.powerCam = null;
