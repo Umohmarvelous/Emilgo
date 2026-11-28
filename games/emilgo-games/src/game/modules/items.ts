@@ -94,7 +94,8 @@ export class ItemsModule implements RuleModule {
   }
 
   private scatter(m: Match): void {
-    const loot = builtLoot(this.table, (id) => m.module(id) !== null);
+    // (v9: "vehicles" there only for the boats doesn't bring the car items.)
+    const loot = builtLoot(this.table, (id) => (id === "vehicles" ? !!m.module<VehiclesModule>("vehicles")?.roads : m.module(id) !== null));
     if (!loot.length || this.density <= 0) return;
     const rng = m.rng("items");
     const reach = m.reach;

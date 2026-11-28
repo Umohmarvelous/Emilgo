@@ -12,7 +12,7 @@ import type { Contestant } from "../../src/game/core/body";
 import { Match, settingsOf, type MatchSettings } from "../../src/game/core/match";
 import type { MatchEvent } from "../../src/game/core/module";
 import { Space } from "../../src/game/core/space";
-import { carPoint, doorPoint, type Car } from "../../src/game/modules/drive";
+import { carPoint, doorPoint, waterAt, type Car } from "../../src/game/modules/drive";
 import type { FlagsModule } from "../../src/game/modules/flags";
 import type { ItemsModule } from "../../src/game/modules/items";
 import type { MeleeModule } from "../../src/game/modules/melee";
@@ -128,17 +128,19 @@ const LANE: [number, number] = [8, -92];
 console.log("where they start:");
 {
   const m = newMatch(3, mode("find-the-flag"));
-  const v = veh(m);
+  // (v9: the boats moored on the river are counted apart: road cars here.)
+  const road = (vm: VehiclesModule) => ({ cars: vm.cars.filter((c) => c.kind !== "boat") });
+  const v = road(veh(m));
   check(v.cars.length === 2, `12 people: ${v.cars.length} cars (2 from 8 people up)`);
   const m6 = newMatch(4, mode("find-the-flag"), 6);
-  check(veh(m6).cars.length === 1, `6 people: ${veh(m6).cars.length} car`);
+  check(road(veh(m6)).cars.length === 1, `6 people: ${road(veh(m6)).cars.length} car`);
   let cx = 0;
   let cz = 0;
   for (const [x, z] of world.spawns) {
     cx += x / world.spawns.length;
     cz += z / world.spawns.length;
   }
-  const far = [...v.cars, ...veh(m6).cars].every((c) => Math.hypot(c.x - cx, c.z - cz) >= VEHICLES.far);
+  const far = [...v.cars, ...road(veh(m6)).cars].every((c) => Math.hypot(c.x - cx, c.z - cz) >= VEHICLES.far);
   check(far, `parked far from the middle of the starts (≥ ${VEHICLES.far} m: ${v.cars.map((c) => Math.round(Math.hypot(c.x - cx, c.z - cz))).join(", ")} m)`);
   const onRoad = v.cars.every((c) => world.roads!.some((r) => {
     const len2 = (r.x1 - r.x0) ** 2 + (r.z1 - r.z0) ** 2;
@@ -147,7 +149,7 @@ console.log("where they start:");
   }));
   check(onRoad && v.cars.every((c) => Math.abs(c.h) < 0.35), "on a road, on flat ground");
   const seeds = new Set<string>();
-  for (let s = 0; s < 6; s++) seeds.add(veh(newMatch(100 + s, mode("find-the-flag"))).cars.map((c) => c.kind).join());
+  for (let s = 0; s < 6; s++) seeds.add(road(veh(newMatch(100 + s, mode("find-the-flag")))).cars.map((c) => c.kind).join());
   check(seeds.size > 1, `the seed picks the kinds (${[...seeds].join(" | ")})`);
   check(!newMatch(5, mode("flag-duel"), 4).module("vehicles"), "the staked Flag Duel has none");
   check(world.fuel!.length === 6, `${world.fuel!.length} fuel boys by the roads`);
@@ -496,6 +498,69 @@ console.log("with a flag:");
 }
 
 // ── The phone's copy ──
+
+console.log("boats (v9):");
+{
+  const docks = world.docks ?? [];
+  check(docks.length >= 1, `boats moored on the river (${docks.length})`);
+  const m = newMatch(5, bare());
+  toPlay(m);
+  const boat = veh(m).cars.find((c) => c.kind === "boat");
+  check(!!boat, "a boat in the match, afloat");
+  if (boat) {
+    clear(m, ["p0"]);
+    const [dx, dz] = doorPoint(boat, 0);
+    check(!space.floorAt(dx, dz, 0.3).deep, "its driver's door is on the bank");
+    const p = put(m, "p0", dx, dz);
+    tap(m, "p0");
+    runFor(m, 0.05);
+    check(boat.seats[0] === p.index, "stepped aboard from the bank, at the helm");
+    // Off along the river: it goes, and stays on the water.
+    const x0 = boat.x;
+    const z0 = boat.z;
+    let wet = true;
+    let top = 0;
+    runFor(m, 2.5, [], () => {
+      p.inX = Math.sin(boat.heading);
+      p.inZ = Math.cos(boat.heading);
+      if (waterAt(space, boat.x, boat.z, boat.h + 0.3) === null) wet = false;
+      top = Math.max(top, boat.speed);
+    });
+    check(Math.hypot(boat.x - x0, boat.z - z0) > 8 && wet, `under way along the river, afloat (${Math.hypot(boat.x - x0, boat.z - z0).toFixed(1)} m, top ${top.toFixed(1)} m/s)`);
+    // At the bank: it runs aground at the edge, never onto the land.
+    const hd = boat.heading;
+    runFor(m, 3, [], () => {
+      p.inX = -Math.cos(hd);
+      p.inZ = Math.sin(hd);
+      if (waterAt(space, boat.x, boat.z, boat.h + 0.3) === null) wet = false;
+    });
+    p.inX = p.inZ = 0;
+    runFor(m, 1.5);
+    check(wet, "steered at the bank, it stops at the water's edge");
+    // Mid-river nobody gets out (the water); by the bank you step off onto dry ground.
+    const rv = layout.rivers[0];
+    const [mx, mz] = rv.pts[1];
+    const keep = [boat.x, boat.z, boat.h, boat.heading];
+    boat.x = mx;
+    boat.z = mz;
+    boat.h = waterAt(space, mx, mz, 0.3) ?? boat.h;
+    boat.speed = 0;
+    tap(m, "p0");
+    runFor(m, 0.05);
+    check(boat.seats[0] === p.index, "mid-river: no getting out into the water");
+    [boat.x, boat.z, boat.h, boat.heading] = keep;
+    boat.speed = 0;
+    // Back alongside a bank (the dock), and out.
+    const d0 = docks.reduce((a, b) => (Math.hypot(b.x - boat.x, b.z - boat.z) < Math.hypot(a.x - boat.x, a.z - boat.z) ? b : a));
+    boat.x = d0.x;
+    boat.z = d0.z;
+    boat.heading = d0.hd;
+    boat.h = waterAt(space, d0.x, d0.z, 0.3) ?? boat.h;
+    tap(m, "p0");
+    runFor(m, 0.1);
+    check(boat.seats[0] < 0 && !space.floorAt(p.x, p.z, p.h + 0.3).deep && p.h > -0.05, `alongside the bank: out onto dry ground (h ${p.h.toFixed(2)})`);
+  }
+}
 
 console.log("the phone's copy (mirror):");
 {

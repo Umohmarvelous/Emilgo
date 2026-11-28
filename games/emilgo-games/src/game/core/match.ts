@@ -74,6 +74,8 @@ export interface MatchWorld {
   readonly roads?: readonly { x0: number; z0: number; x1: number; z1: number; w: number }[];
   /** The fuel boys' stands by the roadside (a car stopped beside one gets a top-up, once a match each). */
   readonly fuel?: readonly { x: number; z: number; rot: number }[];
+  /** v9: where boats lie moored (on the water against a bank, the driver's side to the land): maps/open/matchWorld.ts. */
+  readonly docks?: readonly { x: number; z: number; hd: number }[];
   /** Compound Wars: the courtyard's rooms and their doorways. */
   readonly rooms?: readonly CourtRoom[];
   /** The named places (landmarks and areas) by id: Riddles of the Elders' answers. */
@@ -113,8 +115,9 @@ export function envOf(mu: Mutator | undefined): MoveEnv {
 /** A mode's settings, Ranked or not ("module.key" overrides; "respawn.on"). */
 export function settingsOf(def: Pick<ModeDef, "time" | "respawn" | "modules" | "ranked">, ranked = false, mutator?: Mutator): MatchSettings {
   const modules = JSON.parse(JSON.stringify(def.modules)) as MatchSettings["modules"];
-  // v6: vehicles are off in every mode (config FEATURES.vehicles).
-  if (!FEATURES.vehicles) delete modules.vehicles;
+  // v6: road vehicles are off in every mode (config FEATURES.vehicles). v9: the module stays for the boats, in every
+  // mode (no road cars: count 0); the items that need a car stay out of the loot (ItemsModule).
+  if (!FEATURES.vehicles) modules.vehicles = { count: [0, 0] };
   const respawn = { on: def.respawn.on, delay: def.respawn.delay ?? 6 };
   if (ranked) {
     for (const [path, v] of Object.entries(def.ranked ?? {})) {

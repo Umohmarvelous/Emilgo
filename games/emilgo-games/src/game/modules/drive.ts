@@ -4,6 +4,7 @@
 // push is the throttle, pulling back brakes. Steering is limited by speed
 // (no turning on the spot) and by grip (no hairpins at top speed). Solid to
 // the world as a row of circles; a gutter or the river stops it like a wall.
+// v9: a boat is the other way round: only water carries it; a bank stops it.
 
 import { VEHICLES, type VehicleKind } from "../../config";
 import type { Mover, Space } from "../core/space";
@@ -92,9 +93,53 @@ export function driveCar(car: Car, ix: number, iz: number, power: boolean, dt: n
   return collideWorld(car, space, px, pz, ph);
 }
 
+/**
+ * v9: the water's surface at (x, z) for a boat (a river's or a channel's level; a pond's sheet, a hand over the
+ * ground), or null on land (anything nobody may walk into counts as water: Space's `deep`).
+ */
+export function waterAt(space: Space, x: number, z: number, near: number): number | null {
+  const f = space.floorAt(x, z, near);
+  if (!f.deep) return null;
+  return f.water > 0 ? f.h + f.water : f.h + 0.12;
+}
+
+/** v9: a boat stays on the water: its hull's circles all afloat (it rides at the surface), or it stops short (aground). */
+function afloat(car: Car, space: Space, px: number, pz: number, ph: number): Driven | null {
+  const k = VEHICLES.kinds[car.kind];
+  const fx = Math.sin(car.heading);
+  const fz = Math.cos(car.heading);
+  let level = -Infinity;
+  for (const off of k.circles) {
+    // The hull's edge too, not only its middle (a bow over the bank is aground).
+    for (const side of [0, -1, 1]) {
+      const cx = car.x + fx * off + fz * side * (k.wid / 2) * (off === 0 ? 1 : 0.6);
+      const cz = car.z + fz * off - fx * side * (k.wid / 2) * (off === 0 ? 1 : 0.6);
+      const w = waterAt(space, cx, cz, car.h + 0.3);
+      if (w === null) {
+        const lost = car.speed;
+        car.x = px;
+        car.z = pz;
+        car.heading = ph;
+        car.speed = 0;
+        car.turn = 0;
+        return { impact: lost, contact: true };
+      }
+      level = Math.max(level, w);
+    }
+  }
+  if (isFinite(level)) car.h = level;
+  return null;
+}
+
 /** Keep a car out of the world's walls (its circles; the biggest push wins), off gutters and out of the river. */
 export function collideWorld(car: Car, space: Space, px: number, pz: number, ph: number): Driven {
   const k = VEHICLES.kinds[car.kind];
+  // v9: a boat: aground, it stops; afloat, the walls in the water (piers, stilts, trunks) push it as they push a car.
+  const boat = car.kind === "boat";
+  if (boat) {
+    const ground = afloat(car, space, px, pz, ph);
+    if (ground) return ground;
+  }
   const fx = Math.sin(car.heading);
   const fz = Math.cos(car.heading);
   let best = 0;
@@ -121,6 +166,7 @@ export function collideWorld(car: Car, space: Space, px: number, pz: number, ph:
       bx = dx;
       bz = dz;
     }
+    if (boat) continue;
     // A body steps down into a gutter; a car's wheel would only stick there.
     const f = space.floorAt(_m.x, _m.z, car.h + 0.3);
     if (f.h < car.h - 0.35 || f.water > 0.2) sunk = true;
@@ -135,7 +181,7 @@ export function collideWorld(car: Car, space: Space, px: number, pz: number, ph:
     car.turn = 0;
     return { impact: lost, contact: true };
   }
-  if (isFinite(floor)) car.h = floor;
+  if (isFinite(floor) && !boat) car.h = floor;
   if (best < 1e-8) return { impact: 0, contact: false };
   car.x += bx;
   car.z += bz;

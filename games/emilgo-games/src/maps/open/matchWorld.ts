@@ -3,10 +3,11 @@
 // Squad Rally's route and, for a mode on part of the world, its arena. Pure:
 // the server and the phones build the same one from the same layout.
 
-import { ZIPS } from "../../config";
+import { VEHICLES, ZIPS } from "../../config";
 import type { MatchWorld, Zip } from "../../game/core/match";
 import type { Space } from "../../game/core/space";
-import type { OpenLayout } from "./naija";
+import { waterAt } from "../../game/modules/drive";
+import { pondRadius, type OpenLayout } from "./naija";
 import { courtyardRooms, storeyP, type PrefabId } from "./prefabs";
 
 /** Where a flag can be hidden: inside a danfo, a water tank, under a stall, by the bell tower … */
@@ -116,6 +117,80 @@ export function zipLines(layout: OpenLayout, space: Space): Zip[] {
   return out;
 }
 
+/**
+ * v9 (the owner: "realistic boat that operators can enter in the water ... a speed boat that moves and they can
+ * control it"): where the boats lie at the start: on each river, channel and the harbour (up to two each) and on the
+ * big ponds, in the water against a bank, along it, the driver's side (the boat's left) to the land, so you step
+ * aboard from the bank. Each checked: the whole hull afloat, the driver's door on dry ground nobody's building is on.
+ */
+export function boatDocks(layout: OpenLayout, space: Space): { x: number; z: number; hd: number }[] {
+  const k = VEHICLES.kinds.boat;
+  const out: { x: number; z: number; hd: number }[] = [];
+  const ok = (x: number, z: number, hd: number): boolean => {
+    const s = Math.sin(hd);
+    const c = Math.cos(hd);
+    for (const off of k.circles) for (const side of [-1, 0, 1]) {
+      const px = x + s * off + c * side * (k.wid / 2);
+      const pz = z + c * off - s * side * (k.wid / 2);
+      if (waterAt(space, px, pz, 0.3) === null) return false;
+    }
+    // The driver's door (the boat's left side, by the stern seat): dry, open ground.
+    const [lx, lz] = k.seats[0];
+    const dx = x - c * (k.wid / 2 + 1.1) + s * lz;
+    const dz = z + s * (k.wid / 2 + 1.1) + c * lz;
+    void lx;
+    if (space.floorAt(dx, dz, 0.3).deep || space.topNear(dx, dz, 0.4) > 0.3) return false;
+    return out.every((o) => Math.hypot(o.x - x, o.z - z) > 30);
+  };
+  // Along a bank: the boat's left (−right) toward the land at `n`.
+  const along = (ux: number, uz: number, nx: number, nz: number): number => {
+    let hd = Math.atan2(ux, uz);
+    // The boat's right in the world is (cos hd, −sin hd): it must point away from the land.
+    if (Math.cos(hd) * nx - Math.sin(hd) * nz > 0) hd += Math.PI;
+    return Math.atan2(Math.sin(hd), Math.cos(hd));
+  };
+  for (const rv of layout.rivers) {
+    let placed = 0;
+    for (let i = 0; i + 1 < rv.pts.length && placed < VEHICLES.boats.perWater; i++) {
+      const [ax, az] = rv.pts[i];
+      const [bx, bz] = rv.pts[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      for (let d = 12; d < len - 12 && placed < VEHICLES.boats.perWater; d += 24) {
+        for (const side of [1, -1]) {
+          // The side's normal, and a spot just in from that bank.
+          const nx = uz * side;
+          const nz = -ux * side;
+          const x = ax + ux * d + nx * (rv.w / 2 - k.wid / 2 - 0.35);
+          const z = az + uz * d + nz * (rv.w / 2 - k.wid / 2 - 0.35);
+          const hd = along(ux, uz, nx, nz);
+          if (!ok(x, z, hd)) continue;
+          out.push({ x, z, hd });
+          placed++;
+          break;
+        }
+      }
+    }
+  }
+  // The ponds: one each on the biggest, against the shore.
+  for (const pd of [...(layout.ponds ?? [])].sort((a, b) => b.r - a.r).slice(0, 3)) {
+    for (let t = 0; t < 12; t++) {
+      const a = t * 0.5236 + pd.seed;
+      const r = pondRadius(pd, a) - k.wid / 2 - 1.6;
+      const nx = Math.cos(a);
+      const nz = Math.sin(a);
+      const x = pd.x + nx * r;
+      const z = pd.z + nz * r;
+      const hd = along(-nz, nx, nx, nz);
+      if (!ok(x, z, hd)) continue;
+      out.push({ x, z, hd });
+      break;
+    }
+  }
+  return out.slice(0, VEHICLES.boats.max);
+}
+
 /** Parts of a world a mode can be played on ("naija-world:market"): a circle. */
 const ARENAS: Record<string, { x: number; z: number; r: number }> = {
   market: { x: 30, z: -40, r: 80 },
@@ -137,5 +212,5 @@ export function matchWorldOf(layout: OpenLayout, space: Space, map = layout.id):
   const court = layout.placements.find((p) => p.prefab === "courtyard");
   const rooms = court ? courtyardRooms(court) : [];
   const named = [...layout.landmarks.map((l) => ({ id: l.id, x: l.x, z: l.z, r: 18 })), ...layout.areas.map((a) => ({ id: a.id, x: a.x, z: a.z, r: a.r }))];
-  return { space, spawns, places, stash, route: NAIJA_ROUTE, roads, fuel: fuelStands(layout), generators, named, rooms, ...(arena ? { arena } : { zips: zipLines(layout, space) }) };
+  return { space, spawns, places, stash, route: NAIJA_ROUTE, roads, fuel: fuelStands(layout), generators, named, rooms, ...(arena ? { arena } : { zips: zipLines(layout, space), docks: boatDocks(layout, space) }) };
 }

@@ -20,11 +20,12 @@
 import {
   AdditiveBlending,
   BoxGeometry,
-  type BufferGeometry,
+  BufferGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
   DynamicDrawUsage,
+  Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
   InstancedMesh,
@@ -57,22 +58,23 @@ const MAX_FLAMES = 48;
 const MAX_BITS = 40;
 
 /** How far above its floor a seated body is drawn (the seat's height in each kind). */
-export const SEAT_LIFT: Record<VehicleKind, number> = { danfo: 0.42, keke: 0.22, tokunbo: -0.02 };
+export const SEAT_LIFT: Record<VehicleKind, number> = { danfo: 0.42, keke: 0.22, tokunbo: -0.02, boat: 0.05 };
 
 /** Where each kind's wheels are (x, z, radius, width), front ones first (they steer). */
 const WHEELS: Record<VehicleKind, { at: [number, number][]; r: number; w: number; front: number }> = {
   danfo: { at: [[0.86, 1.52], [-0.86, 1.52], [0.86, -1.5], [-0.86, -1.5]], r: 0.38, w: 0.26, front: 2 },
   keke: { at: [[0, 1.05], [0.6, -0.78], [-0.6, -0.78]], r: 0.27, w: 0.16, front: 1 },
   tokunbo: { at: [[0.8, 1.36], [-0.8, 1.36], [0.8, -1.34], [-0.8, -1.34]], r: 0.33, w: 0.22, front: 2 },
+  boat: { at: [], r: 0.3, w: 0.2, front: 0 },
 };
 
 /** Where smoke and fire come out (the engine): the front of a danfo or a tokunbo, the back of a keke. */
-const ENGINE: Record<VehicleKind, V3> = { danfo: [0, 1.4, 2.0], keke: [0, 0.9, -1.1], tokunbo: [0, 0.95, 1.6] };
+const ENGINE: Record<VehicleKind, V3> = { danfo: [0, 1.4, 2.0], keke: [0, 0.9, -1.1], tokunbo: [0, 0.95, 1.6], boat: [0, 0.75, -2.95] };
 
 /** Tokunbo colours (second-hand imports: silver, black, white, navy, wine). */
 const TOKUNBO_COLORS = ["#b8bcc2", "#1d1f22", "#e9e9e6", "#23324d", "#6b1f2a", "#8a8f96"];
 /** What each kind is called on screen (v4 rework: the ids stay; the names are global). */
-export const VEHICLE_NAME: Record<VehicleKind, string> = { danfo: "Minibus", keke: "Trike", tokunbo: "Sedan" };
+export const VEHICLE_NAME: Record<VehicleKind, string> = { danfo: "Minibus", keke: "Trike", tokunbo: "Sedan", boat: "Speedboat" };
 
 const BOX = new BoxGeometry(1, 1, 1);
 const CYL = new CylinderGeometry(1, 1, 1, 12);
@@ -211,6 +213,112 @@ function tokunbo(color: string): { body: BufferGeometry; glass: BufferGeometry; 
   return { body: merge(parts), glass: merge(glass), far };
 }
 
+/**
+ * v9: the speedboat (the owner chose the K1 picture: the Shetland fourareen, a wooden clinker boat): a lofted hull
+ * of overlapping planks (each strake a shade of its own, the lands showing), a sheer that sweeps up to a high bow,
+ * a small transom at the stern for the outboard; gunwales, thwarts, ribs, the motor and its tiller. About 1,400
+ * triangles; the far copy a few dozen. Built nose at +Z, its waterline at y = 0.
+ */
+function boat(): { body: BufferGeometry; glass: BufferGeometry; far: BufferGeometry } {
+  const L = 2.8;
+  const STRAKES = 6;
+  const ST = 14;
+  const woods = ["#8a5a32", "#7a4e2b", "#93633a", "#704626", "#8d5e35", "#6a4224"];
+  // Half-beam, sheer (top) height and keel depth along the hull (t: −1 stern … +1 bow).
+  // A fine entry at the bow; at the stern the sides close in to a transom 0.9 m across.
+  const beam = (t: number) => (t >= 0 ? 0.9 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 0.55) : 0.9 * Math.sqrt(Math.max(0, 1 - Math.pow(-t, 4))) + 0.45 * Math.max(0, (-t - 0.6) / 0.4));
+  const sheer = (t: number) => 0.55 + 0.32 * Math.pow(Math.abs(t), 2.4) + (t > 0 ? 0.12 * Math.pow(t, 3) : 0);
+  const keel = (t: number) => -0.28 * (1 - 0.6 * Math.pow(Math.abs(t), 2));
+  const tz = (t: number) => (t < 0 ? t * (L - 0.25) : t * L);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new Color();
+  const quad = (a: number[], b: number[], d: number[], e: number[], hex: string, shade: number) => {
+    c.set(hex).multiplyScalar(shade);
+    for (const v of [a, b, d, b, e, d]) {
+      pos.push(v[0], v[1], v[2]);
+      col.push(c.r, c.g, c.b);
+    }
+  };
+  // A point on the hull: station t, girth u (0 keel … 1 sheer), side ±1; the clinker lap pushes each strake's lower edge out.
+  const at = (t: number, u: number, side: number, lap = 0): number[] => {
+    const b = beam(t);
+    const y0 = keel(t);
+    const y1 = sheer(t);
+    const ang = u * Math.PI * 0.5;
+    const x = side * (b * Math.sin(ang) + lap * Math.cos(ang) * 0.03);
+    const y = y0 + (y1 - y0) * (1 - Math.cos(ang)) * 0.55 + (y1 - y0) * 0.45 * u;
+    return [x, y, tz(t)];
+  };
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < STRAKES; k++) {
+      const u0 = k / STRAKES;
+      const u1 = (k + 1) / STRAKES;
+      for (let i = 0; i < ST; i++) {
+        const t0 = -1 + (2 * i) / ST;
+        const t1 = -1 + (2 * (i + 1)) / ST;
+        const a = at(t0, u0, side, 1);
+        const b = at(t1, u0, side, 1);
+        const d = at(t0, u1, side, 0);
+        const e = at(t1, u1, side, 0);
+        // Wound to face out on either side.
+        if (side > 0) quad(a, b, d, e, woods[k], 1);
+        else quad(b, a, e, d, woods[k], 1);
+        // The inside, darker (seen from the seats).
+        if (side > 0) quad(b, a, e, d, woods[k], 0.55);
+        else quad(a, b, d, e, woods[k], 0.55);
+      }
+    }
+  }
+  // The transom: a board across the stern.
+  const s0 = [at(-1, 0, -1), at(-1, 1, -1), at(-1, 1, 1), at(-1, 0, 1)];
+  quad(s0[0], s0[3], s0[1], s0[2], "#6a4224", 1);
+  quad(s0[3], s0[0], s0[2], s0[1], "#6a4224", 0.6);
+  const hull = new BufferGeometry();
+  hull.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  hull.setAttribute("color", new Float32BufferAttribute(col, 3));
+  hull.computeVertexNormals();
+  const parts: BufferGeometry[] = [hull];
+  // Gunwales along the sheer, a stem post at the bow.
+  for (let i = 0; i < ST; i++) {
+    const t0 = -1 + (2 * i) / ST;
+    const t1 = -1 + (2 * (i + 1)) / ST;
+    for (const side of [-1, 1]) {
+      const a = at(t0, 1, side);
+      const b = at(t1, 1, side);
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2 + 0.03;
+      const mz = (a[2] + b[2]) / 2;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+      const pitch = -Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], b[2] - a[2]));
+      parts.push(part(BOX, "#4e3019", { p: [mx, my, mz], s: [0.07, 0.06, len + 0.02], r: [pitch, yaw, 0], o: "YXZ" }));
+    }
+  }
+  parts.push(box("#4e3019", [0.08, 0.5, 0.1], [0, sheer(1) - 0.2, L - 0.02], [0.35, 0, 0]));
+  // Ribs inside, thwarts (seats) across.
+  for (const t of [-0.6, -0.3, 0, 0.3, 0.55]) {
+    const b = beam(t);
+    parts.push(box("#5a3a20", [b * 1.85, 0.05, 0.06], [0, keel(t) + 0.12, tz(t)]));
+  }
+  for (const [t, y] of [[-0.62, 0.36], [0.14, 0.36], [0.62, 0.42]] as const) parts.push(box("#a47448", [beam(t) * 1.9, 0.05, 0.3], [0, y, tz(t)]));
+  // The outboard: its cowl, the leg into the water, the tiller to the driver's hand.
+  const sz = -(L - 0.25) - 0.18;
+  parts.push(
+    box("#1c1f24", [0.36, 0.42, 0.46], [0, 0.85, sz - 0.08]),
+    box("#c8102e", [0.37, 0.07, 0.47], [0, 0.97, sz - 0.08]),
+    box("#2a2d33", [0.1, 0.75, 0.14], [0, 0.32, sz - 0.12]),
+    box("#2a2d33", [0.16, 0.08, 0.3], [0, -0.06, sz - 0.12]),
+    box("#3a3d44", [0.05, 0.05, 0.65], [0, 0.82, sz + 0.32], [0.1, 0, 0]),
+    // A fuel tank by the driver's feet.
+    box("#c62828", [0.34, 0.24, 0.24], [0.32, 0.12, -1.95]),
+  );
+  const far = merge([part(BOX, "#7a4e2b", { p: [0, 0.18, 0], s: [1.6, 0.6, 5.2] }), box("#1c1f24", [0.36, 0.42, 0.46], [0, 0.85, sz - 0.08])]);
+  // No glass on an open boat: an empty draw.
+  const glass = merge([box("#26323a", [0.001, 0.001, 0.001], [0, -5, 0])]);
+  return { body: merge(parts), glass, far };
+}
+
 /** A fuel boy's stand: a table, his umbrella; the jerrycans apart (they go when he's sold out). */
 function standGeometry(): BufferGeometry {
   return merge([
@@ -346,7 +454,7 @@ export class VehicleView {
     const key = car.kind === "tokunbo" ? `tokunbo${car.index % TOKUNBO_COLORS.length}` : car.kind;
     let g = this.geos.get(key);
     if (!g) {
-      g = car.kind === "danfo" ? danfo() : car.kind === "keke" ? keke() : tokunbo(TOKUNBO_COLORS[car.index % TOKUNBO_COLORS.length]);
+      g = car.kind === "danfo" ? danfo() : car.kind === "keke" ? keke() : car.kind === "boat" ? boat() : tokunbo(TOKUNBO_COLORS[car.index % TOKUNBO_COLORS.length]);
       this.geos.set(key, g);
     }
     return g;
@@ -453,8 +561,23 @@ export class VehicleView {
       const wantPitch = Math.max(-0.06, Math.min(0.06, -accel * 0.008));
       d.roll += (wantRoll - d.roll) * (1 - Math.exp(-dt * 6));
       d.pitch += (wantPitch - d.pitch) * (1 - Math.exp(-dt * 6));
-      d.root.position.set(car.x, car.h, car.z);
-      d.root.rotation.set(d.pitch, car.heading, d.roll, "YXZ");
+      if (car.kind === "boat") {
+        // Afloat: a slow bob and roll on the swell; the bow lifts as she gets up to speed; spray off the stern.
+        const sw = this.time * 1.7 + car.index * 2.1;
+        d.root.position.set(car.x, car.h + Math.sin(sw) * 0.035, car.z);
+        d.root.rotation.set(d.pitch - Math.min(0.12, car.speed * 0.008) + Math.sin(sw * 0.8) * 0.015, car.heading, d.roll * 2 + Math.sin(sw * 0.6) * 0.025, "YXZ");
+        d.smokeT -= dt;
+        if (car.speed > 2 && d.smokeT <= 0) {
+          d.smokeT = 0.05;
+          for (const side of [-1, 1]) {
+            const [x, z] = carPoint(car, side * 0.5, -2.4);
+            this.addPuff(this.smoke, MAX_PUFFS, x, car.h + 0.05, z, 0.16 + car.speed * 0.012, 0.7, false, 0.4);
+          }
+        }
+      } else {
+        d.root.position.set(car.x, car.h, car.z);
+        d.root.rotation.set(d.pitch, car.heading, d.roll, "YXZ");
+      }
       // Near: the full car; far: its box.
       const dist = Math.hypot(car.x - cam.x, car.z - cam.z);
       const farOff = dist > FAR_M;
@@ -503,7 +626,7 @@ export class VehicleView {
     let b = 0;
     if (this.lights) {
       for (const car of cars) {
-        if (!car || car.state >= 4 || b + 2 > MAX_CARS * 2) continue;
+        if (!car || car.kind === "boat" || car.state >= 4 || b + 2 > MAX_CARS * 2) continue;
         const k = VEHICLES.kinds[car.kind];
         for (const side of car.kind === "keke" ? [0] : [-1, 1]) {
           const [x, z] = carPoint(car, side * k.wid * 0.33, k.len / 2);

@@ -688,7 +688,12 @@ export const VEHICLES = {
     danfo: { len: 4.8, wid: 2.0, floor: 0.55, top: 10.5, accel: 3.0, brake: 7, turn: 1.1, minR: 6.5, grip: 6.5, circles: [-1.6, 0, 1.6], r: 1.0, seats: [[-0.45, 1.35], [0.45, 1.35]] },
     keke: { len: 2.8, wid: 1.35, floor: 0.35, top: 9, accel: 3.6, brake: 6, turn: 1.8, minR: 3.2, grip: 5.5, circles: [-0.55, 0.55], r: 0.68, seats: [[0, 0.55], [0, -0.45]] },
     tokunbo: { len: 4.4, wid: 1.8, floor: 0.3, top: 13, accel: 4.2, brake: 8, turn: 1.4, minR: 5.2, grip: 8, circles: [-1.4, 0, 1.4], r: 0.9, seats: [[-0.4, 0.15], [0.4, 0.15]] },
+    // v9 (the owner: "a speed boat that moves and they can control it"): a wooden clinker hull (the K1 fourareen's
+    // lines) with an outboard; the driver at the stern by the tiller, a rider forward. Water only (drive.ts).
+    boat: { len: 5.6, wid: 1.8, floor: 0.2, top: 16, accel: 5, brake: 4, turn: 1.3, minR: 5.5, grip: 7.5, circles: [-1.8, 0, 1.8], r: 0.9, seats: [[-0.35, -1.75], [0.35, 0.4]] },
   },
+  /** v9: boats moored along the banks (matchWorld.ts boatDocks): at most this many in a world, and a tank this many times a car's. */
+  boats: { max: 8, perWater: 2, fuel: 3 },
   /** A stick past this steers and drives; past `brakeAt` radians from the nose, it brakes (there's no reverse). */
   deadStick: 0.15,
   brakeAt: 1.9,

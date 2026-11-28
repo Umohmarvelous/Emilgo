@@ -25,7 +25,7 @@ import type { Contestant } from "../core/body";
 import type { Match } from "../core/match";
 import type { MatchEvent, RuleModule } from "../core/module";
 import type { Mover } from "../core/space";
-import { carGap, carPoint, collideWorld, doorPoint, doorSide, driveCar, newCar, type Car } from "./drive";
+import { carGap, carPoint, collideWorld, doorPoint, doorSide, driveCar, newCar, waterAt, type Car } from "./drive";
 import type { MeleeModule } from "./melee";
 
 export type { Car } from "./drive";
@@ -61,6 +61,11 @@ export class VehiclesModule implements RuleModule {
     this.kinds = kinds.length ? kinds : [...VEHICLE_KINDS];
   }
 
+  /** Are there road cars in this match (not only boats)? The Van Key and the Fuel Jerrycan need them. */
+  get roads(): boolean {
+    return this.count[1] > 0;
+  }
+
   init(m: Match): void {
     this.used = new Array(m.world.fuel?.length ?? 0).fill(false);
     this.rng = m.rng("vehicles");
@@ -80,11 +85,14 @@ export class VehiclesModule implements RuleModule {
         this.roadSpot(m, (x, z) => this.cars.every((c) => Math.hypot(c.x - x, c.z - z) >= VEHICLES.apart / 2));
       if (spot) this.add(m, this.kinds[this.rng.int(0, this.kinds.length - 1)], spot.x, spot.z, spot.hd);
     }
+    // v9: the boats, moored along the banks (matchWorld.ts boatDocks).
+    for (const d of m.world.docks ?? []) this.add(m, "boat", d.x, d.z, d.hd);
   }
 
   private add(m: Match, kind: VehicleKind, x: number, z: number, hd: number): Car {
-    const h = m.world.space.floorAt(x, z, 0.3).h;
+    const h = kind === "boat" ? (waterAt(m.world.space, x, z, 0.3) ?? 0) : m.world.space.floorAt(x, z, 0.3).h;
     const car = newCar(this.cars.length, kind, x, z, h, hd);
+    if (kind === "boat") car.fuel = VEHICLES.fuel.full * VEHICLES.boats.fuel;
     this.cars.push(car);
     this.bumped.push(new Float64Array(m.contestants.length).fill(-99));
     m.emit({ type: "car", car: car.index, kind, x, z, h, hd });
@@ -174,12 +182,15 @@ export class VehiclesModule implements RuleModule {
       const d = car.seats[0] >= 0 ? m.contestants[car.seats[0]] : null;
       const power = !!d && car.fuel > 0;
       const r = driveCar(car, d ? d.inX : 0, d ? d.inZ : 0, power, dt, m.world.space);
-      if (d && power && Math.hypot(d.inX, d.inZ) > VEHICLES.deadStick) {
+      // (v9: a boat never runs dry: out on the water with no fuel, its riders would have no way back.)
+      if (d && power && car.kind !== "boat" && Math.hypot(d.inX, d.inZ) > VEHICLES.deadStick) {
         car.fuel = Math.max(0, car.fuel - dt);
         this.beeps(m, car);
         if (car.fuel <= 0) this.stall(m, car);
       }
       const D = VEHICLES.damage;
+      // v9: a boat running aground on a soft bank is a jolt, not a crash.
+      if (car.kind === "boat") r.impact *= 0.3;
       let hurt = 0;
       if (r.impact > D.impact) hurt += (r.impact - D.impact) * D.perImpact;
       const lat = car.speed * Math.abs(car.turn);
@@ -415,7 +426,13 @@ export class VehiclesModule implements RuleModule {
   /** What interact would do for c at a car now (the nearest door wins), or null. */
   option(m: Match, c: Contestant): CarOption | null {
     const mine = m.seatOf(c);
-    if (mine >= 0) return { kind: "out", car: mine, seat: this.cars[mine]?.seats.indexOf(c.index) ?? 0, d: -1 };
+    if (mine >= 0) {
+      const car = this.cars[mine];
+      const seat = car?.seats.indexOf(c.index) ?? 0;
+      // v9: out of a boat only where there's dry ground beside it (nobody steps into the water).
+      if (car?.kind === "boat" && !this.exitSpot(m, car, seat)) return null;
+      return { kind: "out", car: mine, seat, d: -1 };
+    }
     if (c.status !== "alive" || m.module<MeleeModule>("melee")?.busy(c.index)) return null;
     let best: CarOption | null = null;
     for (const car of this.cars) {
@@ -475,32 +492,14 @@ export class VehiclesModule implements RuleModule {
   private out(m: Match, car: Car, c: Contestant, own: boolean): void {
     const seat = car.seats.indexOf(c.index);
     if (seat < 0) return;
+    const found = this.exitSpot(m, car, seat);
+    // v9: a boat with no dry ground beside it keeps you (nobody is put into the water).
+    if (!found && car.kind === "boat") return;
     car.seats[seat] = -1;
     m.setSeat(c, -1);
     if (seat === 0) this.stopHijack(m, car);
     const k = VEHICLES.kinds[car.kind];
-    const side = doorSide(car.kind, seat);
-    const tries: [number, number][] = [
-      [side * (k.wid / 2 + 0.7), k.seats[seat][1]],
-      [-side * (k.wid / 2 + 0.7), k.seats[seat][1]],
-      [0, -(k.len / 2 + 0.8)],
-      [0, k.len / 2 + 0.8],
-    ];
-    let spot = carPoint(car, tries[0][0], tries[0][1]);
-    for (const [lx, lz] of tries) {
-      const [x, z] = carPoint(car, lx, lz);
-      _m.x = x;
-      _m.z = z;
-      _m.vx = _m.vz = 0;
-      _m.h = car.h;
-      _m.y = _m.vy = 0;
-      _m.stance = 0;
-      m.world.space.resolve(_m, MOVE.radius);
-      if (Math.hypot(_m.x - x, _m.z - z) < 0.15 && Math.abs(_m.h - car.h) < 0.5 && m.reach.at(x, z)) {
-        spot = [x, z];
-        break;
-      }
-    }
+    const spot = found ?? carPoint(car, doorSide(car.kind, seat) * (k.wid / 2 + 0.7), k.seats[seat][1]);
     const fast = car.speed;
     c.x = spot[0];
     c.z = spot[1];
@@ -516,6 +515,35 @@ export class VehiclesModule implements RuleModule {
       knock(c, Math.sin(car.heading), Math.cos(car.heading), fast * 0.35, VEHICLES.tumble);
       this.down(m, c, VEHICLES.tumble, "tumble", melee);
     }
+  }
+
+  /**
+   * Where you'd stand getting out: by your door, the other, behind or in front, wherever there's walkable room
+   * (a boat: also a step further, past the bank's edge; never the water). Null: nowhere.
+   */
+  private exitSpot(m: Match, car: Car, seat: number): [number, number] | null {
+    const k = VEHICLES.kinds[car.kind];
+    const side = doorSide(car.kind, seat);
+    const lz = k.seats[seat][1];
+    const tries: [number, number][] = [
+      [side * (k.wid / 2 + 0.7), lz],
+      [-side * (k.wid / 2 + 0.7), lz],
+      [0, -(k.len / 2 + 0.8)],
+      [0, k.len / 2 + 0.8],
+    ];
+    if (car.kind === "boat") tries.push([side * (k.wid / 2 + 1.4), lz], [-side * (k.wid / 2 + 1.4), lz], [side * (k.wid / 2 + 1.4), -lz], [-side * (k.wid / 2 + 1.4), -lz]);
+    for (const [lx, lz2] of tries) {
+      const [x, z] = carPoint(car, lx, lz2);
+      _m.x = x;
+      _m.z = z;
+      _m.vx = _m.vz = 0;
+      _m.h = car.h;
+      _m.y = _m.vy = 0;
+      _m.stance = 0;
+      m.world.space.resolve(_m, MOVE.radius);
+      if (Math.hypot(_m.x - x, _m.z - z) < 0.15 && Math.abs(_m.h - car.h) < 0.5 && m.reach.at(x, z) && !m.world.space.floorAt(x, z, car.h + 0.3).deep) return [x, z];
+    }
+    return null;
   }
 
   private stopHijack(m: Match, car: Car): void {
@@ -596,7 +624,7 @@ export class VehiclesModule implements RuleModule {
   /** Can a Danfo Key call one here (fewer than VEHICLES.max cars, a road near enough)? Remembers the spot. */
   canCall(m: Match, c: Contestant): boolean {
     this.called = null;
-    if (this.cars.length >= VEHICLES.max) return false;
+    if (this.cars.filter((c) => c.kind !== "boat").length >= VEHICLES.max) return false;
     const [lo, hi] = VEHICLES.call;
     this.called = this.roadSpot(m, (x, z) => {
       const d = Math.hypot(x - c.x, z - c.z);
