@@ -3184,3 +3184,17 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 
 
 }
+
+/* v8 (B4): the line-up's treasures as small renders of the 3D models (one sprite sheet: a column a frame, a row a kind).
+   Found (carried, a mate's, uploaded): it lights up, turns and glints; the moment it's found, it pops in. */
+.tr-carry .tk3 { display: block; width: 24px; height: 24px; background-image: var(--tk-sheet); background-repeat: no-repeat; background-size: calc(24px * var(--frames, 12)) calc(24px * var(--kinds, 4)); background-position: 0 calc(-24px * var(--row, 0)); }
+.tr-carry .tk-slot { position: relative; overflow: hidden; }
+.tr-carry .tk-slot.mine .tk3, .tr-carry .tk-slot.mate .tk3, .tr-carry .tk-slot.up .tk3 { animation: tk-spin 1.8s steps(12) infinite; }
+@keyframes tk-spin { from { background-position-x: 0; } to { background-position-x: calc(-24px * var(--frames, 12)); } }
+.tr-carry .tk-slot.mine::after, .tr-carry .tk-slot.mate::after, .tr-carry .tk-slot.up::after { content: ""; position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, 0.75) 50%, transparent 58%); transform: translateX(-120%); animation: tk-glint 2.8s ease-in-out infinite; pointer-events: none; }
+@keyframes tk-glint { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+.tr-carry .tk-slot.pop { animation: tk-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes tk-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .tr-carry .tk-slot .tk3, .tr-carry .tk-slot::after, .tr-carry .tk-slot.pop { animation: none; }
+}

@@ -74,6 +74,7 @@ import type { Tier } from "../graphics/tiers";
 import { t } from "../ui/i18n";
 import { merge, part } from "./geo";
 import { TrapFlares } from "./trapFlare";
+import { isReal, REAL_KINDS, SPRITE_FRAMES, treasureGeometry, treasureMaterial, treasureSheet } from "./treasureModels";
 import { TREASURE_EXPOSE } from "../game/modules/treasure";
 import type { Contestant } from "../game/core/body";
 
@@ -116,7 +117,13 @@ const PULSE_EVERY = 2;
 const PULSE_LIFE = 1.8;
 const PULSE_REACH = 70;
 /** v7: a find hangs over its chest this long (rising, then bobbing) before it goes with its finder. */
-const RISE_S = 2.4;
+const RISE_S = 2.6;
+/** v8 (B4): how long a chest takes to open (the lock pops, the lid swings back and bounces). */
+const OPEN_S = 1.1;
+/** v8 (B4): the find rises once the lid is up. */
+const RISE_DELAY = 0.22;
+/** v8 (B4): chests opening at once, drawn on their own (the rest are instanced). */
+const MAX_OPENING = 4;
 const MAX_GLOWS = 16;
 /** v7 (H8): Fool's Gold drawn at once. */
 const MAX_FAKES = 4;
@@ -245,13 +252,15 @@ export function chestLock(): BufferGeometry {
 const LOCK_AT: [number, number, number] = [0, CHEST.h - 0.01, CHEST.d / 2 + 0.024];
 /** The lid swung open this far (radians, back past upright). */
 export const LID_OPEN = 1.95;
+/** v8 (B4): where the popped lock lies in front of an open chest. */
+const LOCK_REST: [number, number, number] = [0.12, 0.016, CHEST.d / 2 + 0.16];
 
 /** A whole chest in one geometry, closed (the lock on) or open (the lid back, the lock in the dirt in front). */
 export function chestGeometry(open: boolean): BufferGeometry {
   const { d, h } = CHEST;
   const lid = chestLid().applyMatrix4(new Matrix4().makeRotationX(open ? -LID_OPEN : 0)).translate(0, h, -d / 2);
   const lock = chestLock();
-  if (open) lock.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(Math.PI / 2, 0, 0.6))).translate(0.12, 0.016, d / 2 + 0.16);
+  if (open) lock.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(Math.PI / 2, 0, 0.6))).translate(...LOCK_REST);
   else lock.translate(...LOCK_AT);
   return merge([chestBody(), lid, lock], true);
 }
@@ -596,6 +605,12 @@ export class TreasureView {
   private placed = false;
   /** v7 (3.2): the chests' material (wood grain under vertex colours). */
   private readonly chestMat: MeshLambertMaterial;
+  /** v8 (B4): chests opening now: box index → when (the view's clock). */
+  private readonly opening = new Map<number, number>();
+  /** v8 (B4): the opening chests' parts (body, lid on its hinge, the lock), a few at a time. */
+  private readonly openers: { root: Group; lid: Mesh; lock: Mesh }[] = [];
+  /** v8 (B4): the line-up's slots last drawn lit (to pop the ones just found). */
+  private carryLit = "";
   private time = 0;
   /** The upload panel (middle of the screen) and what it shows now. */
   private readonly panel = el("div", "tr-upload");
@@ -618,9 +633,10 @@ export class TreasureView {
     this.closed = instanced(chestGeometry(false), solid, TREASURE.boxes + 8);
     this.opened = instanced(chestGeometry(true), solid, TREASURE.boxes + 8);
     for (const k of TREASURE_KINDS) {
-      const mat = new MeshLambertMaterial({ vertexColors: true, emissive: KIND_GLOW[k] });
+      // v8 (B4): the hunt's four as real objects (a gold bar, a silver bar, a brilliant-cut diamond, an emerald cut).
+      const mat = isReal(k) ? treasureMaterial(k) : new MeshLambertMaterial({ vertexColors: true, emissive: KIND_GLOW[k] });
       this.relicMats.push(mat);
-      const r = new Mesh(kindGeometry(k), mat);
+      const r = new Mesh(treasureGeometry(k) ?? kindGeometry(k), mat);
       r.visible = false;
       this.relics.push(r);
     }
@@ -639,6 +655,22 @@ export class TreasureView {
     this.mats.push(orbit);
     this.orbits = instanced(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), orbit, MAX_ORBITS * 2, true);
     this.group.add(this.closed, this.opened, ...this.relics, ...this.fakes, this.columns, this.glowRings, this.orbits, this.traps.group);
+    // v8 (B4): the parts of a chest that opens in front of you: the body, the lid on its hinge, the lock.
+    {
+      const body = chestBody();
+      const lid = chestLid();
+      const lock = chestLock();
+      for (let k = 0; k < MAX_OPENING; k++) {
+        const root = new Group();
+        const lidMesh = new Mesh(lid, solid);
+        const lockMesh = new Mesh(lock, solid);
+        lidMesh.position.set(0, CHEST.h, -CHEST.d / 2);
+        root.add(new Mesh(body, solid), lidMesh, lockMesh);
+        root.visible = false;
+        this.openers.push({ root, lid: lidMesh, lock: lockMesh });
+        this.group.add(root);
+      }
+    }
     // The machine.
     const body = new Mesh(machineGeometry(), new MeshLambertMaterial({ vertexColors: true }));
     const lit = new Mesh(machineLitGeometry(), new MeshBasicMaterial({ vertexColors: true }));
@@ -749,6 +781,8 @@ export class TreasureView {
       if (e.type === "tbox") {
         const c = who(e.id);
         const b = tm.boxes[e.box];
+        // v8 (B4): close enough to see: the lid opens on its own (the lock pops, the lid swings back, bounces).
+        if (b && Math.hypot(b.x - cam.x, b.z - cam.z) < BOX_RANGE * 0.6 && this.opening.size < MAX_OPENING) this.opening.set(e.box, this.time);
         if (e.found >= 0 && b) {
           this.flashes.push({ x: b.x, y: b.h, z: b.z, at: this.time, life: 2.2, r: 0.7 });
           this.o.sound?.treasure(c === me, near(b.x, b.z, 70));
@@ -929,10 +963,23 @@ export class TreasureView {
     // ── Boxes ──
     let nc = 0;
     let no = 0;
+    // v8 (B4): the ones opening now are drawn from their parts.
+    for (const o of this.openers) o.root.visible = false;
+    let nop = 0;
+    for (const [i, at] of this.opening) {
+      const age = this.time - at;
+      const b = tm.boxes[i];
+      if (!b || age >= OPEN_S || nop >= this.openers.length) {
+        this.opening.delete(i);
+        continue;
+      }
+      this.poseOpening(this.openers[nop++], b, age);
+    }
     for (const b of tm.boxes) {
       const dx = b.x - cam.x;
       const dz = b.z - cam.z;
       if (dx * dx + dz * dz > BOX_RANGE * BOX_RANGE) continue;
+      if (this.opening.has(b.index)) continue;
       _m.compose(_p.set(b.x, b.h, b.z), _q.setFromAxisAngle(_up, b.index * 2.39), _s.set(1, 1, 1));
       if (!b.opened) this.closed.setMatrixAt(nc++, _m);
       else this.opened.setMatrixAt(no++, _m);
@@ -1007,10 +1054,12 @@ export class TreasureView {
         const age = this.time - rise.at;
         const b = tm.boxes[rise.box];
         if (age >= RISE_S || !b) this.rising.delete(tr.index);
+        else if (age < RISE_DELAY) continue;
         else {
-          const u = Math.min(1, age / 0.9);
+          const u = Math.min(1, (age - RISE_DELAY) / 0.9);
           const up = 1 - (1 - u) * (1 - u) * (1 - u);
-          const bounce = age > 0.9 ? Math.abs(Math.sin((age - 0.9) * 5)) * 0.18 * Math.exp(-(age - 0.9) * 2.2) : 0;
+          const ab = age - RISE_DELAY;
+          const bounce = ab > 0.9 ? Math.abs(Math.sin((ab - 0.9) * 5)) * 0.18 * Math.exp(-(ab - 0.9) * 2.2) : 0;
           const fade = age > RISE_S - 0.3 ? (RISE_S - age) / 0.3 : 1;
           gem(tr.index, b.x, b.h + 0.4 + up * 1.15 + bounce, b.z, (0.7 + 0.7 * up) * fade, age * 3.2);
           glow(b.x, b.h, b.z, 0.3, 6, KIND_COLOUR[kindOf(tr.index)], 0.55 * fade);
@@ -1212,11 +1261,28 @@ export class TreasureView {
       return;
     }
     let html = "";
+    // v8 (B4): small renders of the 3D treasures (one sheet, rendered once); a found one lights up, spins and glints.
+    const sheet = treasureSheet();
+    if (sheet && !this.carry.style.getPropertyValue("--tk-sheet")) {
+      this.carry.style.setProperty("--tk-sheet", `url(${sheet.url})`);
+      this.carry.style.setProperty("--frames", String(SPRITE_FRAMES));
+      this.carry.style.setProperty("--kinds", String(REAL_KINDS.length));
+    }
+    let lit = "";
     tm.treasures.forEach((tr, j) => {
       const st = sig[j + 1];
       const k = kindOf(tr.index);
-      html += `<i class="tk-slot${st === "3" ? " up" : st === "2" ? " mine" : st === "1" ? " mate" : ""}" role="img" aria-label="${t(TREASURE_KIND_NAME[k])}${st === "3" ? `: ${t("uploaded")}` : st === "2" ? `: ${t("you carry it")}` : st === "1" ? `: ${t("your squad carries it")}` : ""}">${kindIcon(k)}</i>`;
+      const on = st !== "0";
+      lit += on ? "1" : "0";
+      const pop = on && this.carryLit[j] !== "1" ? " pop" : "";
+      const row = sheet && isReal(k) ? sheet.row[k] : -1;
+      const ico =
+        sheet && row >= 0
+          ? `<span class="tk tk3" style="--row:${row};animation-delay:${-j * 0.37}s" aria-hidden="true"></span>`
+          : kindIcon(k);
+      html += `<i class="tk-slot${st === "3" ? " up" : st === "2" ? " mine" : st === "1" ? " mate" : ""}${pop}" role="img" aria-label="${t(TREASURE_KIND_NAME[k])}${st === "3" ? `: ${t("uploaded")}` : st === "2" ? `: ${t("you carry it")}` : st === "1" ? `: ${t("your squad carries it")}` : ""}">${ico}</i>`;
     });
+    this.carryLit = lit;
     if (share < 1) {
       const cost = `−${Math.round((1 - share) * 100)}%`;
       html += `<b class="tr-heavy${laden ? " laden" : ""}" role="img" aria-label="${t("Heavy loot")}: ${cost}${laden ? `, ${t("no sprint")}` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7a3 3 0 1 1 6 0M5.5 9h13l2 11h-17z"/></svg>${cost}${laden ? `<small>${t("no sprint")}</small>` : ""}</b>`;
@@ -1262,6 +1328,28 @@ export class TreasureView {
     for (const tr of tm.treasures) if (tr.holder >= 0 && tr.holder !== this.o.me) marks.push({ x: tr.x, z: tr.z, kind: "treasure" });
   }
 
+  /**
+   * v8 (B4): a chest opening, `age` s in. The lock pops first (off the hasp, up and forward, turning, into the dirt
+   * where the open chest keeps it); the lid swings back on its hinge past upright, overshoots and bounces to rest.
+   * The end pose is the open chest's (chestGeometry(true)), so the swap back to the instanced one doesn't jump.
+   */
+  private poseOpening(o: { root: Group; lid: Mesh; lock: Mesh }, b: { x: number; h: number; z: number; index: number }, age: number): void {
+    o.root.visible = true;
+    o.root.position.set(b.x, b.h, b.z);
+    o.root.rotation.set(0, b.index * 2.39, 0);
+    // A jolt as the lock gives (the first 0.08 s), then the swing.
+    const s = Math.max(0, age - 0.08);
+    const swing = s > 0 ? 1 - Math.exp(-7 * s) * Math.cos(11 * s) : 0;
+    o.lid.rotation.x = -LID_OPEN * Math.min(1.08, swing) - (age < 0.08 ? Math.sin((age / 0.08) * Math.PI) * 0.05 : 0);
+    // The lock: an arc from the hasp to the dirt (0.55 s), turning over; then where the open chest has it.
+    const u = Math.min(1, age / 0.55);
+    const from = LOCK_AT;
+    const to = LOCK_REST;
+    const hop = 4 * 0.22 * u * (1 - u);
+    o.lock.position.set(from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u + hop, from[2] + (to[2] - from[2]) * u);
+    o.lock.rotation.set((Math.PI / 2) * u + Math.sin(u * Math.PI) * 2.4, 0, 0.6 * u);
+  }
+
   /** Does body i carry them all (marked over the head from far, like a flag's holder)? */
   carriesAll(m: Match, i: number): boolean {
     const tm = this.tm(m);
@@ -1270,6 +1358,9 @@ export class TreasureView {
 
   dispose(): void {
     this.traps.dispose();
+    // v8 (B4): the opening chests' parts (one body, lid and lock shared by all of them).
+    const o = this.openers[0];
+    if (o) for (const part of o.root.children) (part as Mesh).geometry.dispose();
     for (const r of this.relics) r.geometry.dispose();
     for (const mat of this.relicMats) mat.dispose();
     for (const mesh of [this.closed, this.opened, this.columns, this.glowRings, this.orbits]) {
