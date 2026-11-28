@@ -8,7 +8,7 @@
 //   is shot (the owner's rule, 17 Oct 2026).
 
 import { ATTACK, MOVE, type AttackKind } from "../config";
-import type { Contestant } from "./rules";
+import type { Contestant } from "./core/body";
 
 /** Slide `dist` metres along (dx, dz) — unit vector — stunned for at least `stun`. */
 export function knock(t: Contestant, dx: number, dz: number, dist: number, stun: number): void {

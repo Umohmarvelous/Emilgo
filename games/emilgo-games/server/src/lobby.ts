@@ -1,16 +1,12 @@
 // Matchmaking and the room registry for one server process.
 //
-//   quick         join the open quick room for that mode and distance, or open one
-//   create(size)  a private room with a six-letter code
+//   fq(mode)      the public queue for a featured mode (this week's rotation)
+//   create(.., m) a private room with a six-letter code, for any mode the player's rank has opened
 //   join(code)    into a private room that is still filling
+//   party         up to four people kept together: the leader queues for all
 //
 //   playMatch     a Lagos Life match: verified with Lagos Life, one room per match
-//                 (Phase 4 on: the Flag Duel, SPEC-V3 §11)
-//
-//   Free For All (SPEC-V3 Phase 4):
-//   fq(mode)      the public queue for a featured mode (this week's rotation)
-//   create(.., m) a private room for any mode the player's rank has opened
-//   party         up to four people kept together: the leader queues for all
+//                 (the staked Free For All mode, SPEC-V3 §11)
 //
 // One open quick room at a time is enough: it fills in milliseconds when
 // people are around, and when they aren't, everyone waiting is in the same
@@ -18,7 +14,7 @@
 
 import { randomInt } from "node:crypto";
 
-import { FEATURES, NET, STAKED, type Distance, type Mode } from "../../src/config";
+import { NET } from "../../src/config";
 import { catalog } from "../../src/content/catalog";
 import { BUILTIN_MANIFEST, type ModeDef } from "../../src/content/modes";
 import { cleanName, type ErrorCode } from "../../src/net/protocol";
@@ -44,8 +40,8 @@ interface Party {
 const PARTY_MAX = 4;
 
 export interface LobbyOptions {
-  /** Ball Haunt's rooms on, for its regression tests (BALL_HAUNT=1) while FEATURES.ballHaunt is off. */
-  ballHaunt?: boolean;
+  /** A test server (DEV_MODES=1): the modes tagged "dev" open too (the network test's City Flag). */
+  dev?: boolean;
   /** A person's total rank XP (0 for a guest): which modes they have opened. */
   xpOf?: (peer: Peer) => number;
   /** v4 room directory: this node's shard letter; every room and party code starts with it. */
@@ -60,7 +56,7 @@ export class Lobby {
   private readonly matches = new Map<string, Room>();
   private readonly opening = new Map<string, Promise<Room>>();
 
-  private readonly rlgl: boolean;
+  private readonly dev: boolean;
   private readonly xpOf: (peer: Peer) => number;
 
   constructor(
@@ -68,7 +64,7 @@ export class Lobby {
     private readonly log: MatchLog = () => {},
     opts: LobbyOptions = {},
   ) {
-    this.rlgl = FEATURES.ballHaunt || opts.ballHaunt === true;
+    this.dev = opts.dev === true;
     this.xpOf = opts.xpOf ?? (() => 0);
     this.shard = opts.shard && NET.codeAlphabet.includes(opts.shard) ? opts.shard : "";
   }
@@ -83,33 +79,9 @@ export class Lobby {
     return peer.roomId ? this.rooms.get(peer.roomId) : undefined;
   }
 
-  quick(peer: Peer, mode: Mode = "classic", dist: Distance = 200): ErrorCode | null {
-    // Red Light, Green Light (Ball Haunt): refused while it's switched off.
-    if (!this.rlgl) return "mode_off";
-    this.leave(peer);
-    // The first open quick room for this mode and distance with nobody this
-    // player has blocked (or been blocked by). Usually that is the only one.
-    for (let i = this.openQuick.length - 1; i >= 0; i--) {
-      const r = this.openQuick[i];
-      if (r.closed || r.state !== "lobby" || r.full) this.openQuick.splice(i, 1);
-    }
-    let room = this.openQuick.find((r) => !r.ffa && r.mode === mode && r.dist === dist && !r.members.some((m) => m.blockedWith(peer)));
-    if (!room) {
-      room = new Room("quick", NET.crowdMax, null, null, null, mode, dist);
-      this.rooms.set(room.id, room);
-      this.openQuick.push(room);
-    }
-    return room.add(peer);
-  }
-
-  create(peer: Peer, size: number, mode: Mode = "classic", dist: Distance = 200, ffa?: string): ErrorCode | null {
-    if (ffa) return this.createFfa(peer, size, ffa);
-    if (!this.rlgl) return "mode_off";
-    this.leave(peer);
-    const room = new Room("private", size, this.newCode(), peer, null, mode, dist);
-    this.rooms.set(room.id, room);
-    this.codes.set(room.code!, room);
-    return room.add(peer);
+  /** A private room for a Free For All mode. */
+  create(peer: Peer, size: number, ffa: string): ErrorCode | null {
+    return this.createFfa(peer, size, ffa);
   }
 
   // ── Free For All ──
@@ -118,7 +90,7 @@ export class Lobby {
   private openFor(peer: Peer, id: string): ModeDef | ErrorCode {
     const def = ffaMode(id);
     if (!def || def.tags?.includes("staked")) return "mode_off";
-    const e = catalog(BUILTIN_MANIFEST, { xp: this.xpOf(peer), dev: this.rlgl }).find((x) => x.def.id === id);
+    const e = catalog(BUILTIN_MANIFEST, { xp: this.xpOf(peer), dev: this.dev }).find((x) => x.def.id === id);
     if (!e || e.state === "soon") return "mode_off";
     return e.state === "locked" ? "locked" : def;
   }
@@ -150,7 +122,7 @@ export class Lobby {
     }
     let room = this.openQuick.find((r) => r.ffa?.id === id && r.ranked === ranked && r.members.length + crew.length <= r.size && !r.members.some((m) => crew.some((c) => m.blockedWith(c))));
     if (!room) {
-      room = new Room("quick", def.players.max, null, null, null, "classic", 200, def);
+      room = new Room("quick", def.players.max, null, null, null, def);
       room.ranked = ranked;
       this.rooms.set(room.id, room);
       this.openQuick.push(room);
@@ -168,7 +140,7 @@ export class Lobby {
     const crew = this.crew(peer);
     if (typeof crew === "string") return crew;
     for (const p of crew) this.leave(p);
-    const room = new Room("private", Math.max(crew.length, Math.min(def.players.max, size)), this.newCode(), peer, null, "classic", 200, def);
+    const room = new Room("private", Math.max(crew.length, Math.min(def.players.max, size)), this.newCode(), peer, null, def);
     this.rooms.set(room.id, room);
     this.codes.set(room.code!, room);
     for (const p of crew) room.add(p);
@@ -274,7 +246,7 @@ export class Lobby {
           players: m.players.map((x, i) => ({ playerId: String(x.playerId), name: cleanName(String(x.name ?? ""), () => `Player ${i + 1}`) })),
         };
         // The match API carries only stake and seats: staked matches always play the Flag Duel (SPEC-V3 §11).
-        const room = new Room("match", spec.players.length, null, null, spec, STAKED.mode, STAKED.distance, ffaMode(STAKED_FFA));
+        const room = new Room("match", spec.players.length, null, null, spec, ffaMode(STAKED_FFA)!);
         room.onDecided = (r, winner) => void this.settle(r, winner);
         this.rooms.set(room.id, room);
         this.matches.set(matchId, room);

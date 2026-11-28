@@ -1,5 +1,6 @@
-// A room: people waiting together, then one round of Red Light, Green Light
-// refereed by the SAME RedLightRound class the game uses offline.
+// A room: people waiting together, then one Free For All match refereed by the
+// SAME match core the game uses offline (ffa.ts: FfaGame). v8 (B3): Ball Haunt
+// (Red Light, Green Light) is gone; every room plays a Free For All mode.
 //
 //   lobby    → the waiting room (SPEC-V2 §1.2). Everyone ticks ready; when
 //              all (two or more) are, a 2 s loading begins: the seed and map
@@ -23,40 +24,18 @@
 //
 // No bots, ever: everyone in an online room is a person.
 //
-// Free For All rooms (SPEC-V3 Phase 4) are the same room around a different
-// game: `ffa` names the mode, and an FfaGame (ffa.ts) runs the match core in
-// place of the Red Light, Green Light referee. Quick (public) Free For All
-// rooms start when full, or 60 s after the mode's fewest have arrived;
-// private ones when everyone (two or more) is ready. Parties are kept
-// together as squads.
+// `ffa` names the mode. Quick (public) rooms start when full, or 60 s after
+// the mode's fewest have arrived; private ones when everyone (two or more) is
+// ready. Parties are kept together as squads.
 
 import { randomInt } from "node:crypto";
 
-import { ATTACK_KINDS, FLOW, NET, courseFor, walkoutLength, type Distance, type Mode } from "../../src/config";
-import { ballState } from "../../src/game/balls";
-import { Highlights } from "../../src/game/highlights";
-import { actCode } from "../../src/game/combat";
-import { HIDDEN_LENGTH, RedLightRound, type Contestant, type Phase, type RoundEvent } from "../../src/game/rules";
-import {
-  BALL_STRIDE,
-  MOMENT_WIRE,
-  STATUS_CHAR,
-  SNAP_STRIDE,
-  packFlags,
-  cleanName,
-  phaseIndex,
-  type EventMsg,
-  type RoomInfo,
-  type SnapMsg,
-  type StartInfo,
-  type SyncInfo,
-} from "../../src/net/protocol";
-import { MAPS, fieldHalfWidth } from "../../src/maps/registry";
+import { FLOW, NET } from "../../src/config";
+import { cleanName, type RoomInfo, type StartInfo } from "../../src/net/protocol";
 import type { MatchFacts } from "../../src/rank/xp";
 import { filterChat } from "../../src/social/filter";
 import { EMOTE_BY_ID, type EmoteId } from "../../src/social/emotes";
 import { EMOTE_PACK } from "../../src/shop/catalog";
-import { boostsFromWire, boostsToWire } from "../../src/shop/boosts";
 import type { ModeDef } from "../../src/content/modes";
 import { now } from "./clock";
 import { packSnap, type WireEvent } from "../../src/net/matchWire";
@@ -116,9 +95,6 @@ export class Room {
   private played = new Set<string>();
   private readonly commended = new Set<string>();
 
-  private round: RedLightRound | null = null;
-  /** The play of the game: the round's best moment, scored here so every phone shows the same one. */
-  private highlights = new Highlights();
   private start: StartInfo | null = null;
   /** Seat ids in this round's roster. */
   private readonly inRound = new Set<string>();
@@ -128,7 +104,6 @@ export class Room {
   private readonly bySeat = new Map<string, Peer>();
   private ticks = 0;
   private endedAt = 0;
-  private lastSnap: SnapMsg | null = null;
   private readonly createdAt = now();
   /** Seat ids ticked ready in the waiting room. */
   private readonly readySeats = new Set<string>();
@@ -140,12 +115,9 @@ export class Room {
     readonly size: number,
     readonly code: string | null,
     owner: Peer | null,
-    readonly match: MatchSpec | null = null,
-    /** What this room plays (SPEC-V2 §2.1). */
-    readonly mode: Mode = "classic",
-    readonly dist: Distance = 200,
-    /** A Free For All room: its mode (null: Red Light, Green Light). */
-    readonly ffa: ModeDef | null = null,
+    readonly match: MatchSpec | null,
+    /** The Free For All mode this room plays. */
+    readonly ffa: ModeDef,
   ) {
     this.owner = owner?.id ?? null;
   }
@@ -218,7 +190,6 @@ export class Room {
     this.bySeat.set(playerId, peer);
     peer.send({ t: "seat", id: playerId });
     peer.send({ t: "room", room: this.info() });
-    if (this.state === "playing" && this.round) peer.send({ t: "sync", sync: this.syncInfo() });
     if (this.state === "playing" && this.game && this.start) peer.send({ t: "msync", sync: this.game.sync(this.start.s, now(), this.mev.length) });
     this.broadcastRoom();
     return replaced;
@@ -234,7 +205,6 @@ export class Room {
     this.seats.delete(peer.id);
     this.readySeats.delete(seat);
     if (this.bySeat.get(seat) === peer) this.bySeat.delete(seat);
-    if (this.round && this.inRound.has(seat)) this.round.setInput(seat, 0, 0);
     if (this.game && this.inRound.has(seat)) this.game.idle(seat);
     if (this.owner === peer.id) this.owner = this.members[0]?.id ?? null;
     // A match room lives until it is decided, even if everyone steps out.
@@ -245,7 +215,6 @@ export class Room {
   /** Socket dropped. In a round they stay (frozen) and may rejoin; otherwise they go. */
   dropped(peer: Peer): void {
     if ((this.state === "playing" && this.inRound.has(this.seatOf(peer))) || this.kind === "match") {
-      this.round?.setInput(this.seatOf(peer), 0, 0);
       this.game?.idle(this.seatOf(peer));
       this.broadcastRoom();
     } else {
@@ -257,9 +226,6 @@ export class Room {
   rejoined(peer: Peer): void {
     peer.send({ t: "seat", id: this.seatOf(peer) });
     peer.send({ t: "room", room: this.info() });
-    if (this.state === "playing" && this.start && this.round && this.inRound.has(this.seatOf(peer))) {
-      peer.send({ t: "sync", sync: this.syncInfo() });
-    }
     if (this.state === "playing" && this.start && this.game && this.inRound.has(this.seatOf(peer))) {
       peer.send({ t: "msync", sync: this.game.sync(this.start.s, now(), this.mev.length) });
     }
@@ -276,22 +242,11 @@ export class Room {
     this.broadcastRoom();
   }
 
-  /** Walkout: this player skips to behind the players (the referee decides when it counts). */
-  skip(peer: Peer): void {
-    if (this.state !== "playing" || !this.round) return;
-    const seat = this.seatOf(peer);
-    if (this.inRound.has(seat)) this.round.skip(seat);
-  }
-
   input(peer: Peer, x: number, z: number, b = 0, j = 0, a = 0, g = 0, i = 0, k = 0, y = 0, p = 0, w = 0): void {
     if (this.state !== "playing") return;
     const seat = this.seatOf(peer);
     if (!this.inRound.has(seat)) return;
-    if (this.game) return this.game.input(seat, x, z, b, j, a, g, i, k, y, p, w);
-    if (!this.round) return;
-    this.round.setInput(seat, x / 100, z / 100);
-    this.round.setButtons(seat, (b & 1) === 1, Math.min(2, (b >> 1) & 3) as 0 | 1 | 2, j);
-    this.round.setActions(seat, a, g);
+    this.game?.input(seat, x, z, b, j, a, g, i, k, y, p, w);
   }
 
   // ── Tick ───────────────────────────────────────────────────────────────────
@@ -301,9 +256,7 @@ export class Room {
     if (this.state === "lobby") this.tickLobby(t);
     else if (this.state === "playing") {
       if (this.game) this.tickMatch(dt);
-      else this.tickRound(dt);
-    }
-    else if (this.state === "ended") this.tickEnded(t);
+    } else if (this.state === "ended") this.tickEnded(t);
   }
 
   private tickLobby(t: number): void {
@@ -313,16 +266,14 @@ export class Room {
     if (this.startsAt !== null && !this.pending && t >= this.startsAt - LOADING_MS) {
       const seed = randomInt(0, 2 ** 31);
       // A different place every round: the map comes from the seed (Free For All: the mode's world).
-      this.pending = { seed, map: this.ffa ? this.ffa.map : MAPS[seed % MAPS.length].id };
+      this.pending = { seed, map: this.ffa.map };
       this.broadcastRoom();
     }
     if (this.startsAt !== null && t >= this.startsAt) {
       // A Free For All match costs a few ms to set up (20–40 on Naija Max): one a step, so a crowd starting at once doesn't stall every room.
-      if (this.ffa) {
-        if (Room.ffaStarts <= 0) return;
-        Room.ffaStarts--;
-      }
-      this.begin(t);
+      if (Room.ffaStarts <= 0) return;
+      Room.ffaStarts--;
+      this.beginMatch(t, this.ffa);
     }
   }
 
@@ -330,7 +281,7 @@ export class Room {
   private tickWaiting(t: number): void {
     const n = this.connectedCount();
     // A public Free For All queue: full now, or a minute once the mode's fewest are in (SPEC-V3 §9).
-    if (this.ffa && this.kind === "quick") {
+    if (this.kind === "quick") {
       if (this.pending) return;
       const at = n >= this.size ? t + LOADING_MS : n >= this.ffa.players.min ? (this.startsAt ?? t + NET.quickFillMs) : null;
       if (at !== this.startsAt) {
@@ -350,8 +301,7 @@ export class Room {
     if (this.pending) return;
     let ready = 0;
     for (const p of this.members) if (p.connected && this.readySeats.has(this.seatOf(p))) ready++;
-    const go = ready >= n || (this.kind === "quick" && this.full);
-    const at = go ? t + LOADING_MS : this.kind === "quick" ? (this.startsAt ?? t + NET.quickFillMs) : null;
+    const at = ready >= n ? t + LOADING_MS : null;
     if (at !== this.startsAt) {
       this.startsAt = at;
       this.broadcastRoom();
@@ -376,50 +326,6 @@ export class Room {
     }
   }
 
-  private begin(t: number): void {
-    if (this.ffa) return this.beginMatch(t, this.ffa);
-    let roster: StartInfo["roster"];
-    if (this.kind === "match") {
-      // Everyone in the match runs, here or not, in the platform's order.
-      roster = this.match!.players.map((p, i) => ({
-        id: p.playerId,
-        name: cleanName(p.name, () => `Player ${i + 1}`),
-        look: this.bySeat.get(p.playerId)?.look,
-      }));
-    } else {
-      // Only people actually connected take part; anyone mid-reconnect waits.
-      const players = this.members.filter((p) => p.connected);
-      if (players.length < 2) {
-        this.startsAt = null;
-        this.pending = null;
-        return;
-      }
-      // Free rooms: each player's CP boosts (never in a staked match, SPEC-V2 §7.7). At most BOOST_SLOTS, checked on arrival.
-      roster = players.map((p) => ({ id: p.id, name: p.name, look: p.look, ...(p.boosts.length ? { bo: boostsToWire(p.boosts) } : {}) }));
-    }
-    const seed = this.pending?.seed ?? randomInt(0, 2 ** 31);
-    const info = MAPS[seed % MAPS.length];
-    const course = courseFor(this.mode, this.dist, fieldHalfWidth(info, this.mode));
-    const walkout = walkoutLength(this.mode);
-    this.round = new RedLightRound({ seed, contestants: roster.map((r) => ({ id: r.id, name: r.name, bot: false, boosts: boostsFromWire(r.bo) })), course, walkout });
-    this.highlights = new Highlights();
-    this.inRound.clear();
-    for (const r of roster) this.inRound.add(r.id);
-    const init: number[] = [];
-    for (const c of this.round.contestants) init.push(cm(c.x), cm(c.z), mrad(c.heading));
-    const bp: number[] = [];
-    for (const b of this.round.balls) bp.push(cm(b.x), cm(b.z));
-    this.start = { seed, s: t, roster, init, map: info.id, mode: this.mode, dist: this.dist, hw: cm(course.halfWidth), ...(bp.length ? { bp } : {}), wo: Math.round(walkout * 1000) };
-    this.state = "playing";
-    this.startsAt = null;
-    this.pending = null;
-    this.readySeats.clear();
-    this.ticks = 0;
-    this.lastSnap = null;
-    this.broadcastRoom();
-    this.broadcast({ t: "start", start: this.start });
-  }
-
   /** A Free For All match: its roster, squads (parties together) and the match core. */
   private beginMatch(t: number, def: ModeDef): void {
     let roster: StartInfo["roster"];
@@ -434,7 +340,7 @@ export class Room {
         this.pending = null;
         return;
       }
-      // No CP boosts in Free For All: they belong to Red Light, Green Light's movement.
+      // No CP boosts in Free For All.
       roster = players.map((p) => ({ id: p.id, name: p.name, look: p.look }));
       members = players.map((p) => ({ seat: p.id, party: p.party }));
     }
@@ -516,70 +422,6 @@ export class Room {
     }
   }
 
-  private tickRound(dt: number): void {
-    const round = this.round!;
-    // Lag allowance follows each player's live round trip; nobody connected = standing still.
-    for (const c of round.contestants) {
-      const peer = this.peerAt(c.id);
-      c.graceBonus = peer?.connected ? peer.graceBonus : 0;
-      if (!peer?.connected) {
-        round.setInput(c.id, 0, 0);
-        // Nobody waits on an empty seat to skip the walkout.
-        round.skip(c.id);
-      }
-    }
-
-    round.step(dt);
-    const events = round.drain();
-    const best = this.highlights.observe(round, events);
-    // A new best moment goes out before "end", so the last one heard is the play of the game.
-    if (best) events.splice(events[events.length - 1]?.type === "ended" ? events.length - 1 : events.length, 0, { type: "moment", ...best });
-    for (const e of events) this.broadcast(this.encode(e));
-
-    if (++this.ticks % SNAP_EVERY === 0 || round.over) {
-      this.lastSnap = this.snapshot();
-      // Data saver phones get every other one (and the last): half the bytes, a little more delay.
-      const half = (this.ticks / SNAP_EVERY) % 2 === 1 && !round.over;
-      this.broadcastRaw(JSON.stringify(this.lastSnap), half);
-    }
-
-    if (round.over) {
-      this.state = "ended";
-      this.endedAt = now();
-      const winner = decide(round.contestants);
-      if (this.kind === "match") this.onDecided?.(this, winner);
-      this.award(round, winner);
-    }
-  }
-
-  /**
-   * Rank XP for everyone still here (SPEC-V3 §2.2). A round needs two people
-   * or more to count; a dropped player inside the rejoin window still counts
-   * (a blip shouldn't cost a match). Red Light, Green Light rounds are short,
-   * so they pay in proportion to their length (FULL_MATCH_S).
-   */
-  private award(round: RedLightRound, winner: Winner): void {
-    const hook = Room.onAward;
-    const list = round.contestants;
-    if (!hook || list.length < 2) return;
-    const place = places(list);
-    const top = Math.max(0, ...list.map((c) => c.progress));
-    for (const peer of this.members) {
-      const seat = this.seats.get(peer.id) ?? peer.id;
-      const c = round.get(seat);
-      if (!c) continue;
-      hook(peer, {
-        players: list.length,
-        place: place.get(seat) ?? list.length,
-        won: winner === seat,
-        stayed: true,
-        objective: c.status === "finished" ? top : c.progress,
-        objectiveTop: top,
-        seconds: round.elapsed,
-      });
-    }
-  }
-
   private tickEnded(t: number): void {
     if (this.kind === "quick" || this.kind === "match") {
       if (t - this.endedAt >= (this.kind === "match" ? CLOSE_MATCH_MS : CLOSE_QUICK_MS)) {
@@ -595,7 +437,6 @@ export class Room {
       for (const p of [...this.members]) if (!p.connected) this.remove(p);
       if (this.closed) return;
       this.state = "lobby";
-      this.round = null;
       this.game = null;
       this.start = null;
       this.inRound.clear();
@@ -684,9 +525,8 @@ export class Room {
       ...(this.pending ? { map: this.pending.map } : {}),
       state: this.state,
       ...(this.match ? { stake: this.match.stake } : {}),
-      mode: this.mode,
-      dist: this.dist,
-      ...(this.ffa ? { ffa: this.ffa.id, min: this.ffa.players.min } : {}),
+      ffa: this.ffa.id,
+      min: this.ffa.players.min,
       ...(this.ranked ? { rk: true } : {}),
     };
   }
@@ -730,139 +570,4 @@ export class Room {
     return n;
   }
 
-  private encode(e: RoundEvent): EventMsg {
-    const round = this.round!;
-    switch (e.type) {
-      case "phase":
-        return { t: "ev", k: "ph", ph: phaseIndex(e.phase), d: shownLength(e.phase, e.duration) };
-      case "eliminated": {
-        const c = round.get(e.id)!;
-        return { t: "ev", k: "out", i: c.index, c: e.cause === "moved" ? 0 : e.cause === "time" ? 1 : 2, x: cm(c.x), z: cm(c.z) };
-      }
-      case "finished":
-        return { t: "ev", k: "fin", i: round.get(e.id)!.index, time: Math.round(e.time * 1000), place: e.place };
-      case "ended":
-        return { t: "ev", k: "end" };
-      case "attack": {
-        const tg = e.target ? round.get(e.target)! : null;
-        return { t: "ev", k: "atk", i: round.get(e.id)!.index, kind: ATTACK_KINDS.indexOf(e.kind) + 1, tg: tg ? tg.index : -1, db: e.dropped, ...(tg ? { kx: cm(tg.vx), kz: cm(tg.vz) } : {}) };
-      }
-      case "grab":
-        return { t: "ev", k: "grb", i: round.get(e.id)!.index, b: e.ball };
-      case "drop":
-        return { t: "ev", k: "drp", b: e.ball, x: cm(e.x), z: cm(e.z) };
-      case "bank":
-        return { t: "ev", k: "bnk", i: round.get(e.id)!.index, b: e.ball, bk: e.basket };
-      case "final":
-        return { t: "ev", k: "fn2", a: round.get(e.ids[0])!.index, b: round.get(e.ids[1])!.index };
-      case "moment":
-        return { t: "ev", k: "hl", i: e.who, kind: MOMENT_WIRE.indexOf(e.kind) + 1, at: Math.round(e.t * 1000), sc: Math.round(e.score * 10) };
-    }
-  }
-
-  /**
-   * The round's state. The fallen don't move, so in the regular snapshots their
-   * entries go out as zeros (phones already have where they fell, from the
-   * "out" event); `full` — for a phone (re)joining mid-round — carries them.
-   */
-  private snapshot(full = false): SnapMsg {
-    const round = this.round!;
-    const list = round.contestants;
-    const p: number[] = new Array(list.length * SNAP_STRIDE);
-    let st = "";
-    for (let i = 0; i < list.length; i++) {
-      const c = list[i];
-      const o = i * SNAP_STRIDE;
-      if (!full && c.status === "eliminated") {
-        p.fill(0, o, o + SNAP_STRIDE);
-        st += STATUS_CHAR[c.status];
-        continue;
-      }
-      p[o] = cm(c.x);
-      p[o + 1] = cm(c.z);
-      p[o + 2] = mrad(c.heading);
-      p[o + 3] = cm(c.y);
-      p[o + 4] = packFlags(c.stance, c.sprinting, c.stamina, c.stun > 0, actCode(c.actKind), c.slide > 0);
-      st += STATUS_CHAR[c.status];
-    }
-    let b: number[] | undefined;
-    if (full && round.balls.length) {
-      b = new Array(round.balls.length * BALL_STRIDE);
-      for (const ball of round.balls) {
-        const o = ball.index * BALL_STRIDE;
-        b[o] = cm(ball.x);
-        b[o + 1] = cm(ball.z);
-        b[o + 2] = ballState(ball);
-      }
-    }
-    return {
-      t: "snap",
-      s: now(),
-      ph: phaseIndex(round.phase),
-      pt: Math.round(round.phaseTime * 1000),
-      pd: shownLength(round.phase, round.phaseDuration),
-      el: Math.round(round.elapsed * 1000),
-      st,
-      p,
-      ...(b ? { b } : {}),
-    };
-  }
-
-  private syncInfo(): SyncInfo {
-    const round = this.round!;
-    const outcomes: number[] = [];
-    for (const c of round.contestants) {
-      outcomes.push(c.place, Math.round(c.finishTime * 1000), Math.round(c.eliminatedAt * 1000), c.cause === "moved" ? 1 : c.cause === "time" ? 2 : c.cause === "noball" ? 3 : 0, cm(c.progress));
-    }
-    return { ...this.start!, snap: this.snapshot(true), outcomes };
-  }
-}
-
-/**
- * Places for XP: those across, by when; then the rest, furthest first. Ties
- * share the better place.
- */
-export function places(list: readonly Contestant[]): Map<string, number> {
-  const order = [...list].sort((a, b) => {
-    const fa = a.status === "finished" ? 0 : 1;
-    const fb = b.status === "finished" ? 0 : 1;
-    if (fa !== fb) return fa - fb;
-    return fa === 0 ? a.finishTime - b.finishTime : b.progress - a.progress;
-  });
-  const out = new Map<string, number>();
-  order.forEach((c, i) => {
-    const prev = order[i - 1];
-    const tie = prev && (c.status === "finished" ? Math.abs(c.finishTime - prev.finishTime) < 1e-9 && prev.status === "finished" : prev.status !== "finished" && Math.abs(c.progress - prev.progress) < 1e-3);
-    out.set(c.id, tie ? out.get(prev.id)! : i + 1);
-  });
-  return out;
-}
-
-/**
- * Who wins a match: the first across the line. Two across on the very same
- * tick, or nobody across at all, is a draw — every stake goes back.
- */
-export function decide(list: readonly Contestant[]): Winner {
-  const finished = list.filter((c) => c.status === "finished");
-  if (!finished.length) return "draw";
-  const best = Math.min(...finished.map((c) => c.finishTime));
-  const first = finished.filter((c) => Math.abs(c.finishTime - best) < 1e-9);
-  return first.length === 1 ? first[0].id : "draw";
-}
-
-/**
- * A phase's length as clients may know it. The song and her stare
- * are secret — sending them would tell every phone exactly when she turns —
- * so they go out as 0. Countdown and the turns themselves are visible anyway.
- */
-function shownLength(phase: Phase, seconds: number): number {
-  return HIDDEN_LENGTH.includes(phase) ? 0 : Math.round(seconds * 1000);
-}
-
-function cm(v: number): number {
-  return Math.round(v * 100);
-}
-
-function mrad(v: number): number {
-  return Math.round(v * 1000);
 }

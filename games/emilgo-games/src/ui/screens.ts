@@ -8,11 +8,11 @@
 // into innerHTML. Text is white or black; nothing is bigger than 16px; no emoji.
 
 import { AVATARS, avatarInner } from "./avatars";
-import { DISTANCES, FEATURES, FLOW, MODES, MODE_NAME, NET, PRACTICE, SQUAD_COLORS, STAKED, TIME_LIMIT, ballCount } from "../config";
-import { CONTROLS, RLGL_CONTROLS, unusedReason } from "../input/actions";
+import { FLOW, NET, SQUAD_COLORS } from "../config";
+import { CONTROLS, unusedReason } from "../input/actions";
 import { CHEST_CP } from "../game/chest";
 import type { ChallengeDef } from "../game/progress";
-import { CATEGORIES, MAPS, SKY_LABEL, SKY_STATES, mapOf, thumbSvg, type MapCategory, type SkyState } from "../maps/registry";
+import { CATEGORIES, MAPS, SKY_LABEL, thumbSvg, type MapCategory } from "../maps/registry";
 import type { GameEntry, ModeEntry } from "../content/catalog";
 import { BUILTIN_MANIFEST } from "../content/modes";
 import type { RoomInfo, WireCard } from "../net/protocol";
@@ -181,14 +181,6 @@ function streakHtml(s: NonNullable<FfaResultView["streak"]>): string {
     </div>`;
 }
 
-function rankLine(r: Pick<ResultInfo, "rank" | "xp" | "rankUp" | "xpNote"> & { cp?: number }): string {
-  const k = r.rank;
-  const xp = r.xp === null ? `<span class="label">Counting XP…</span>` : `<span class="label">+${r.xp} XP${r.cp !== undefined ? ` · +${r.cp} CP` : ""}</span>`;
-  const bar = `<span class="bar gold"><i style="width:${k.top ? 100 : Math.round((k.into / k.need) * 100)}%"></i></span>`;
-  const name = `<span class="label">${esc(k.name)}${r.rankUp ? " · Rank up" : ""}</span>`;
-  return `${xp}${bar}${name}${r.xpNote ? `<span class="small">${esc(r.xpNote)}</span>` : ""}`;
-}
-
 /** The rewards (v5, the owner: "a screen for acquiring rewards like cod"): each line comes in, its XP counts up. */
 function rewardsHtml(r: FfaResultView): string {
   const rows = r.rewards ?? [];
@@ -343,13 +335,6 @@ export interface FriendsState {
   invites: { name: string }[];
   recent: { name: string; at: number; seat?: string; friend: boolean }[];
 }
-
-const MODE_INFO: Record<PlayMode, { name: string; sub: string; icon: string }> = {
-  friends: { name: "Invite Friends", sub: "Make a room and share its code, or join one", icon: "invite" },
-  new: { name: "Play with New People", sub: `Matched with up to ${NET.crowdMax} players`, icon: "people" },
-  solo: { name: "Play Solo vs AI", sub: `Practice with ${PRACTICE.bots} CPU players · works offline`, icon: "target" },
-  lagos: { name: "Lagos Life match", sub: "2–4 players · optional stakes", icon: "trophy" },
-};
 
 /** Naija World's thumbnail: a market skyline at midday. */
 // const NAIJA_THUMB = { ...mapOf("market-square"), id: "naijaworld", colors: ["#6fa8dc", "#f3d9a4", "#8a7a5c", "#3b2a1e", "#f4a259"] } as const satisfies ReturnType<typeof mapOf>;
@@ -594,7 +579,7 @@ export class Screens {
     const modes = s.modes ?? [
       { tab: "Free For All", name: "Free For All", line: "", img: "", goal: "", map: "" },
       { tab: "Survival", name: "Dead Streets", line: "", img: "", goal: "", map: "" },
-      { tab: "Party", name: "Ball Haunt", line: "", img: "", goal: "", map: "" },
+      { tab: "Dash", name: "Horde Dash", line: "", img: "", goal: "", map: "" },
     ];
     const sel = Math.max(0, Math.min(modes.length - 1, s.selectedMode ?? 0));
     const m = modes[sel];
@@ -1057,7 +1042,7 @@ export class Screens {
         const isOn = on.has(b.id);
         const full = !isOn && on.size >= BOOST_SLOTS;
         return `<div class="tile boost ${isOn ? "on" : ""}" style="min-height:150px;justify-content:space-between">
-          ${icon(b.icon, "", 26)}<span class="t">${esc(b.name)}</span><span class="s">${esc(b.blurb)}${b.balls ? " Ball Haunting." : ""}</span>
+          ${icon(b.icon, "", 26)}<span class="t">${esc(b.name)}</span><span class="s">${esc(b.blurb)}</span>
           <span class="s">${left ? `${left} round${left === 1 ? "" : "s"} left` : "None yet"}</span>
           <span style="display:flex;gap:6px;width:100%">
             <button class="btn primary" style="height:32px;flex:1" data-act="buy-boost" data-id="${b.id}" ${st.cp < b.cp ? "disabled" : ""}>${b.cp} CP · ${BOOST_ROUNDS}</button>
@@ -1067,7 +1052,7 @@ export class Screens {
       };
       body = `<div class="cp-bar glass"><span class="label">Your CP</span><b class="num">${st.cp}</b><span class="small grow">Earned only by playing: every match, more for a win, a high place, kills and your rank.</span></div>
         <p class="note">Switch on up to ${BOOST_SLOTS}. Each one switched on uses a round when a round starts, in Solo and free matches. Boosts are always off in staked Lagos Life matches, and cost no money: CP only.</p>
-        <div class="grid wide">${BOOSTS.map(tile).join("")}</div>`;
+        <div class="grid wide">${BOOSTS.filter((b) => !b.balls).map(tile).join("")}</div>`;
     } else {
       const tile = (p: (typeof PRODUCTS)[number]) => {
         const has = owned.has(p.id);
@@ -1220,85 +1205,6 @@ export class Screens {
   }
 
   // ── Play: game and mode select ─────────────────────────────────────────────
-
-  play(s: { mode: PlayMode; settings: Settings; online: OnlineAvailability; lagosLife: boolean; error: string | null; connecting: boolean; sky: SkyState; games: GameEntry[] }): void {
-    const map = mapOf(s.settings.map);
-    // const off = (m: PlayMode) => (m === "solo" ? false : m === "lagos" ? !s.lagosLife || s.online !== "ready" : s.online !== "ready");
-
-    const offline = s.online !== "ready";
-    // const off = (m: PlayMode) => m === "lagos" ? !s.lagosLife : false;
-
-    const off = (m: PlayMode) => m === "solo" ? false : s.online !== "ready";
-
-
-    const modes = (Object.keys(MODE_INFO) as PlayMode[])
-      .filter((m) => m !== "lagos" || s.lagosLife)
-      .map((m) => {
-        const i = MODE_INFO[m];
-        const tag = m === "solo" ? "Practice" : m === "lagos" ? "Stakes" : "Online";
-
-        return `<button class="md ${s.mode === m ? "on" : ""}${off(m) || (m !== "solo" && offline) ? " offline" : ""}" data-act="pick-mode" data-mode="${m}" ${off(m) ? "disabled" : ""}>${icon(i.icon, "", 20)}<span class="grow"><b>${i.name}</b>${m !== "solo" && offline ? `<small>${s.online === "offline" ? "You're offline" : "No game server"}</small>` : `<small class="pdesc">${i.sub}</small>`}</span><span class="tag">${tag}</span></button>
-        `
-
-        
-        // <button class="md ${s.mode === m ? "on" : ""}" data-act="pick-mode" data-mode="${m}" ${off(m) ? "disabled" : ""}>${icon(i.icon, "", 20)}<span class="grow"><b>${i.name}</b>${off(m) && s.online !== "ready" ? `<small>${s.online === "offline" ? "You're offline" : "Coming soon in this build"}</small>` : `<small class="pdesc">${i.sub}</small>`}</span><span class="tag">${tag}</span></button>
-
-          
-      })
-      .join("");
-    const practice = s.mode === "solo";
-    const staked = s.mode === "lagos";
-    const skies = SKY_STATES.map((k) => `<button class="${k === s.sky ? "on" : ""}" data-act="sky" data-s="${k}">${SKY_LABEL[k]}</button>`).join("");
-    const forced = s.settings.lightMode !== "auto";
-    const join =
-      s.mode === "friends" && !off("friends")
-        ? `<form class="join" style="margin-top:8px"><input name="code" maxlength="${NET.codeLength}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code" /><button class="btn secondary" type="button" data-act="join">Join</button></form>`
-        : "";
-    const node = this.mount(
-      "play",
-      `<div class="playscreen">
-        <div class="head"><button class="ibtn glass" data-act="back" aria-label="Back">${icon("back")}</button><span class="h">Play</span><span class="grow"></span></div>
-        <div class="games">${s.games.map((g) => `<button class="gm ${g.id === "rlgl" ? "on" : ""}" ${g.state === "play" ? "" : "disabled"}>${esc(g.name)}${g.state === "play" ? "" : `<span class="soon">Soon</span>`}</button>`).join("")}</div>
-        <div class="modes">${modes}${join}
-          ${s.error ? `<div class="status error" role="alert">${esc(s.error)}</div>` : ""}
-          ${s.connecting ? `<div class="status">Connecting…</div>` : ""}
-        </div>
-        <div class="side">
-          <div class="glass mapcard">
-            <span class="thumb">${thumbSvg(map)}</span>
-            <div class="row"><b>${esc(map.name)}</b><button class="btn secondary" style="height:30px;padding:0 10px" data-act="maps">${icon("swap", "", 14)}Switch</button></div>
-            <span class="small">${esc(map.blurb)}</span>
-            ${practice ? `<div class="label">Sky</div><div class="seg wrap" style="align-self:flex-start">${skies}</div>${forced ? `<span class="small">${s.settings.lightMode === "dark" ? "Dark" : "Light"} mode is on (Settings): ${s.settings.lightMode === "dark" ? "every map plays at night" : "every map plays in daylight"}.</span>` : ""}` : `<span class="small">Online rounds pick a map for the room.</span>`}
-          </div>
-          <div class="glass gamecard">${staked
-            ? `<div class="label">Lagos Life match</div><span class="small">${MODE_NAME[STAKED.mode]}, ${STAKED.distance} m, ${TIME_LIMIT[STAKED.distance]} s${STAKED.mode === "balls" ? ", one ball fewer than players" : ""}. Every staked match plays the same.</span>`
-            : `<div class="label">Mode</div>
-            <div class="seg">${MODES.map((m) => `<button class="${m === s.settings.mode ? "on" : ""}" data-act="rmode" data-m="${m}">${MODE_NAME[m]}</button>`).join("")}</div>
-            <div class="label">Distance</div>
-            <div class="seg">${DISTANCES.map((d) => `<button class="${d === s.settings.distance ? "on" : ""}" data-act="dist" data-d="${d}">${d} m</button>`).join("")}</div>
-            <span class="small">${s.settings.mode === "balls" ? "Grab a ball and carry it over the line. Fewer balls than players." : "Reach the line. Survive."} ${TIME_LIMIT[s.settings.distance]} s.</span>`}
-          </div>
-        </div>
-        <div class="start"><button class="btn secondary" data-act="tutorial">${icon("help", "", 16)}Tutorial</button>
-
-        <button class="btn primary" data-act="go" ${s.connecting ? "disabled" : ""}>${s.mode === "friends" ? "Make a room" : "Start"}</button>
-        
-        </div>
-        </div>`,
-        "dim",
-    );
-      
-      // <button class="btn primary" data-act="go" ${off(s.mode) || s.connecting ? "disabled" : ""}>${s.mode === "friends" ? "Make a room" : "Start"}</button>
-
-
-
-    const form = node.querySelector("form");
-    form?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const btn = form.querySelector<HTMLElement>("[data-act=join]");
-      if (btn) this.onAction("join", btn, e);
-    });
-  }
 
   /** The Play screen, Free For All picked: how to play (queue, room, practice, stakes), which mode, your party. */
   /** Dead Streets on the Play screen (Phase 7): the run, your best, start. */
@@ -1797,7 +1703,7 @@ export class Screens {
         <p class="note" style="margin-top:10px">Low: no shadows, 2D clouds, lightest on battery, 30 fps on menus. Medium: shadows, sharper people and textures. High: full shadows, volumetric clouds, real reflections in puddles, glow and colour grading. Max: High plus ambient occlusion, god rays, depth of field when aiming, reflections on helmets and metal, for strong phones and computers. Auto picks for your phone and adjusts the sharpness as you play.</p>`;
     } else if (tab === "audio") {
       body = `${range("master", "Master volume", "Everything")}
-        ${sw("music", "Music", FEATURES.ballHaunt ? "Songs and the car radio. The warning hum still plays when off" : "Songs and the car radio")}
+        ${sw("music", "Music", "Songs and the car radio")}
         ${range("musicVol", "Music volume", "Songs and the car radio", !s.music)}
         ${sw("sound", "Sound effects")}
         ${range("sfxVol", "Sound effects volume", "Lasers, hits, footsteps, the drum", !s.sound)}
@@ -1832,7 +1738,7 @@ export class Screens {
         ${sw("firstPerson", "Start in first person", "Switch any time with the eye button")}
         <div class="label" style="margin:14px 0 6px">All controls</div>
         <ul class="list ctl-list">${CONTROLS.map((c) => {
-          const used = RLGL_CONTROLS.has(c.id);
+          const used = c.id !== "voice";
           return `<li class="li${used ? "" : " off"}">${icon(c.icon, "", 18)}<span class="grow"><b>${esc(c.label)}</b><small>${esc(used ? c.touch : unusedReason(c.id))}</small></span>${used && c.key ? `<span class="key">${esc(c.key)}</span>` : ""}</li>`;
         }).join("")}</ul>
         <p class="note" style="margin-top:10px">Also: WASD or the arrows to move, Q/E or a mouse drag to look, V for first person, Esc to pause.</p>`;
@@ -1895,54 +1801,6 @@ export class Screens {
   }
 
   // ── Post-match: the winner's circle ────────────────────────────────────────
-
-  postmatch(r: ResultInfo, podium: { name: string; time: number; me: boolean }[], returnIn: number): void {
-    const won = r.outcome === "finished";
-    const head = won ? (r.place === 1 ? "Victory" : `${ordinal(r.place)} across`) : r.outcome === "time" ? "Time up" : r.outcome === "noball" ? "No ball left" : "Eliminated";
-    const primary =
-      r.online === "match"
-        ? `<button class="btn primary" data-act="vmenu" autofocus>${icon("trophy", "", 16)}Another match</button>`
-        : r.online === "private"
-          ? `<button class="btn primary" data-act="room" autofocus>${icon("back", "", 16)}Back to the room</button>`
-          : r.online === "quick"
-            ? `<button class="btn primary" data-act="quick" autofocus>${icon("bolt", "", 16)}Play again online</button>`
-            : `<button class="btn primary" data-act="again" autofocus>${icon("refresh", "", 16)}Play again</button>`;
-    this.mount(
-      "results",
-      `<div class="pm-head"><span class="h">Winner's circle</span><span class="sub ${won ? "win" : "lose"}">${head}</span></div>
-       <div class="pm-return glass" data-return>${returnIn > 0 ? `Returning to lobby in <span class="num">${returnIn}</span>` : ""}</div>
-       <div class="pm-plates">${podium
-         .map(
-           (p, i) => `<div class="plate glass" data-plate="${i}" style="left:-999px"><span class="pl">${i + 1}</span><span class="pn"><b>${esc(p.name)}${p.me ? " · You" : ""}</b><small class="num">${p.time.toFixed(1)}s</small></span></div>`,
-         )
-         .join("")}</div>
-       <div class="pm-card glass">
-         <div class="pm-stats">
-           <div><b>${won ? ordinal(r.place) : "—"}</b><small>Place</small></div>
-           <div><b>${won ? r.time.toFixed(1) + "s" : Math.round(r.progress * 100) + "%"}</b><small>${won ? "Time" : "Distance"}</small></div>
-           <div><b>${r.score}</b><small>${r.newBest ? `<span class="pm-best">Best</span>` : "Score"}</small></div>
-           <div><b>${r.survivors}/${r.total}</b><small>Crossed</small></div>
-         </div>
-         <div class="pm-xp" data-rank-line>${rankLine(r)}</div>
-         ${r.completed.length ? `<div class="status ok">${icon("check", "", 14)} Daily done: ${r.completed.map(esc).join(", ")}</div>` : ""}
-         ${r.online === "match" ? `<div class="status" data-match-outcome>${esc(r.matchNote ?? "Sending the result to Lagos Life…")}</div>` : ""}
-         ${r.boardNote ? `<span class="small">${esc(r.boardNote)}</span>` : ""}
-         <div class="pm-actions">
-           ${primary}
-           ${r.canWatch ? `<button class="btn secondary" data-act="watch">${icon("eye", "", 16)}Watch</button>` : ""}
-           <button class="btn secondary" data-act="menu">${icon("home", "", 16)}${r.online ? "Leave" : "Lobby"}</button>
-         </div>
-       </div>`,
-    );
-  }
-
-  /** The server's word on this round's XP arrived after the results went up: redraw that line. */
-  updateRankLine(r: ResultInfo): void {
-    const el = this.root.querySelector<HTMLElement>("[data-rank-line]");
-    if (!el) return;
-    el.innerHTML = rankLine(r);
-    translateTree(el);
-  }
 
   /** Move the podium name plates under their characters (screen px), and the countdown. */
   placePlates(pos: ({ x: number; y: number } | null)[], returnIn: number): void {
@@ -2067,7 +1925,7 @@ export class Screens {
     this.mount(
       "room",
       `<div class="sq-head">
-         <span class="label">${room.kind === "match" && room.stake ? `${naira(room.stake)} each` : room.ffa ? `${esc(BUILTIN_MANIFEST.modes.find((d) => d.id === room.ffa)?.name.en ?? "Free For All")} · ${t(BUILTIN_MANIFEST.modes.find((d) => d.id === room.ffa)?.map.startsWith("max-world") ? "Meridian Max" : "Meridian City")}${room.rk ? ` · ${t("Ranked")}` : ""}` : `${MODE_NAME[room.mode]} · ${room.dist} m`}</span>
+         <span class="label">${room.kind === "match" && room.stake ? `${naira(room.stake)} each` : `${esc(BUILTIN_MANIFEST.modes.find((d) => d.id === room.ffa)?.name.en ?? "Free For All")} · ${t(BUILTIN_MANIFEST.modes.find((d) => d.id === room.ffa)?.map.startsWith("max-world") ? "Meridian Max" : "Meridian City")}${room.rk ? ` · ${t("Ranked")}` : ""}`}</span>
          <span class="h">${title}</span>
          ${room.code && room.kind !== "match" ? `<div style="display:flex;gap:6px;align-items:center"><span class="code" style="padding:6px 10px;font-size:14px">${esc(room.code)}</span><button class="ibtn glass" data-act="copy-code" aria-label="Copy code">${icon("copy", "", 18)}</button></div>` : ""}
        </div>
@@ -2161,7 +2019,7 @@ export class Screens {
     const node = this.sheet(
       "vmenu",
       "Lagos Life match",
-      `<p class="note">Every staked match is ${MODE_NAME[STAKED.mode]}, ${STAKED.distance} m, ${TIME_LIMIT[STAKED.distance]} s${STAKED.mode === "balls" ? `, with one ball fewer than players (${ballCount(seats)} for ${seats})` : ""}. First across the line${STAKED.mode === "balls" ? " holding a ball" : ""} takes the pot. Nobody makes it? It's a draw and every stake goes back.</p>
+      `<p class="note">Every staked match is Treasure Hunt on Meridian Max: find the 4 hidden treasures and upload them at the machine. The first to upload all 4 takes the pot. Nobody does before the zone shuts? It's a draw and every stake goes back.</p>
        ${error ? `<div class="status error" role="alert">${esc(error)}</div>` : ""}
        <div class="label" style="margin-bottom:6px">Stake each</div>
        <div style="display:flex;flex-wrap:wrap;gap:6px">${chips}</div>

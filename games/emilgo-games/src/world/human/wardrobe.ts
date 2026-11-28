@@ -264,7 +264,7 @@ export const OUTFITS: Outfit[] = [
   {
     id: "outfit_midnight",
     name: "Midnight outfit",
-    blurb: "All black with a purple shine. The eye in the sky barely sees you (it does).",
+    blurb: "All black with a purple shine.",
     top: { pattern: { kind: "sheen", color: "#1d1630", shine: "#7b4dff" }, sleeve: "long", neck: "v", hem: "hip", trim: "#7b4dff" },
     bottom: { kind: "trousers", pattern: { kind: "plain", color: "#111111" }, length: "ankle" },
     shoes: { kind: "boots", color: "#141414", sole: "#0a0a0a" },

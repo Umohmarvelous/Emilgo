@@ -61,7 +61,7 @@ export interface Boost {
   /** CP for a pack of BOOST_ROUNDS rounds. */
   cp: number;
   icon: string;
-  /** Only does anything in Ball Haunting. */
+  /** Only did anything in Ball Haunting (gone since v8 B3): kept so the wire's boost numbers don't move, hidden from the store. */
   balls?: true;
   mods: Partial<BoostMods>;
 }

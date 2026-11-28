@@ -145,7 +145,7 @@ const lobby = new Lobby(vatar, (event, info) => {
   console.log(`match ${event} ${JSON.stringify(info)}`);
   analytics.track(`match_${event}`, info as Props);
 }, {
-  ballHaunt: process.env.BALL_HAUNT === "1",
+  dev: process.env.DEV_MODES === "1",
   xpOf: (peer) => (peer.profile ? (profiles.get(peer.profile)?.xp ?? 0) : 0),
   shard: DIR.shard === "AUTO" ? "" : DIR.shard,
 });
@@ -526,20 +526,14 @@ function handle(peer: Peer, msg: ClientMsg): void {
     case "pong":
       peer.pong(msg.s);
       break;
-    case "quick":
-      sendErr(peer, lobby.quick(peer, msg.mode, msg.dist));
-      break;
     case "create":
-      sendErr(peer, lobby.create(peer, msg.size, msg.mode, msg.dist, msg.m));
+      sendErr(peer, lobby.create(peer, msg.size, msg.m));
       break;
     case "join":
       sendErr(peer, lobby.join(peer, msg.code));
       break;
     case "ready":
       room?.setReady(peer, msg.on);
-      break;
-    case "skip":
-      room?.skip(peer);
       break;
     case "leave":
       lobby.leave(peer);

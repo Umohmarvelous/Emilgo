@@ -10,7 +10,7 @@
 
 /** The rule modules (SPEC-V3 §1.1). */
 export const MODULE_IDS = [
-  "doll", "balls", "zone", "items", "airfall", "vehicles", "melee",
+  "zone", "items", "airfall", "vehicles", "melee",
   "flags", "dropzones", "capture", "economy", "rooms", "tag", "riddles", "blackout", "survival",
   // The §10 items' effects in the world (Phase 6): rides along with `items`, never named by a mode.
   "gadgets", "harmattan", "traffic", "zips",
@@ -22,9 +22,9 @@ export const MODULE_IDS = [
 export type ModuleId = (typeof MODULE_IDS)[number];
 
 /** The modules this build can play. Grows phase by phase (SPEC-V3 §13). */
-export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["doll", "balls", "zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "survival", "guns", "treasure"]);
+export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "survival", "guns", "treasure"]);
 
-export type Family = "ffa" | "survival" | "rlgl";
+export type Family = "ffa" | "survival";
 export type Text = { en: string; pcm?: string };
 
 export type WinKind =
@@ -204,7 +204,7 @@ export const BUILTIN_MANIFEST: Manifest = {
       win: { kind: "last", measure: "blackout.hidden" },
       ranked: { ...RANKED, "blackout.findHold": 1.2 },
     },
-    // ── For the network test only (tag "dev"; a test server opens it with BALL_HAUNT=1): the small city with stash spots, a quick match. ──
+    // ── For the network test only (tag "dev"; a test server opens it with DEV_MODES=1): the small city with stash spots, a quick match. ──
     {
       id: "city-flag", v: 1, family: "ffa", minRank: "rookie-1", players: SOLO_OR_SQUAD, map: "naija-world", time: 540,
       name: { en: "City Flag (test)" },
@@ -250,23 +250,6 @@ export const BUILTIN_MANIFEST: Manifest = {
       modules: { survival: { bleedAfter: 720, bleedRate: 0.01, route: 1400, zombies: [14, 20, 24] }, items: { table: "ds-core", density: 1 } },
       win: { kind: "first", event: "survival.mast" },
       ranked: { "survival.bleedAfter": 660, "items.density": 0.75 },
-    },
-    // ── Ball Haunt (hidden by FEATURES.ballHaunt; SPEC-V2 until Phase 11) ──
-    {
-      id: "classic-run", v: 1, family: "rlgl", minRank: "rookie-1", players: { min: 1, max: 20, squad: [1, 1] }, map: "any", time: 80,
-      name: { en: "Classic Run", pcm: "Classic Run" },
-      blurb: { en: "Reach the line. Freeze when the song cuts.", pcm: "Reach the line. Stand still when the song cut." },
-      respawn: { on: false },
-      modules: { doll: {} },
-      win: { kind: "line" },
-    },
-    {
-      id: "ball-haunting", v: 1, family: "rlgl", minRank: "rookie-1", players: { min: 1, max: 20, squad: [1, 1] }, map: "any", time: 80,
-      name: { en: "Ball Haunting", pcm: "Ball Haunting" },
-      blurb: { en: "Reach the line holding a ball.", pcm: "Reach the line with ball for hand." },
-      respawn: { on: false },
-      modules: { doll: {}, balls: {} },
-      win: { kind: "line" },
     },
   ],
 };

@@ -2,7 +2,7 @@
 // playable, locked behind a rank, coming (this build lacks a module), or not
 // shown at all (Ball Haunt while its switch is off).
 
-import { familyOn, FEATURES, modeOn } from "../config";
+import { familyOn, modeOn } from "../config";
 import { divisionStart, rankOf } from "../rank/ladder";
 import { BUILT, type Family, type Manifest, type ModeDef } from "./modes";
 import { divisionIndex } from "./validate";
@@ -19,8 +19,6 @@ export interface ModeEntry {
 export interface CatalogOptions {
   /** The player's total rank XP. */
   xp: number;
-  /** Ball Haunt's switch (FEATURES.ballHaunt unless a test says otherwise). */
-  ballHaunt?: boolean;
   /** A test server: the modes tagged "dev" too. */
   dev?: boolean;
   /** The modules this build can play (BUILT unless a test says otherwise). */
@@ -32,14 +30,12 @@ export function buildable(def: ModeDef, built: ReadonlySet<string> = BUILT): boo
   return Object.keys(def.modules).every((m) => built.has(m));
 }
 
-/** Every mode the player should see, in the manifest's order. Ball Haunt is left out while it's off. */
+/** Every mode the player should see, in the manifest's order. */
 export function catalog(manifest: Manifest, o: CatalogOptions): ModeEntry[] {
-  const on = o.ballHaunt ?? FEATURES.ballHaunt;
   const k = rankOf(o.xp).k;
   const out: ModeEntry[] = [];
   for (const def of manifest.modes) {
-    if (def.family === "rlgl" && !on) continue;
-    if (def.family !== "rlgl" && !familyOn(def.family)) continue;
+    if (!familyOn(def.family)) continue;
     if (!modeOn(def.id)) continue; // the kill switch (config MODE_SWITCH, or the live one)
     if (def.tags?.includes("dev") && !o.dev) continue;
     if (def.tags?.includes("staked")) continue; // the staked duel has its own path (Lagos Life match)
@@ -67,12 +63,12 @@ export interface GameEntry {
   sub: string;
 }
 
-const FAMILY_NAME: Record<Family, string> = { survival: "Dead Streets", ffa: "Free For All", rlgl: "Ball Haunt" };
+const FAMILY_NAME: Record<Family, string> = { survival: "Dead Streets", ffa: "Free For All" };
 
-/** The Play menu's strip of games: one entry per family the player can see (SPEC-V3: Ball Haunt only while it's on). */
+/** The Play menu's strip of games: one entry per family the player can see . */
 export function games(manifest: Manifest, o: CatalogOptions): GameEntry[] {
   const list = catalog(manifest, o);
-  const order: Family[] = ["survival", "ffa", "rlgl"];
+  const order: Family[] = ["survival", "ffa"];
   const out: GameEntry[] = [];
   for (const f of order) {
     const mine = list.filter((e) => e.def.family === f);

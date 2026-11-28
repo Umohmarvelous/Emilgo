@@ -5,28 +5,24 @@
 //   - The client sends only INTENT: a stick vector. Never a position, never a
 //     status. The server's referee decides where everyone is and who is out.
 //   - The server sends compact state at NET.snapshotHz plus reliable events
-//     (phase changes, catches, finishes) the moment they happen.
+//     the moment they happen (net/matchWire.ts).
 //   - Numbers on the wire are integers: centimetres, cm/s, milliradians.
 //
 // Nothing here identifies a person beyond the display name the host gave us.
 // No ids from Lagos Life or EMILGO ever reach the server in Phase 2.
 
-import { DEFAULT_DISTANCE, DISTANCES, MODES, NET, type Distance, type Mode } from "../config";
+import { NET } from "../config";
 import { EMOTE_IDS, type EmoteId } from "../social/emotes";
 import { filterChat } from "../social/filter";
 import type { WireLook } from "../shop/catalog";
-import type { Cause } from "../game/rules";
-import { PHASES, type Phase } from "../game/phases";
 import type { FfaStart, MatchEvents, MatchSnap, MatchSync } from "./matchWire";
 
 // ── Client → server ──────────────────────────────────────────────────────────
 
 export type ClientMsg =
   | { t: "hello"; v: number; name: string; resume?: string }
-  /** Play with New People: matched with others who chose the same mode and distance. */
-  | { t: "quick"; mode?: Mode; dist?: Distance }
-  /** A private room. m: a Free For All mode id (protocol 12); missing, Red Light, Green Light. */
-  | { t: "create"; size: number; mode?: Mode; dist?: Distance; m?: string }
+  /** A private room for a Free For All mode (m, its id). */
+  | { t: "create"; size: number; m: string }
   /** Free For All's public queue for a featured mode (protocol 12). A party's leader brings the party. */
   | { t: "fq"; m: string; r?: boolean }
   /** A party (up to 4, kept together as a squad): make one, join one by its code, leave it. */
@@ -35,8 +31,6 @@ export type ClientMsg =
   | { t: "join"; code: string }
   /** Waiting room: I'm ready (or not any more). Everyone ready starts the 2 s loading. */
   | { t: "ready"; on: boolean }
-  /** Walkout: skip to behind the players (counts once everyone is in the arena). */
-  | { t: "skip" }
   | { t: "leave" }
   /**
    * Stick in WORLD space, each axis −100…100; buttons b = sprint | stance << 1
@@ -190,12 +184,9 @@ export interface RoomInfo {
   state: "lobby" | "playing" | "ended";
   /** Lagos Life matches: the stake per player, in the world's game money. */
   stake?: number;
-  /** What this room plays. */
-  mode: Mode;
-  dist: Distance;
-  /** Free For All (protocol 12): the mode id, and the fewest people it starts with. */
-  ffa?: string;
-  min?: number;
+  /** The Free For All mode it plays, and the fewest people it starts with. */
+  ffa: string;
+  min: number;
   /** Ranked (Phase 6): double XP and the mode's harder rules. */
   rk?: boolean;
 }
@@ -208,73 +199,11 @@ export interface StartInfo {
   roster: { id: string; name: string; look?: WireLook; bo?: number[] }[];
   /** Initial [x, z, heading] per roster index, cm / mrad. */
   init: number[];
-  /** Map id (maps/registry.ts). Missing: the classic Lagos street. */
+  /** Map id (maps/registry.ts). */
   map?: string;
-  /** Mode and distance (missing: Classic Run, 200 m), the field's half width (cm). */
-  mode?: Mode;
-  dist?: Distance;
-  hw?: number;
-  /** Ball Haunting: where each ball starts, [x, z] cm. */
-  bp?: number[];
-  /** The walkout's length, ms (missing: none, the round opens on the countdown). */
-  wo?: number;
-  /** Free For All (protocol 12): the mode, the map and the squads (net/matchWire.ts). */
-  ffa?: FfaStart;
+  /** The mode, the map and the squads (net/matchWire.ts). */
+  ffa: FfaStart;
 }
-
-/** Round state for (re)joining mid-round: a full snapshot (balls included), plus outcomes. */
-export interface SyncInfo extends StartInfo {
-  snap: SnapMsg;
-  /** Per roster index: [place, finishTime ms, eliminatedAt ms, cause 0 none 1 moved 2 time 3 noball, progress cm]. */
-  outcomes: number[];
-}
-
-export interface SnapMsg {
-  t: "snap";
-  /** Server time (ms) of this tick. */
-  s: number;
-  /** Phase index into PHASES. */
-  ph: number;
-  /** Phase time / duration / elapsed, ms. Duration is 0 for secret-length phases (HIDDEN_LENGTH). */
-  pt: number;
-  pd: number;
-  el: number;
-  /** One char per roster index: a(live) f(inished) e(liminated). */
-  st: string;
-  /**
-   * Per roster index: x, z, heading, y, flags (cm, cm, mrad, cm; flags =
-   * packFlags below). Speed and distance run are worked out on the phone from
-   * positions. Eliminated contestants are all zeros (they lie where the "out"
-   * event put them), except in a sync. Kept small: twenty of these go out 15
-   * times a second, to phones on mobile data.
-   */
-  p: number[];
-  /**
-   * Ball Haunting, in a sync only, per ball: x, z (cm), h (balls.ts ballState:
-   * holder + 1, −(basket + 1), 0 free). During play every change to a ball
-   * already arrives as an event (grb, drp, bnk), so snapshots don't repeat it.
-   */
-  b?: number[];
-}
-
-export type EventMsg =
-  | { t: "ev"; k: "ph"; ph: number; d: number }
-  | { t: "ev"; k: "out"; i: number; c: 0 | 1 | 2; x: number; z: number }
-  | { t: "ev"; k: "fin"; i: number; time: number; place: number }
-  | { t: "ev"; k: "end" }
-  /** An attack by i (kind 1 fist, 2 slap, 3 push) on tg (−1: a miss), knocking ball db loose (−1: none). Target's slide: kx, kz (cm/s). */
-  | { t: "ev"; k: "atk"; i: number; kind: number; tg: number; db: number; kx?: number; kz?: number }
-  | { t: "ev"; k: "grb"; i: number; b: number }
-  | { t: "ev"; k: "drp"; b: number; x: number; z: number }
-  | { t: "ev"; k: "bnk"; i: number; b: number; bk: number }
-  /** Two left running (protocol 8): everyone's clock slows (config FINAL). a, b: their roster indexes. */
-  | { t: "ev"; k: "fn2"; a: number; b: number }
-  /**
-   * A highlight that beat the best so far (game/highlights.ts): kind (1 escape,
-   * 2 dodge, 3 attack), contestant i, at (ms of play), sc (score × 10). The
-   * last one before "end" is the play of the game.
-   */
-  | { t: "ev"; k: "hl"; i: number; kind: number; at: number; sc: number };
 
 export type ServerMsg =
   | { t: "welcome"; id: string; token: string; s: number; name: string; on?: number; pl?: number; off?: string[] }
@@ -284,10 +213,7 @@ export type ServerMsg =
   | { t: "stats"; on: number; pl: number }
   | { t: "room"; room: RoomInfo }
   | { t: "start"; start: StartInfo }
-  | { t: "sync"; sync: SyncInfo }
-  | SnapMsg
-  | EventMsg
-  // ── Free For All (protocol 12, net/matchWire.ts) ──
+  // ── The match (protocol 12, net/matchWire.ts) ──
   | MatchSnap
   | MatchEvents
   | { t: "msync"; sync: MatchSync }
@@ -376,9 +302,6 @@ export const ERROR_TEXT: Record<ErrorCode, string> = {
   lead: "Your party leader picks the game.",
 };
 
-export const SNAP_STRIDE = 5;
-export const OUTCOME_STRIDE = 5;
-export const BALL_STRIDE = 3;
 
 /**
  * The snapshot flags word: stance (2 bits) | sprinting << 2 | stamina 0–31 << 3
@@ -391,27 +314,6 @@ export function packFlags(stance: number, sprinting: boolean, stamina: number, s
 export function unpackFlags(f: number): { stance: 0 | 1 | 2; sprinting: boolean; stamina: number; stunned: boolean; act: number; sliding: boolean } {
   return { stance: Math.min(2, f & 3) as 0 | 1 | 2, sprinting: (f & 4) !== 0, stamina: ((f >> 3) & 31) / 31, stunned: (f & 256) !== 0, act: (f >> 9) & 7, sliding: (f & 4096) !== 0 };
 }
-export const STATUS_CHAR = { alive: "a", finished: "f", eliminated: "e" } as const;
-export const CAUSES: readonly Cause[] = ["moved", "time", "noball"];
-/** Highlight kinds on the wire: index + 1. */
-export const MOMENT_WIRE = ["escape", "dodge", "attack"] as const;
-
-/** A mode and distance from the wire, or the defaults. */
-export function cleanMode(v: unknown): Mode {
-  return MODES.includes(v as Mode) ? (v as Mode) : "classic";
-}
-export function cleanDist(v: unknown): Distance {
-  return DISTANCES.includes(v as Distance) ? (v as Distance) : DEFAULT_DISTANCE;
-}
-
-export function phaseIndex(p: Phase): number {
-  return PHASES.indexOf(p);
-}
-
-export function phaseAt(i: number): Phase {
-  return PHASES[i] ?? "ended";
-}
-
 // ── Validation (server side uses these on every message) ─────────────────────
 
 const int = (v: unknown, min: number, max: number): number | null =>
@@ -435,9 +337,6 @@ export function parseClient(raw: string): ClientMsg | null {
       const resume = typeof o.resume === "string" && o.resume.length <= 64 ? o.resume : undefined;
       return { t: "hello", v, name: o.name.slice(0, 64), resume };
     }
-    case "quick":
-      return { t: "quick", mode: cleanMode(o.mode), dist: cleanDist(o.dist) };
-    case "skip":
     case "leave":
       return { t: o.t };
     case "ready":
@@ -445,8 +344,7 @@ export function parseClient(raw: string): ClientMsg | null {
     case "create": {
       const size = int(o.size, 0, 99);
       if (size === null || !NET.privateSizes.includes(size)) return null;
-      const m = typeof o.m === "string" && MODE_ID.test(o.m) ? o.m : undefined;
-      return { t: "create", size, mode: cleanMode(o.mode), dist: cleanDist(o.dist), ...(m ? { m } : {}) };
+      return typeof o.m === "string" && MODE_ID.test(o.m) ? { t: "create", size, m: o.m } : null;
     }
     case "fq":
       return typeof o.m === "string" && MODE_ID.test(o.m) ? { t: "fq", m: o.m, ...(o.r === true ? { r: true } : {}) } : null;

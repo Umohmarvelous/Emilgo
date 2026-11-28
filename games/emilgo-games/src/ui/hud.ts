@@ -12,7 +12,6 @@
 // instructions on the game screen (§3.6).
 
 import { t, translateTree } from "./i18n";
-import { DEFAULT_COURSE, MODE_NAME, type Course } from "../config";
 import { el, fmtTime } from "./dom";
 import { icon } from "./icons";
 import { Minimap, type MapMark } from "./minimap";
@@ -53,10 +52,8 @@ export class Hud {
   private readonly verdict = el("div", "verdict");
   private readonly vignette = el("div", "vignette");
   private readonly reticle = el("div", "reticle");
-  private course: Course = DEFAULT_COURSE;
   private lastClock = "";
   private lastAlive = "";
-  private lastRun = "";
   private lastPing = -1;
   private lastCount = -1;
   private feedOn = true;
@@ -133,20 +130,14 @@ export class Hud {
     this.verdict.className = "verdict";
     this.vignette.className = "vignette";
     this.count.className = "bigcount";
-    this.lastClock = this.lastAlive = this.lastRun = "";
+    this.lastClock = this.lastAlive = "";
     this.lastCount = -1;
   }
 
-  /** Matches draw their own lines: drop the last Ball Haunt round's. */
+  /** Matches draw their own lines: clear the last ones. */
   clearCourse(): void {
     this.modeLine.textContent = this.aliveLine.textContent = this.runLine.textContent = "";
-    this.lastAlive = this.lastRun = "";
-  }
-
-  /** The round's field: the minimap and the match line follow it. */
-  setCourse(c: Course): void {
-    this.course = c;
-    this.modeLine.textContent = `${MODE_NAME[c.mode]} · ${c.distance} m`;
+    this.lastAlive = "";
   }
 
   setFeedOn(on: boolean): void {
@@ -193,15 +184,6 @@ export class Hud {
     if (line !== this.lastAlive) {
       this.aliveLine.textContent = line;
       this.lastAlive = line;
-    }
-  }
-
-  setDistance(progress01: number): void {
-    const m = Math.round(Math.max(0, Math.min(1, progress01)) * this.course.distance);
-    const t = `${m} / ${this.course.distance} m`;
-    if (t !== this.lastRun) {
-      this.runLine.textContent = t;
-      this.lastRun = t;
     }
   }
 

@@ -1,17 +1,10 @@
-// Load test: N scripted players connect, quick-match into rooms of 20, and play
-// real rounds against the server — run while she sings, stop after a human-ish
-// reaction when she turns, flinch now and then. Half play Ball Haunting at
-// 100 m: they grab at balls and throw fists, slaps and pushes while she sings,
-// so the referee's fighting and the ball snapshots are under load too. They
-// re-queue after each round so the load stays up for the whole run.
+// Load test: N scripted players connect and play real Free For All matches
+// against the server. v8 (B3): Ball Haunt is gone, so every playing client is a
+// Free For All one: --ffa picks the modes (default treasure-hunt); rooms of 12
+// run the match core; they wander, sprint, swing, search and re-queue after
+// each match.
 //
 //   npm run loadtest -- --clients 1200 --seconds 90 --url ws://localhost:8787
-//
-// Free For All (SPEC-V3 Phase 4): --ffa find-the-flag puts a share of the
-// clients (--share, default all) in that mode's public queue instead: rooms of
-// 12 running the match core; they wander, sprint, swing, search and re-queue
-// after each match. Red Light, Green Light needs BALL_HAUNT=1 on the server
-// while FEATURES.ballHaunt is off.
 //
 // Run the server with MAX_PER_IP raised (every client comes from one address):
 //   MAX_PER_IP=100000 npm run server:start
@@ -35,8 +28,8 @@ import { fork } from "node:child_process";
 
 import WebSocket from "ws";
 
-import { FLOW, NET } from "../../src/config";
-import { phaseAt, type ServerMsg } from "../../src/net/protocol";
+import { NET } from "../../src/config";
+import type { ServerMsg } from "../../src/net/protocol";
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i].replace(/^--/, ""), process.argv[i + 1]);
@@ -44,9 +37,8 @@ const CLIENTS = Number(args.get("clients") ?? 600);
 const SECONDS = Number(args.get("seconds") ?? 75);
 const URL_ = args.get("url") ?? "ws://localhost:8787";
 const HTTP = URL_.replace(/^ws/, "http");
-const FFA = args.get("ffa") ?? "";
+const FFA = args.get("ffa") ?? "treasure-hunt";
 const FFA_MODES = FFA.split(",").filter(Boolean);
-const SHARE = FFA ? Number(args.get("share") ?? 1) : 0;
 const DIR = args.get("dir") ?? "";
 const PROCS = Math.max(1, Number(args.get("procs") ?? 1));
 /** The share of clients in the menus (connected, answering pings, not in a room): most of a live crowd at any moment. */
@@ -89,112 +81,7 @@ async function whereTo(): Promise<string> {
 
 function bot(n: number): void {
   if (MENU && (n % 100) / 100 >= 1 - MENU) return void menuBot(n);
-  if (FFA && (n % 100) / 100 < SHARE) return void ffaBot(n);
-  const ws = new WebSocket(URL_);
-  let me = -1;
-  let myId = "";
-  let phase = "countdown";
-  let phaseAtMs = 0;
-  let reaction = 0.3;
-  let flinchAt = Infinity;
-  let lastSnap = 0;
-  let sent = { x: 0, z: 0 };
-  let timer: NodeJS.Timeout | null = null;
-  const balls = n % 2 === 1;
-  const queue = balls ? { t: "quick", mode: "balls", dist: 100 } : { t: "quick", mode: "classic", dist: 200 };
-  let a = 0;
-  let g = 0;
-  let ready = false;
-
-  const send = (o: object) => ws.readyState === 1 && ws.send(JSON.stringify(o));
-  const input = (x: number, z: number, force = false) => {
-    if (!force && x === sent.x && z === sent.z) return;
-    sent = { x, z };
-    send({ t: "in", x, z, a, g });
-  };
-
-  ws.on("open", () => {
-    stats.connected++;
-    send({ t: "hello", v: NET.protocol, name: `Load ${n}` });
-  });
-  ws.on("error", (e) => {
-    if (++stats.failed <= 3) console.log(`connect error: ${e.message}`);
-  });
-  ws.on("message", (data) => {
-    const raw = data.toString();
-    stats.bytesIn += raw.length;
-    stats.msgsIn++;
-    const m = JSON.parse(raw) as ServerMsg;
-    switch (m.t) {
-      case "welcome":
-        myId = m.id;
-        send(queue);
-        break;
-      case "ping":
-        send({ t: "pong", s: m.s });
-        break;
-      case "room":
-        // Tick ready in the waiting room, like a person who's keen to play.
-        if (m.room.state === "lobby" && !ready && !m.room.map) {
-          ready = true;
-          setTimeout(() => send({ t: "ready", on: true }), 300 + Math.random() * 2000);
-        }
-        break;
-      case "start":
-        stats.rounds++;
-        ready = false;
-        // Most skip the walkout as soon as they can; the rest watch it to the end.
-        if (m.start.wo && Math.random() < 0.8) setTimeout(() => send({ t: "skip" }), FLOW.walk * 1000 + Math.random() * 3000);
-        me = m.start.roster.findIndex((r) => r.id === myId);
-        sent = { x: 0, z: 0 };
-        lastSnap = 0; // spacing is measured within a round, not across the wait between rounds
-        if (timer) clearInterval(timer);
-        timer = setInterval(think, 1000 / NET.inputHz);
-        break;
-      case "snap": {
-        const t = Date.now();
-        if (lastSnap) stats.snapGapMs.push(t - lastSnap);
-        if (stats.snapGapMs.length > 20000) stats.snapGapMs.splice(0, 10000);
-        lastSnap = t;
-        break;
-      }
-      case "ev":
-        if (m.k === "ph") {
-          phase = phaseAt(m.ph);
-          phaseAtMs = Date.now();
-          reaction = 0.15 + Math.random() * 0.45;
-          flinchAt = phase === "watch" && Math.random() < 0.08 ? Math.random() * 2000 : Infinity;
-        } else if (m.k === "out" && m.i === me) {
-          if (m.c === 0) stats.caught++;
-          else stats.timedOut++;
-        } else if (m.k === "fin" && m.i === me) {
-          stats.finished++;
-        } else if (m.k === "end") {
-          if (timer) clearInterval(timer);
-          timer = null;
-          lastSnap = 0;
-          // Back in the queue after a pause, like a person reading results.
-          setTimeout(() => send(queue), 1500 + Math.random() * 3000);
-        }
-        break;
-    }
-  });
-
-  function think(): void {
-    const since = (Date.now() - phaseAtMs) / 1000;
-    const run = () => input(Math.round((Math.random() - 0.5) * 20), -100);
-    if (balls && phase === "sing" && Math.random() < 0.08) {
-      // A grab or a swing every so often (the referee ignores the ones out of reach).
-      if (Math.random() < 0.5) g = (g + 1) & 255;
-      else a = ((((a >> 2) + 1) & 63) << 2) | (1 + Math.floor(Math.random() * 3));
-      input(sent.x, sent.z, true);
-      return;
-    }
-    if (phase === "sing") run();
-    else if (phase === "turning") since < reaction ? run() : input(0, 0);
-    else if (phase === "watch") since * 1000 > flinchAt && since * 1000 < flinchAt + 250 ? run() : input(0, 0);
-    else input(0, 0);
-  }
+  void ffaBot(n);
 }
 
 /** A client in the menus: connected (through the directory), says hello, answers pings, plays nothing. */
@@ -357,7 +244,7 @@ function merge(parts: Stats[]): Stats {
 
 async function main(): Promise<void> {
   if (WORKER >= 0) return worker(WORKER);
-  console.log(`load test: ${CLIENTS} clients → ${DIR ? `the directory ${DIR}` : URL_} for ${SECONDS}s${PROCS > 1 ? ` from ${PROCS} processes` : ""}${FFA ? ` · Free For All: ${FFA_MODES.join(", ")}` : ""}`);
+  console.log(`load test: ${CLIENTS} clients → ${DIR ? `the directory ${DIR}` : URL_} for ${SECONDS}s${PROCS > 1 ? ` from ${PROCS} processes` : ""} · Free For All: ${FFA_MODES.join(", ")}`);
   const t0 = Date.now();
   let view = (): Stats => stats;
   const kids: ReturnType<typeof fork>[] = [];
@@ -379,20 +266,13 @@ async function main(): Promise<void> {
   const iv = setInterval(async () => {
     const s = Math.round((Date.now() - t0) / 1000);
     const v = view();
-    console.log(`t+${s}s · connected ${v.connected}/${CLIENTS} · rounds ${v.rounds} · matches ${v.matches} · shots ${v.shots} · in ${(v.bytesIn / 1e6).toFixed(1)}MB · ${await metrics()}`);
+    console.log(`t+${s}s · connected ${v.connected}/${CLIENTS} · matches ${v.matches} · shots ${v.shots} · in ${(v.bytesIn / 1e6).toFixed(1)}MB · ${await metrics()}`);
   }, 10_000);
 
   await new Promise((r) => setTimeout(r, SECONDS * 1000));
   clearInterval(iv);
   const st = view();
-  const gaps = [...st.snapGapMs].sort((a, b) => a - b);
-  const pct = (p: number) => gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * p))] ?? 0;
-  const outcomes = st.finished + st.caught + st.timedOut || 1;
-  console.log("\n── result ──");
-  console.log(`clients connected ${st.connected}/${CLIENTS}, failed ${st.failed}${DIR ? `, directory refused ${st.refused}` : ""}`);
-  if (st.rounds) console.log(`player-rounds ${st.rounds}: finished ${pct100(st.finished / outcomes)} · caught ${pct100(st.caught / outcomes)} · time up ${pct100(st.timedOut / outcomes)}`);
-  if (st.rounds) console.log(`snapshot spacing at clients: p50 ${pct(0.5)}ms · p99 ${pct(0.99)}ms (target ${Math.round(1000 / NET.snapshotHz)}ms)`);
-  if (FFA) {
+  {
     const fg = [...st.ffaGapMs].sort((a, b) => a - b);
     const fp = (p: number) => fg[Math.min(fg.length - 1, Math.floor(fg.length * p))] ?? 0;
     console.log(`Free For All (${FFA_MODES.join(", ")}): player-matches ${st.matches} · shots ${st.shots} · hits ${st.hits} · kills ${st.kills} · snapshot spacing p50 ${fp(0.5)}ms · p99 ${fp(0.99)}ms (target ${Math.round(1000 / NET.snapshotHz)}ms)`);
@@ -401,10 +281,6 @@ async function main(): Promise<void> {
   console.log(await metrics());
   for (const c of kids) c.kill();
   process.exit(0);
-}
-
-function pct100(v: number): string {
-  return `${Math.round(v * 100)}%`;
 }
 
 void main();

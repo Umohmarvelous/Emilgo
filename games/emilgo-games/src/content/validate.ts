@@ -16,8 +16,6 @@ type Spec =
 
 /** What each module may be given, and the ranges that keep a match sane. */
 const SCHEMAS: Record<ModuleId, Record<string, Spec>> = {
-  doll: {},
-  balls: {},
   // [start at s, radius m, shrink over s, exposure per s]
   zone: { phases: ["list", ["tuple", [["num", 0, 1800], ["num", 3, 1400], ["num", 5, 300], ["num", 0.1, 20]]], 8], clock: ["bool"] },
   items: { table: ["str", /^[a-z0-9-]{1,32}$/], density: ["num", 0, 2] },
@@ -86,7 +84,7 @@ export function modeErrors(m: unknown): string[] {
   const d = m as Partial<ModeDef>;
   if (typeof d.id !== "string" || !ID.test(d.id)) e.push("id");
   if (!Number.isInteger(d.v) || (d.v as number) < 1) e.push("v");
-  if (d.family !== "ffa" && d.family !== "survival" && d.family !== "rlgl") e.push("family");
+  if (d.family !== "ffa" && d.family !== "survival") e.push("family");
   for (const k of ["name", "blurb"] as const) {
     const t = d[k];
     if (!t || typeof t.en !== "string" || !t.en || t.en.length > 120 || (t.pcm !== undefined && (typeof t.pcm !== "string" || t.pcm.length > 160))) e.push(k);

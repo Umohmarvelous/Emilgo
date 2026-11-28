@@ -5,8 +5,10 @@
 //
 // EMILGO Games lives here: Nigerian street games built as one web game that
 // runs both inside Lagos Life (via the Vatar Games SDK) and here, embedded, so
-// it works offline. Red Light, Green Light is the first; the others are listed
-// as coming soon and are not tappable.
+// it works offline. LOOTLINE (the treasure hunt) is the one to play; the
+// others are listed as coming soon and are not tappable. (Ball Haunt, the old
+// Red Light, Green Light, is gone since v8 B3; the embed's "redlight" route and
+// storage names stay so saved progress carries over.)
 //
 // Nothing in this tab touches money. Practice has no stakes, and the game's
 // "fuel" in Danfo Dash is a score, never fuel coins.
@@ -87,7 +89,7 @@ export default function GameTab() {
       <Pressable
         onPress={openRedLight}
         accessibilityRole="button"
-        accessibilityLabel={`Play Red Light, Green Light. Best score ${rl.best}`}
+        accessibilityLabel={`Play LOOTLINE. Best score ${rl.best}`}
         style={({ pressed }) => [styles.hero, { transform: [{ scale: pressed ? 0.985 : 1 }] }]}
       >
         <View style={styles.heroTop}>
@@ -102,9 +104,9 @@ export default function GameTab() {
           </View>
         </View>
 
-        <Text style={styles.heroTitle}>Red Light, Green Light</Text>
+        <Text style={styles.heroTitle}>LOOTLINE</Text>
         <Text style={styles.heroLine}>
-          Waka when Mama Gele sings. Freeze when she turns. Cross the line before time runs out.
+          Find the 4 hidden treasures and upload them at the machine. Kill for what others found.
         </Text>
 
         <View style={styles.chips}>
@@ -117,7 +119,7 @@ export default function GameTab() {
           <View style={styles.stat}>
             <HugeiconsIcon icon={Award01Icon} size={15} color={GAMES_YELLOW} />
             <Text style={styles.statText}>{rl.best > 0 ? `Best ${rl.best}` : "No score yet"}</Text>
-            {rl.played > 0 && <Text style={styles.statDim}> · crossed {rl.wins}/{rl.played}</Text>}
+            {rl.played > 0 && <Text style={styles.statDim}> · won {rl.wins}/{rl.played}</Text>}
           </View>
           <View style={styles.playBtn}>
             <Text style={styles.playText}>▶ Play</Text>

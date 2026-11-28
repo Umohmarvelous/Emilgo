@@ -5,7 +5,7 @@
 // match roster too (§7.3): tap a name to mute, block, report or add them.
 
 import { translateTree } from "./i18n";
-import type { Contestant } from "../game/rules";
+import type { Contestant } from "../game/core/body";
 import { el, esc } from "./dom";
 import { icon } from "./icons";
 

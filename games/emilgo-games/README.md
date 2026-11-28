@@ -7,10 +7,11 @@ Nigerian street games, built to run **inside Lagos Life** (through the Vatar
 Games SDK) and **inside the EMILGO app** (embedded, offline). One web codebase,
 two hosts.
 
-First game: **Red Light, Green Light** — a race down a closed-off Lagos street.
-Waka while the sky sings; freeze when the song cuts; cross the line before the
-clock runs out. (Since SPEC-V3 it is **Ball Haunt**, hidden behind
-`FEATURES.ballHaunt`; the v3 games are Free For All and Dead Streets.)
+The game is **LOOTLINE** (v8): Free For All's Treasure Hunt (find the 4 hidden
+treasures, upload them at the machine), Dead Streets and Horde Dash. The first
+game, **Red Light, Green Light** (later **Ball Haunt**), was deleted everywhere
+in v8 B3 (28 Nov 2026), Lagos Life included; the sections below that describe
+it are history. The embed's `redlight*` names stay so saved progress carries.
 
 > **Status (14 Oct 2026): all six phases built and tested locally.** Practice,
 > online friendly rounds, Lagos Life matches with stakes, chat/emotes, the
@@ -166,7 +167,7 @@ games/emilgo-games/
   public/_headers        frame-ancestors + caching for Cloudflare Pages / Netlify
   vite.config.ts         two builds: dist/ (Lagos Life site), dist-emilgo/ (one HTML file)
   scripts/embed.mjs      dist-emilgo → src/games/emilgo-games/redlightHtml.generated.ts (app)
-  scripts/sim.ts         balance check · scripts/filter-test.ts chat filter cases
+  scripts/filter-test.ts chat filter cases
   listing/               icon-512.png, screenshots/, LISTING.md (descriptions + product table)
   src/
     config.ts            every gameplay number (RULES, NET) — read by client AND server
@@ -197,7 +198,7 @@ games/emilgo-games/
     src/vatar.ts         the Lagos Life API: sessions, matches, SIGNED results, purchases
     src/shop.ts          claim → verify → grant once → deliver; signed look tickets
     src/store.ts         who owns what (SQLite; swap for Postgres when running many processes)
-    scripts/             loadtest, fairness, matchtest, ballstest, shoptest, socialtest, rulestest, apicheck, mockvatar
+    scripts/             loadtest, matchtest, shoptest, socialtest, apicheck, mockvatar, and the v3+ tests
     Dockerfile           the server as a container (docker-compose.yml runs it)
   dev/                   dev-only pages and tools (never in a build): cdp.mjs (headless Chrome
                          driver for screenshots and timing), humans.html (character line-ups),
@@ -308,7 +309,6 @@ npm run game:build      # typecheck + dist/: the site Lagos Life frames (its SDK
 npm run game:embed      # typecheck + single-file build → the EMILGO app's copy
 (cd games/emilgo-games && npx vite build --mode web)   # dist-web/: the game on its own site (no SDK)
 npm run game:preview    # serve dist/ with the frame-ancestors header
-npm run game:sim        # balance check
 ```
 
 **After any change under** `games/emilgo-games/src`**, run** `npm run game:embed` or
@@ -349,12 +349,9 @@ PORT=8790 WEBHOOK_URL=http://localhost:8787/vatar-webhook node server/dist/mockv
 PORT=8787 VATAR_SECRET=vtr_test_mock VATAR_RESULTS_SECRET=vtr_results_mock \
   VATAR_WEBHOOK_SECRET=vtr_whsec_test_mock VATAR_API=http://localhost:8790/api/games/v1 \
   node server/dist/index.mjs &
-node server/dist/matchtest.mjs     # staked match (Ball Haunting), signatures, attacks
+node server/dist/matchtest.mjs     # staked match, signatures, attacks (still plays a Flag Duel: see HANDOFF)
 node server/dist/shoptest.mjs      # purchases, refunds, forgeries, looks  (22 checks)
 node server/dist/socialtest.mjs    # friends, invites, boosts in the roster, data saver  (13 checks)
-node server/dist/fairness.mjs      # lag never decides who's caught        (7/7)
-node server/dist/ballstest.mjs     # Ball Haunting online: grab, push, drop, reconnect (16)
-node server/dist/rulestest.mjs     # the referee: moves, modes, balls, fighting, the hum, the final two, highlights, the pens, boosts (115, no server needed)
 npx tsx scripts/filter-test.ts     # chat filter                           (22 cases)
 MAX_PER_IP=100000 …index.mjs; node server/dist/loadtest.mjs --clients 1200 --seconds 60
 ```

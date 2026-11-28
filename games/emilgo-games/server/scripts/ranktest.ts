@@ -22,7 +22,6 @@ import { createHmac } from "node:crypto";
 import WebSocket from "ws";
 
 import { NET } from "../../src/config";
-import { PHASES } from "../../src/game/rules";
 import type { ServerMsg } from "../../src/net/protocol";
 import { divisionStart, rankOf, rankUp, TOP_DIVISION } from "../../src/rank/ladder";
 import { matchXp, runXp } from "../../src/rank/xp";
@@ -180,7 +179,7 @@ console.log("\nfigurines (v6 max, 3.8):");
 
 const GAME = process.env.GAME;
 if (GAME) {
-  console.log("\nonline: a round, two players, one ranked:");
+  console.log("\nonline: who is ranked (the match XP itself: ffanet):");
   interface Phone {
     ws: WebSocket;
     got: ServerMsg[];
@@ -193,10 +192,8 @@ if (GAME) {
       ws.on("message", (d) => {
         const m = JSON.parse(d.toString()) as ServerMsg;
         if (m.t === "ping") ws.send(JSON.stringify({ t: "pong", s: m.s }));
-        if (m.t !== "snap") ph.got.push(m);
+        if (m.t !== "msnap") ph.got.push(m);
         if (m.t === "welcome") resolve(ph);
-        // Through the walkout as soon as it can be skipped; then walk forward slowly.
-        if (m.t === "ev" && m.k === "ph" && m.ph === PHASES.indexOf("countdown")) setTimeout(() => ws.send(JSON.stringify({ t: "in", x: 0, z: -20 })), 5200);
       });
     });
   const send = (ph: Phone, o: object) => ph.ws.send(JSON.stringify(o));
@@ -213,26 +210,6 @@ if (GAME) {
   check(ranks(eve)[0]?.off === 1, "a forged token: unranked");
   eve.ws.close();
 
-  send(ada, { t: "create", size: 2, mode: "classic", dist: 100 });
-  await sleep(300);
-  const room = ada.got.find((m) => m.t === "room") as Extract<ServerMsg, { t: "room" }> | undefined;
-  send(bisi, { t: "join", code: room?.room.code });
-  await sleep(300);
-  send(ada, { t: "ready", on: true });
-  send(bisi, { t: "ready", on: true });
-  // Skip the walkout once it allows (after the walk).
-  const skipper = setInterval(() => {
-    send(ada, { t: "skip" });
-    send(bisi, { t: "skip" });
-  }, 1000);
-  const t0 = Date.now();
-  while (Date.now() - t0 < 120_000 && !(ranks(ada).some((r) => r.gain !== undefined) && ranks(bisi).some((r) => r.gain !== undefined))) await sleep(250);
-  clearInterval(skipper);
-  const a = ranks(ada).find((r) => r.gain !== undefined);
-  const b = ranks(bisi).find((r) => r.gain !== undefined);
-  check(!!a && a.gain! > 0 && a.xp === a.gain && !a.off, `Ada's round is stored: +${a?.gain} XP, total ${a?.xp} (first of the day included)`);
-  check(!!b && b.gain! > 0 && b.off === 1 && b.xp === undefined, `Bisi, a guest, hears +${b?.gain} XP for this device only`);
-  check(!!a && !!b && a.gain! < 430, "a short round pays well under a full match");
   ada.ws.close();
   bisi.ws.close();
 }

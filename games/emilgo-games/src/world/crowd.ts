@@ -9,7 +9,7 @@
 
 import { CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3 } from "three";
 
-import type { Contestant } from "../game/rules";
+import type { Contestant } from "../game/core/body";
 import type { EmoteId } from "../social/emotes";
 import { Human, lodLevels, warmBodies, type ActionId, type Look, type Tier } from "./human";
 import { FALL_TIME, skyFall } from "./human/ragdoll";

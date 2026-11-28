@@ -70,14 +70,13 @@ check(ffaPlay(divisionStart(3)) === 10, "Pro I unlocks 3 more (10)");
 check(ffaPlay(divisionStart(6)) === 12, "Legendary I unlocks the last 2 (12)");
 const lockedAt = catalog(BUILTIN_MANIFEST, { xp: 0, built: all }).find((e) => e.def.id === "lights-out");
 check(lockedAt?.state === "locked" && lockedAt.unlocksAt === "Legendary I", "a locked mode says what opens it");
-const now = catalog(BUILTIN_MANIFEST, { xp: 0, ballHaunt: true });
+const now = catalog(BUILTIN_MANIFEST, { xp: 0 });
 const stateOf = (id: string) => now.find((e) => e.def.id === id)?.state;
 check(
   ["treasure-hunt", "hold-the-flag", "steal-reposition", "squad-rally", "hustle"].every((id) => stateOf(id) === "play") && stateOf("find-the-flag") === undefined && stateOf("scarcity") === "locked" && stateOf("chase-reverse") === "locked" && stateOf("lights-out") === "locked",
   "this build: Treasure Hunt (Find the Flag switched off for it), modes 2–4 and Hustle to play; Scarcity and Chase & Reverse at Pro, Lights Out at Legendary",
 );
-check(now.some((e) => e.def.id === "ball-haunting" && e.state === "play"), "Ball Haunt on: playable");
-check(!catalog(BUILTIN_MANIFEST, { xp: 0, ballHaunt: false }).some((e) => e.def.family === "rlgl"), "Ball Haunt off: not in the menu at all");
+check(!BUILTIN_MANIFEST.modes.some((d) => d.id === "ball-haunting" || d.id === "classic-run"), "v8 (B3): Ball Haunt is gone from the manifest");
 check(!now.some((e) => e.def.tags?.includes("staked")), "the staked duel stays off the normal menu");
 
 console.log("\nsigned manifests:");

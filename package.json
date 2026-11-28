@@ -18,7 +18,6 @@
     "game:build": "npm --prefix games/emilgo-games run build",
     "game:embed": "npm --prefix games/emilgo-games run build:emilgo",
     "game:preview": "npm --prefix games/emilgo-games run preview",
-    "game:sim": "tsx games/emilgo-games/scripts/sim.ts",
     "ls": "tree -I 'node_modules|.git|.env|.expo|dist|build|.config|.agents|.cursor|.vscode'",
     "ios:16": "npx expo start --ios --device 'iPhone 16 Pro'"
   },

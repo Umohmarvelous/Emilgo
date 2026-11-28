@@ -49,7 +49,7 @@ function connect(name: string): Promise<Phone> {
     ws.on("message", (d) => {
       const m = JSON.parse(d.toString()) as ServerMsg;
       if (m.t === "ping") ws.send(JSON.stringify({ t: "pong", s: m.s }));
-      if (m.t === "snap" || m.t === "msnap") p.snaps++;
+      if (m.t === "msnap") p.snaps++;
       else p.got.push(m);
       if (m.t === "welcome") {
         p.id = m.id;
@@ -78,7 +78,7 @@ check(!!last(B, "fr") && !last(B, "fr")!.on.includes(A.fid), "B lists A, A doesn
 check(!last(A, "fr")!.on.includes(B.fid), "and A doesn't see B");
 
 console.log("\nrequests:");
-send(A, { t: "create", size: 4, m: "treasure-hunt" }); // Red Light rooms are off since v4: a Free For All room
+send(A, { t: "create", size: 4, m: "treasure-hunt" });
 await sleep(150);
 const code = last(A, "room")?.room.code;
 send(B, { t: "join", code });

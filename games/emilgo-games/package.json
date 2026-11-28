@@ -13,8 +13,7 @@
     "server:dev": "node server/build.mjs --watch",
     "server:build": "tsc --noEmit -p server && node server/build.mjs",
     "server:start": "node --enable-source-maps server/dist/index.mjs",
-    "loadtest": "node server/build-tools.mjs && node server/dist/loadtest.mjs",
-    "test:fairness": "node server/build-tools.mjs && node server/dist/fairness.mjs"
+    "loadtest": "node server/build-tools.mjs && node server/dist/loadtest.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "5.3.0",

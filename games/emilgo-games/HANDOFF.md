@@ -296,7 +296,7 @@ material without `forceSinglePass`; and reading `clientWidth` every frame forces
 
 - Rank: `src/rank/ladder.ts`, `src/rank/xp.ts`; server `server/src/profiles.ts` (DATA_DIR/profiles.db), `Room.onAward` in `room.ts`, the `id`/`rank` messages (protocol 11); session `onRank`, `sendIdentity`.
 - Modes as data: `src/content/` (`modes.ts` the launch manifest and `BUILT`, `validate.ts`, `catalog.ts`, `load.ts`); server `server/src/content.ts`. **Add a module to** `BUILT` **when its phase ships**, or its modes stay "Soon".
-- Ball Haunt's switch: `FEATURES` in `src/config.ts`. Off since Phase 4 (the test server runs with `BALL_HAUNT=1`).
+- Ball Haunt: deleted in v8 B3 (28 Nov 2026). `DEV_MODES=1` on a test server replaces the old `BALL_HAUNT=1`.
 - The movement kernel: `src/game/core/body.ts`.
 - Mouse look: `input/controls.ts` (`lockPointer`, `mouseMode`). Pause hush: `sound.hush`.
 - New tests: `ranktest` (set `RANK_SECRET` to the server's `SUPABASE_JWT_SECRET` for the online part) and `contenttest`. The test server now also takes `SUPABASE_JWT_SECRET=test-supabase-jwt-secret-0123456789abcdef`.
@@ -405,8 +405,7 @@ PORT=8790 WEBHOOK_URL=http://localhost:8797/vatar-webhook node server/dist/mockv
 PORT=8797 DATA_DIR=<scratch>/data TICKET_SECRET=test-ticket-secret-0123456789abcdef ADMIN_TOKEN=test-admin \
   MAX_PER_IP=100000 VATAR_SECRET=vtr_test_mock VATAR_RESULTS_SECRET=vtr_results_mock \
   VATAR_WEBHOOK_SECRET=vtr_whsec_test_mock VATAR_API=http://localhost:8790/api/games/v1 \
-  SUPABASE_JWT_SECRET=test-supabase-jwt-secret-0123456789abcdef BALL_HAUNT=1 node server/dist/index.mjs &
-node server/dist/rulestest.mjs                          # 115 checks, no server needed
+  SUPABASE_JWT_SECRET=test-supabase-jwt-secret-0123456789abcdef node server/dist/index.mjs &
 node server/dist/contenttest.mjs                        # 27 checks, no server needed
 node server/dist/spacetest.mjs                          # 19 checks (Phase 2: ground and walls)
 node server/dist/worldtest.mjs                          # 15 checks (Phase 2: Naija World)
@@ -419,18 +418,12 @@ GAME=ws://localhost:8797 node server/dist/adstest.mjs   # Phase 9: 46 checks off
 GAME=ws://localhost:8797 node server/dist/ffatest.mjs   # Phase 4: melee and the five modes offline, then 12 phones online
 GAME=ws://localhost:8797 node server/dist/ranktest.mjs  # 42 checks (needs SUPABASE_JWT_SECRET on the server, as above)
 GAME=ws://localhost:8797 node server/dist/matchtest.mjs
-GAME=ws://localhost:8797 node server/dist/ballstest.mjs
 GAME=ws://localhost:8797 node server/dist/shoptest.mjs
 GAME=ws://localhost:8797 node server/dist/socialtest.mjs
-node server/dist/fairness.mjs ws://localhost:8797       # 7/7
-node server/dist/loadtest.mjs --clients 600 --seconds 60 --url ws://localhost:8797
-node server/dist/loadtest.mjs --clients 600 --seconds 60 --url ws://localhost:8797 --ffa find-the-flag   # 50 rooms of 12
+node server/dist/loadtest.mjs --clients 600 --seconds 60 --url ws://localhost:8797   # Free For All only since v8 B3 (--ffa picks modes; default treasure-hunt)
 ```
 
-- `BALL_HAUNT=1` keeps Ball Haunt's rooms open on the test server (ballstest, fairness, loadtest, socialtest
-play it) while `FEATURES.ballHaunt` is off. Leave it off any real server.
-- matchtest plays the Flag Duel: it takes as long as the flag takes to find (30 s to 5 min).
-- fairness times reactions in real time: at a load around 120 it marks safe runs as caught (2/7). Run it again when the Mac is quieter (7/7 at load 37) before you go looking for a bug.
+- matchtest plays the Flag Duel, but since 8da3197 (19 Nov) the staked mode is Treasure Hunt (`STAKED_FFA` in server/src/ffa.ts), so it fails at "playing the round" (`flags` is null). It needs porting to Treasure Hunt.
 - macOS has no `timeout` command. Use the load test's own `--seconds` instead.
 - Kill both background servers when you're done.
 

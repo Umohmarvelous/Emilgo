@@ -3,11 +3,9 @@
 // a number next to your name, and the day's three challenges are something to
 // aim at (UPGRADE.md: lobby2's challenge column).
 //
-// Two lists: Ball Haunt's (Red Light, Green Light: crossing, stares) while it
-// can be played, and v3's (Free For All and Dead Streets) while it's hidden
-// (FEATURES.ballHaunt), so nobody is given a challenge no mode can finish.
+// The challenges are Free For All's and Dead Streets' (v8 B3: Ball Haunt's are
+// gone with it), so nobody is given a challenge no mode can finish.
 
-import { FEATURES } from "../config";
 
 /** XP needed to go from level n to n+1. */
 export function xpForLevel(n: number): number {
@@ -37,18 +35,7 @@ export interface ChallengeDef {
   goal: number;
 }
 
-/** Ball Haunt's (Red Light, Green Light), while it can be played. */
-const RLGL_POOL: ChallengeDef[] = [
-  { kind: "rounds", label: "Play 3 rounds", goal: 3 },
-  { kind: "cross", label: "Cross the line 2 times", goal: 2 },
-  { kind: "first", label: "Cross first once", goal: 1 },
-  { kind: "watches", label: "Freeze through 8 stares", goal: 8 },
-  { kind: "emotes", label: "Use 3 emotes", goal: 3 },
-  { kind: "online", label: "Play 1 online round", goal: 1 },
-  { kind: "sprint", label: "Sprint 100 m", goal: 100 },
-];
-
-/** Free For All's and Dead Streets' (SPEC-V3), while Ball Haunt is hidden. */
+/** Free For All's and Dead Streets' (SPEC-V3). */
 const V3_POOL: ChallengeDef[] = [
   { kind: "matches", label: "Play 3 matches", goal: 3 },
   { kind: "wins", label: "Win a Free For All match", goal: 1 },
@@ -58,7 +45,7 @@ const V3_POOL: ChallengeDef[] = [
   { kind: "zombies", label: "Down 15 zombies", goal: 15 },
 ];
 
-const POOL = FEATURES.ballHaunt ? RLGL_POOL : V3_POOL;
+const POOL = V3_POOL;
 
 export function today(): string {
   const d = new Date();

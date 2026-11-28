@@ -18,56 +18,46 @@
 // the waiting room, the winner's circle) and the GAME (the map, the run).
 //
 // The match flow (SPEC-V2 §1; flow/machine.ts): Play menu → waiting room →
-// 2 s loading → walkout and field preview (flow/walkout.ts, rlgl/shots.ts) →
-// countdown 5 → 1 (flow/countdown.ts) → play → results. The tutorial
-// (flow/tutorial.ts, rlgl/tutorial.ts) plays a real round with a model.
+// the pre-match screen → drop in → play → results. "How to play" opens the
+// cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
 import { shrinkPicture } from "../ui/avatars";
-import { ACESFilmicToneMapping, BackSide, Mesh, OrthographicCamera, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, ShaderMaterial, SphereGeometry, type Texture, WebGLRenderTarget, PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, BackSide, Mesh, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
 import { Sound } from "../audio/sound";
-import { ATTACK, BALLS, DISTANCES, FEATURES, familyOn, modeOn, setLiveOff, FINAL, FLOW, MODES, MOVE, NET, PRACTICE, RULES, courseFor, scoreFor, walkoutLength, type AttackKind, type Course, type Distance, type Mode, type Stance } from "../config";
-import type { SongId } from "../audio/songs";
+import { familyOn, modeOn, setLiveOff, NET } from "../config";
 import { Loop } from "../core/loop";
 import { QualityGovernor } from "../core/quality";
 import { Rng, randomSeed } from "../core/rng";
 import { Post } from "../graphics/post";
 const NO_GRADE = import.meta.env.DEV && new URLSearchParams(location.search).has("nograde");
 import { Grade, gradeLights, LOOKS, lookForSky, vignetteCss, type GradeLook } from "../graphics/grade";
-import { frame as cinemaFrame } from "../flow/cinema";
-import { Countdown } from "../flow/countdown";
 import { MatchFlow } from "../flow/machine";
-import { TutorialPlayer } from "../flow/tutorial";
-import type { Walkout } from "../flow/walkout";
-import { WalkoutButtons } from "../flow/walkoutButtons";
-import type { ReplayView } from "../rlgl/replayView";
-import type { TutorialScript } from "../rlgl/tutorial";
 import { tierSpec, type Tier, type TierSpec } from "../graphics/tiers";
 import { Controls } from "../input/controls";
 import { editSpots } from "../input/layout";
 import type { World } from "../maps/world";
-import { DEFAULT_MAP, SKY_STATES, fieldHalfWidth, groundSurface, mapOf, withMode, type MapCategory, type SkyState, type Surface } from "../maps/registry";
+import { DEFAULT_MAP, mapOf, type MapCategory } from "../maps/registry";
 import { NetClient } from "../net/client";
-import { ERROR_TEXT, normalizeCode, type ClientMsg, type RoomInfo, type ServerMsg, type StartInfo, type SyncInfo } from "../net/protocol";
+import { ERROR_TEXT, normalizeCode, type ClientMsg, type RoomInfo, type ServerMsg, type StartInfo } from "../net/protocol";
 import { directoryUrl, serverUrl } from "../net/serverUrl";
 import { fetchFeed, reportSeen, type AdFeed } from "../net/ads";
 import type { HouseInfo } from "../world/billboards";
 import type { Host, MatchView } from "../platform/types";
 import { errorCode, errorText } from "../platform/vatarErrors";
 import { DEFAULT_WHEEL, LOOK_PRESETS, resetPrefs, saveSettings, type Settings } from "../settings";
-import { BOOST_BY_ID, BOOST_ROUNDS, BOOST_SLOTS, boostsFromWire, boostsToWire, cpForMatch, cpForRound, type BoostId } from "../shop/boosts";
+import { BOOST_BY_ID, BOOST_ROUNDS, BOOST_SLOTS, boostsToWire, cpForMatch, type BoostId } from "../shop/boosts";
 import { Friends, type Notice } from "../social/friends";
 import { fmtTime, ordinal } from "../ui/dom";
 import { getLang, setLang, t, translateTree } from "../ui/i18n";
 import { Rotator, gameSize } from "../ui/rotate";
-import { EMOTE_PACK, PRODUCT_BY_ID, fromWire, toWireLook, type WireLook } from "../shop/catalog";
+import { EMOTE_PACK, PRODUCT_BY_ID, fromWire, toWireLook } from "../shop/catalog";
 import { ShopClient } from "../shop/client";
 // import { EMOTE_BY_ID, EMOTES, type EmoteId } from "../social/emotes";
-import { Hud, type MapMark } from "../ui/hud";
+import { Hud } from "../ui/hud";
 import { QuickChat } from "../ui/quickchat";
 import { Scoreboard } from "../ui/scoreboard";
-import type { TerrainShot } from "../ui/minimap";
-import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode, type ResultInfo } from "../ui/screens";
+import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode } from "../ui/screens";
 import { NetStatus } from "../ui/netstatus";
 import { showInterstitial } from "../ui/interstitial";
 import { artForMap, nextDrop } from "../ui/places";
@@ -90,21 +80,15 @@ import {
 
 /** Dead Streets' run weapons, as the lobby's loadout names them. */
 const RUN_WEAPON_NAME: Record<string, string> = { pistol: "Pistol", dane: "Dane gun", pestle: "Thunder Pestle", flame: "Gen-Set Torch" };
-import { ReplayOverlay } from "../ui/replay";
 import { Bubbles, ChatPanel, EmoteWheel } from "../ui/social";
 import { CameraRig } from "../world/camera";
-import { Crowd, accentOf } from "../world/crowd";
-import type { SkyWatcher } from "../world/skyWatcher";
-import type { SkyLaser } from "../world/skyLaser";
+import { Crowd } from "../world/crowd";
 import { Effects } from "../world/fx";
 import { ensureScanLevels, loadOperators, setMaxAnisotropy, warmLook } from "../world/human";
-import { cleanLook, ownedOnly, randomLook, uniformLook, wearProduct, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
+import { cleanLook, ownedOnly, randomLook, wearProduct, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import type { PoseId } from "../world/human/animator";
 import { LobbyStage, type Framing } from "../world/lobbyStage";
-import type { PropsView } from "../world/props";
 import { setTextureAnisotropy } from "../world/tex";
-import type { buildAtlas } from "../world/textures";
-import type { BotBrain } from "./bots";
 import { chestOffer, openChest } from "./chest";
 import { addProgress, ensureDaily, today } from "./progress";
 
@@ -132,20 +116,13 @@ import type { FfaMode } from "../modes/ffa";
 
 /** The matches' chunk (modes/v3.ts). */
 type V3 = typeof import("../modes/v3");
-/** Ball Haunt's chunk (modes/rlgl.ts; SPEC-V3 §1.2). */
-type Rl = typeof import("../modes/rlgl");
 import { AdvertiseSheet } from "../ui/advertise";
 import { HowTo } from "../ui/howto";
 import type { ModeHost, ModeResult } from "../modes/types";
 import { Content } from "../content/load";
-import type { Highlights, Moment, MomentKind } from "./highlights";
-import { PHASES, prePlay } from "./phases";
-import type { Clip, DollPose, Recorder } from "./replay";
-import type { Cause, Contestant, RedLightRound, RoundEvent, RoundView } from "./rules";
 
 
 const ME = "me";
-const MATCH_STILL_ON = "The match is still on. The result comes when the round ends.";
 /** Bodies on screen at most: 20 (Red Light, Green Light's rooms), 21 in a Dead Streets run (you and 20 zombies). */
 const MAX_PEOPLE = 21;
 const RETURN_AFTER = 15;
@@ -153,26 +130,7 @@ const RETURN_AFTER = 15;
 type MyState = "playing" | "out" | "safe";
 type View = "lobby" | "game";
 
-const _chest = new Vector3();
-const _away = new Vector3();
-const _eyeL = new Vector3();
-const _eyeR = new Vector3();
-const _head = new Vector3();
-const _focus = new Vector3();
 const _size = new Vector2();
-const _a = new Vector3();
-const _b = new Vector3();
-const _lensPos = new Vector3();
-const _lensLook = new Vector3();
-
-/** The zoom on an offender (SPEC-V2 §2.6 step 2), seconds. */
-const ZOOM_S = 1.2;
-/** Your own fall, live and in slow motion, before the kill cam (seconds, real time). */
-const OUT_FALL_S = 1.5;
-/** The kill cam: this much before the shot and after it, seconds of play. */
-const KILLCAM_BEFORE = 1.2;
-const KILLCAM_AFTER = 0.4;
-const MOMENT_NAME: Record<MomentKind, string> = { escape: "Closest escape", dodge: "Best dodge", attack: "Best attack" };
 
 export class Game {
   private readonly renderer: WebGLRenderer;
@@ -180,14 +138,8 @@ export class Game {
   // Far enough for the mountains behind a 300 m run (the fog ends the view first).
   private readonly camera = new PerspectiveCamera(65, 1, 0.1, 900);
   private readonly rig: CameraRig;
-  /** Ball Haunt's eye in the sky: see `doll`. */
-  private dollObj: SkyWatcher | null = null;
-  /** Ball Haunt's sky laser (Phase 11): it takes whoever moves while the eye looks. */
-  private skyLaser: SkyLaser | null = null;
   private readonly crowd = new Crowd(MAX_PEOPLE);
   private readonly fx = new Effects();
-  /** Ball Haunt's balls and baskets (made with its chunk). */
-  private props: PropsView | null = null;
   /** High only: bloom, grade, vignette. */
   private post: Post | null = null;
   /** Medium's grade pass; Low grades through the lights, the exposure and the veil. */
@@ -206,18 +158,11 @@ export class Game {
   private readonly chat: ChatPanel;
   private readonly wheel: EmoteWheel;
   private readonly bubbles: Bubbles;
-  private readonly spectateBtn: HTMLButtonElement;
   private readonly stage: LobbyStage;
-  /** Ball Haunt's courses' textures: painted the first time a course is built (the lobby never uses them). */
-  private atlas: ReturnType<typeof buildAtlas> | null = null;
-  private readonly aniso: number;
   private spec: TierSpec;
   private world: World | null = null;
-  private worldKey = "";
   private view: View = "lobby";
-  private spectateId: string | null = null;
   private chatOn = false;
-  private spectateOn = false;
   private actionsOn = false;
   private readonly shop: ShopClient | null;
   private shopBusy: string | null = null;
@@ -225,16 +170,6 @@ export class Game {
 
   // The match flow
   private readonly flow = new MatchFlow();
-  private readonly countdown: Countdown;
-  private readonly flowBtns: WalkoutButtons;
-  private readonly tutorial: TutorialPlayer;
-  private readonly shotFrame = cinemaFrame();
-  /** This round's walkout (null once the countdown starts). */
-  private walkout: Walkout | null = null;
-  /** The first time on a field (Solo): the tutorial button shows through the walkout and countdown. */
-  private offerTutorial = false;
-  /** The tutorial running: its script, where to go after, when to wrap up. */
-  private tut: { script: TutorialScript; after: "solo" | "menu"; wrapAt: number } | null = null;
 
   // Lobby state
   // private playMode: PlayMode = "new";
@@ -261,8 +196,6 @@ export class Game {
   private readonly friends: Friends;
   /** The lobby notification showing (its answers act on it). */
   private notice: Notice | null = null;
-  /** The round whose boosts were used (a rejoin doesn't use them twice). */
-  private boostSeed = -1;
   private readonly rotator: Rotator;
   private moneyNow: number | null = null;
   private moneyAt = 0;
@@ -270,74 +203,22 @@ export class Game {
   /** Auto graphics: the highest tier this phone held (lowered when it struggles at the lowest resolution). */
   private autoCap: Tier = 2;
   private mapCat: MapCategory = "ng-urban";
-  /** What your feet land on in this round's map (SPEC-V3 footsteps). */
-  private surface: Surface = "concrete";
-  /** The sky picked for practice (null: the map's own). */
-  private skyPick: SkyState | null = null;
   /** What the current world was built from (rebuilt when light / dark mode changes mid-round). */
-  private worldArgs: { mapId: string; pick: SkyState | null; course?: Course } | null = null;
   private worldMs = 0;
   private tryOn: Look | null = null;
   private rank: string | null = null;
   private returnAt = 0;
-  private podiumNames: { name: string; time: number; me: boolean }[] = [];
 
-  private round: RoundView | null = null;
   private meId = ME;
   private mode: "practice" | "online" = "practice";
-  private brains: BotBrain[] = [];
-  /** Everyone as they look on the field: the numbered match suit (SPEC-V2 §1.3). */
-  private looks: Look[] = [];
-  /** Everyone in their own clothes (the winner's circle). */
-  private ownLooks: Look[] = [];
   private my: MyState = "playing";
   private paused = false;
   private hostPaused = false;
-  private watching = false;
-  private recorded: ResultInfo | null = null;
-  private resultsIn = -1;
-  private slowmo = 0;
-  private stepClock = 0;
   private settingsFrom: "lobby" | "pause" = "lobby";
-  private songId: SongId = "mugunghwa";
-  private songBeat = 0;
-  /** Her calls so far this round: she takes turns with her two songs. */
-  private songTurn = 0;
-  private lastPhase = "";
-  private watchesSurvived = 0;
-  private sprintMetres = 0;
-  private readonly marks: MapMark[] = [];
   private readonly board: Scoreboard;
   private readonly quick: QuickChat;
 
   // Elimination and highlights (SPEC-V2 §2.6–2.9)
-  /** The kill cam and the play of the game (made with Ball Haunt's chunk). */
-  private replay: ReplayView | null = null;
-  private readonly replayUi: ReplayOverlay;
-  private readonly resultsBtn: HTMLButtonElement;
-  /** What this phone shows, the last 12 s of it: the kill cam and the play of the game are cut from it. */
-  private rec: Recorder | null = null;
-  /** Solo: the highlights are scored here (online the server scores them). */
-  private hl: Highlights | null = null;
-  /** Caught this step: one crack, one drum and one zoom for the lot. */
-  private caughtNow: Contestant[] = [];
-  /** Her real turns this round, and the one the zoom last went to (once a turn). */
-  private turnNo = 0;
-  private zoomTurn = -1;
-  private zoomId: string | null = null;
-  /** Your own elimination: the live fall, then the kill cam, then you spectate. */
-  private outSeq: { stage: "fall" | "killcam"; left: number } | null = null;
-  /** After crossing: a moment to enjoy it, then you spectate. */
-  private spectateIn = -1;
-  /** The play of the game: the moment, its clip (once recorded), when to show it (s, −1: not yet). */
-  private potg: { m: Moment; clip: Clip } | null = null;
-  /** A better moment whose clip isn't cut yet (the seconds after it are still being recorded). */
-  private potgNext: Moment | null = null;
-  private potgIn = -1;
-  private replaying: "killcam" | "potg" | null = null;
-  /** Two left: the cutscene's lens (when you're watching), for this long. */
-  private finalShot: { ids: [string, string]; t: number } | null = null;
-  private readonly dollPose: DollPose = { yaw: Math.PI, head: 0, watching: false };
 
   // Online
   private readonly server: string | null;
@@ -379,9 +260,6 @@ export class Game {
   /** The matches' code, once loaded (loadV3). */
   private v3: V3 | null = null;
   private v3p: Promise<V3> | null = null;
-  /** Ball Haunt's code, once loaded (loadRl). */
-  private rl: Rl | null = null;
-  private rlp: Promise<Rl> | null = null;
   private readonly cards: HowTo;
   /** v7 (2.9): the advertiser portal inside the game (the web host). */
   private readonly adSheet: AdvertiseSheet;
@@ -429,7 +307,6 @@ export class Game {
     // The shop needs Lagos Life (to pay) and our server (to check and deliver).
     this.shop = host.shop && this.server ? new ShopClient(host as Host & { shop: NonNullable<Host["shop"]> }, this.server) : null;
 
-    this.aniso = aniso;
     this.scene.add(this.crowd.group, this.fx.group);
     this.crowd.tier = this.spec.tier;
     this.crowd.setShadows(this.spec.shadows);
@@ -454,10 +331,6 @@ export class Game {
         this.resize();
       } else this.pendingRatio = pr;
     });
-    this.quality.canApply = () => {
-      const ph = this.round?.phase;
-      return ph !== "turning" && ph !== "watch";
-    };
 
     // ── UI ──
     this.touch = document.createElement("div");
@@ -477,41 +350,11 @@ export class Game {
     this.chat = new ChatPanel(ui, this.controls.chatBtn);
     this.wheel = new EmoteWheel(ui);
     this.wheel.setLocked(DISABLED_EMOTES);
-    this.spectateBtn = document.createElement("button");
-    this.spectateBtn.className = "spectate-btn btn secondary";
-    this.spectateBtn.dataset.ui = "1";
-    this.spectateBtn.textContent = "Next runner";
-    this.spectateBtn.addEventListener("click", () => this.nextSpectate());
-    ui.append(this.spectateBtn);
-    // While you spectate: straight to the results (the round goes on without you).
-    this.resultsBtn = document.createElement("button");
-    this.resultsBtn.className = "results-btn btn secondary";
-    this.resultsBtn.dataset.ui = "1";
-    this.resultsBtn.textContent = "Results";
-    this.resultsBtn.addEventListener("click", () => {
-      this.sound.ui();
-      this.showResults();
-    });
-    ui.append(this.resultsBtn);
-    this.replayUi = new ReplayOverlay(ui);
-    this.replayUi.skipBtn.addEventListener("click", () => {
-      this.sound.ui();
-      this.endReplay();
-    });
-    this.flowBtns = new WalkoutButtons(ui);
-    this.flowBtns.skipBtn.addEventListener("click", () => this.skipWalkout());
-    this.flowBtns.tutorialBtn.addEventListener("click", () => {
-      this.sound.ui();
-      this.startTutorial("solo");
-    });
-    this.tutorial = new TutorialPlayer(ui);
     this.cards = new HowTo(ui);
     this.adSheet = new AdvertiseSheet(ui, () => this.server);
     // v8 (A8): the owner's billboards switch, as the server last said (off until a server says it's on).
     this.boardsOpen = host.load("boards-on") === "1";
     this.cards.staked = !!host.matches;
-    this.tutorial.onClose(() => this.endTutorial());
-    this.countdown = new Countdown(this.hud, (last) => this.sound.countTick(last));
     this.chat.onSend((text) => this.net?.send({ t: "chat", text }));
     this.friends = new Friends(
       this.settings,
@@ -530,7 +373,7 @@ export class Game {
     // v6 max (3.11): a direct message: into its open thread, else a toast (the lobby counts it).
     this.friends.onDm((fid, name) => {
       if (this.screens.name === "thread" && this.dmFid === fid) this.showThread(fid);
-      else if (!this.round || this.paused) this.screens.toast(`${t("Message from")} ${name}`);
+      else if (!this.gm || this.paused) this.screens.toast(`${t("Message from")} ${name}`);
     });
     this.chat.canFriend = (seat, name) => (this.mode === "online" || !!this.room) && seat !== this.seatId && !this.settings.friends.some((f) => f.name === name);
     this.board.onPick = (seat, name) => this.chat.moderate(seat, name);
@@ -588,11 +431,6 @@ export class Game {
     });
     this.quick.onSend((text) => {
       if (this.mode === "online" && this.net) this.net.send({ t: "chat", text });
-      const me = this.round?.get(this.meId);
-      if (me) {
-        this.bubbles.show(me.index, "ping");
-        this.crowd.talk(me.index, text);
-      }
     });
     this.controls.onScoreboard = (open) => this.board.show(open);
     this.controls.onMap = () => this.hud.map.expand(!this.hud.map.expanded);
@@ -666,52 +504,6 @@ export class Game {
     this.resize();
   }
 
-  /**
-   * Ball Haunt's watcher (SPEC-V3 Phase 11: Mama is gone): the eye in the sky
-   * over the far end, and the sky laser it calls down. Made with the first
-   * round (or in the lobby's idle time while Ball Haunt is switched on).
-   */
-  private get doll(): SkyWatcher {
-    if (!this.dollObj) {
-      this.dollObj = new this.rlgl.SkyWatcher();
-      this.scene.add(this.dollObj.root);
-      this.skyLaser = new this.rlgl.SkyLaser(this.spec.tier);
-      this.scene.add(this.skyLaser.group);
-    }
-    return this.dollObj;
-  }
-
-  /** Ball Haunt's chunk: only read on its own paths, which run after loadRl (a round of it exists). */
-  private get rlgl(): Rl {
-    return this.rl!;
-  }
-
-  /**
-   * Ball Haunt's code (modes/rlgl.ts), fetched once: with its first round, or
-   * while the lobby is idle when it's switched on. Never while it's off.
-   */
-  private loadRl(): Promise<Rl> {
-    return (this.rlp ??= import("../modes/rlgl").then(
-      (m) => {
-        this.rl = m;
-        this.props = new m.PropsView(this.spec);
-        this.scene.add(this.props.group);
-        this.replay = new m.ReplayView(this.crowd, () => this.doll, () => this.skyLaser, this.props, this.fx);
-        return m;
-      },
-      (e) => {
-        this.rlp = null;
-        throw e;
-      },
-    ));
-  }
-
-  /** `fn` with Ball Haunt's code: now if it's here, else when it comes (Play says so if it can't). */
-  private withRl(fn: (rl: Rl) => void): void {
-    if (this.rl) fn(this.rl);
-    else this.loadRl().then(fn, () => this.matchLoadFailed());
-  }
-
   /** Budgets, for testing (draw calls, triangles, memory, how long the map took to build). */
   get stats(): { worldMs: number; calls: number; triangles: number; geometries: number; textures: number; map: string } {
     const r = this.renderer.info;
@@ -735,13 +527,11 @@ export class Game {
     void this.shop?.boot();
     const idle = (window as unknown as { requestIdleCallback?: (fn: () => void, o?: object) => void }).requestIdleCallback;
     const later = (fn: () => void, t: number) => (idle ? idle(fn, { timeout: t }) : setTimeout(fn, t));
-    // Get the (silent) audio engine ready while the lobby is idle, make the eye
-    // in the sky (when Ball Haunt is on), and paint a few CPU outfits ahead so the first round starts without a stall.
+    // Get the (silent) audio engine ready while the lobby is idle, and paint a few CPU outfits ahead so the first
+    // match starts without a stall.
     later(() => this.sound.prepare(), 2500);
     // The matches' code (its own chunk): fetched while the lobby is idle, so a match starts without waiting.
     later(() => void this.loadV3().catch(() => undefined), 1500);
-    // Ball Haunt switched off (SPEC-V3): its code is never fetched, its eye never made.
-    if (FEATURES.ballHaunt) later(() => void this.loadRl().then(() => this.doll, () => undefined), 3000);
     later(() => {
       const rng = new Rng(1234);
       for (let i = 0; i < 6; i++) warmLook(randomLook(rng), this.spec.tier);
@@ -757,7 +547,6 @@ export class Game {
   // ── Lobby ─────────────────────────────────────────────────────────────────
 
   private toLobby(): void {
-    if (this.tut) this.closeTutorial();
     this.leaveOnline();
     this.endRound();
     this.flow.reset("lobby");
@@ -839,7 +628,6 @@ export class Game {
   //     badge: this.settings.badge && !!this.shop?.owned.has("badge_gold"),
   //     awards: { wear: badgeOf(this.settings.awards), fresh: this.settings.awards.fresh.length },
   //     dms: unreadDms(this.settings.dms),
-  //     ffa: !familyOn("ffa") ? "Dead Streets" : this.settings.game === "ffa" || !FEATURES.ballHaunt ? (this.ffaPick()?.name.en ?? "Free For All") : null,
   //     ...this.lobbyA(),
   //   });
   //   this.stage.setFraming("center");
@@ -876,7 +664,7 @@ private showLobby(): void {
       badge: this.settings.badge && !!this.shop?.owned.has("badge_gold"),
       awards: { wear: badgeOf(this.settings.awards), fresh: this.settings.awards.fresh.length },
       dms: unreadDms(this.settings.dms),
-      ffa: !familyOn("ffa") ? "Dead Streets" : this.settings.game === "ffa" || !FEATURES.ballHaunt ? (this.ffaPick()?.name.en ?? "Free For All") : null,
+      ffa: !familyOn("ffa") ? "Dead Streets" : (this.ffaPick()?.name.en ?? "Free For All"),
       ...this.lobbyA(),
     });
     this.stage.setFraming("center");
@@ -959,7 +747,7 @@ const drop = nextDrop();
     const kit = KITS[this.myLook().hoodie % KITS.length];
     const loadout = { kit: kit.id[0].toUpperCase() + kit.id.slice(1), armour: 0, dead: !familyOn("survival") ? "" : RUN_WEAPON_NAME[this.settings.runWeapon] ?? "Pistol" };
 
-    // Mode families for Clean Ops: FFA · Survival · Party.
+    // Mode families for Clean Ops: Free For All · Survival · Horde Dash.
     const ffaDef = pick;
     const ffaMapId = ffaDef?.map ?? "naija-world";
     const modes = [
@@ -980,15 +768,15 @@ const drop = nextDrop();
         map: "Spooky World",
       },
       {
-        tab: "Party",
-        name: "Ball Haunt",
-        line: "Six party modes · with friends",
-        img: artForMap(this.settings.map)?.url ?? "",
-        goal: "Win the round",
-        map: mapOf(this.settings.map).name,
+        tab: "Dash",
+        name: "Horde Dash",
+        line: "Run the street, ahead of the horde",
+        img: artForMap("spooky-world")?.url ?? "",
+        goal: `Level ${this.settings.dash.level}`,
+        map: "The Dash",
       },
     ];
-    const selectedMode = this.settings.game === "survival" ? 1 : this.settings.game === "rlgl" || this.settings.game === "runner" ? 2 : 0;
+    const selectedMode = this.settings.game === "survival" ? 1 : this.settings.game === "runner" ? 2 : 0;
 
     // Career line.
     const played = this.settings.played || 0;
@@ -1129,16 +917,7 @@ const drop = nextDrop();
       this.screens.updateFfaRank(f);
       return;
     }
-    const r = this.recorded;
-    if (r && r.online && r.xp === null) {
-      r.xp = m.gain;
-      r.rank = rankOf(this.rankXp);
-      r.rankUp = !!up;
-      r.xpNote = m.off && this.ranked ? "Not saved: couldn't confirm who you are. Reopen the game to rank." : m.off ? "Counted on this device only" : null;
-      this.screens.updateRankLine(r);
-    } else if (!r) {
-      this.pendingGain = m.gain;
-    }
+    this.pendingGain = m.gain;
   }
 
   private refreshRank(): void {
@@ -1335,7 +1114,7 @@ const drop = nextDrop();
 
   /** An invite or a friend request (notifications on): over the lobby only, never mid-round. */
   private showNotice(n: Notice): void {
-    if (this.round || this.view !== "lobby") return;
+    if (this.gm || this.view !== "lobby") return;
     this.notice = n;
     this.sound.ui();
     if (n.kind === "invite") this.screens.notice(t(`${n.inv.name} invites you to a room`), "ninv-join", "ninv-no");
@@ -1354,20 +1133,6 @@ const drop = nextDrop();
   /** Boosts switched on that have a round left (at most BOOST_SLOTS). */
   private boostsReady(): BoostId[] {
     return this.settings.boostsOn.filter((b) => (this.settings.boosts[b] ?? 0) > 0).slice(0, BOOST_SLOTS);
-  }
-
-  /** A round started with these boosts: each uses one of its rounds. */
-  private spendBoosts(ids: readonly BoostId[]): void {
-    if (!ids.length) return;
-    for (const id of ids) {
-      const n = (this.settings.boosts[id] ?? 0) - 1;
-      if (n > 0) this.settings.boosts[id] = n;
-      else delete this.settings.boosts[id];
-    }
-    this.settings.boostsOn = this.settings.boostsOn.filter((b) => (this.settings.boosts[b] ?? 0) > 0);
-    saveSettings(this.host, this.settings);
-    this.sendPrefs();
-    this.hud.pushFeed(t(`Boosts on: ${ids.map((id) => BOOST_BY_ID[id].name).join(", ")}`), "info");
   }
 
   /** What the server acts on: boosts for free rooms, data saver, friend requests. */
@@ -1417,7 +1182,7 @@ const drop = nextDrop();
       });
       return;
     }
-    if (this.settings.game === "ffa") {
+    {
       const net = this.net;
       this.screens.playFfa({
         mode: this.playMode,
@@ -1435,37 +1200,13 @@ const drop = nextDrop();
         rankedOpen: rankOf(this.rankXp).k >= DIVISIONS,
         mutator: ((mu) => (mu ? MUTATOR_NAME[mu] : ""))(weeklyMutator(Date.now())),
       });
-      return;
     }
-    this.screens.play({
-      mode: this.playMode,
-      settings: this.settings,
-      online: this.onlineAvailability(),
-      lagosLife: !!this.host.matches,
-      error: this.playError,
-      connecting: this.connecting,
-      sky: withMode(this.skyPick ?? mapOf(this.settings.map).sky, this.settings.lightMode),
-      games: games(this.content.manifest, { xp: this.rankXp }),
-    });
   }
 
   private showSettings(): void {
     this.frame("full");
     this.screens.settings(this.settings, this.settingsTab, this.settingsFrom, this.tierNote(), this.confirmReset, this.host.kind !== "lagoslife");
     this.screens.setPlayer(null, this.host);
-  }
-
-  /**
-   * Auto graphics on a phone that can't hold its tier even at the lowest
-   * resolution: one tier down, between rounds (never mid-round: the world is
-   * rebuilt). Kept for the session; the Settings choice stays "Auto".
-   */
-  private stepDownIfStruggling(): void {
-    if (this.settings.graphics !== "auto" || !this.quality.struggling || this.spec.tier === 0) return;
-    this.autoCap = (this.spec.tier - 1) as Tier;
-    this.applySettings();
-    this.quality.reset();
-    this.screens.toast(`Graphics: ${this.spec.name}, to keep the game smooth on this phone`);
   }
 
   private tierNote(): string {
@@ -1498,295 +1239,20 @@ const drop = nextDrop();
   private endRound(): void {
     this.endFfa();
     this.endDash();
-    if (this.rl && this.round instanceof this.rl.OnlineRound) this.round.dispose();
-    this.round = null;
-    this.brains = [];
-    this.watching = false;
-    this.resultsIn = -1;
-    this.slowmo = 0;
     this.loop.timeScale = 1;
     this.loop.setStepping(false);
     this.sound.stopSong();
     this.fx.clear();
-    this.skyLaser?.clear();
     this.bubbles.clear();
     this.wheel.close();
-    this.spectateId = null;
-    this.dollObj?.setSinging(false);
-    this.dollObj?.setWatching(false);
-    this.walkout = null;
-    this.offerTutorial = false;
-    this.flowBtns.show(false, false);
-    this.countdown.clear();
     this.rig.firstPerson = false;
     this.crowd.hideMyHead = false;
     this.hud.setFirstPerson(false);
-    // Elimination and highlights.
-    this.replay?.stop();
-    this.replayUi.hide();
-    this.replaying = null;
-    this.rec = null;
-    this.hl = null;
-    this.caughtNow = [];
-    this.zoomId = null;
-    this.outSeq = null;
-    this.spectateIn = -1;
-    this.potg = null;
-    this.potgNext = null;
-    this.potgIn = -1;
-    this.finalShot = null;
     this.rig.clearZoom();
     this.sound.stopTension();
-    this.resultsBtn.classList.remove("visible");
-  }
-
-  /** Play Solo vs AI: a short loading card while the map is built, then the walkout. */
-  private practice(): void {
-    this.leaveOnline();
-    this.flow.go("loading");
-    this.screens.loading();
-    // Let the card paint before the (blocking) build.
-    setTimeout(() => this.startPractice(), 40);
-  }
-
-  private startPractice(): void {
-    this.withRl((rl) => this.practiceWith(rl));
-  }
-
-  private practiceWith(rl: Rl): void {
-    this.leaveOnline();
-    this.flow.reset("loading");
-    const seed = randomSeed();
-    const rng = new Rng(seed ^ 0xa5a5a5a5);
-    const people: { id: string; name: string; bot: boolean; boosts?: BoostId[] }[] = [{ id: ME, name: "You", bot: false }];
-    // No CPU shares your name: "Ada · CPU caught" must never read as you.
-    const mine = this.host.player.name.trim().toLowerCase();
-    const names = rng.shuffle(rl.BOT_NAMES.filter((n) => n.toLowerCase() !== mine));
-    for (let i = 0; i < PRACTICE.bots; i++) people.push({ id: `cpu${i}`, name: names[i], bot: true });
-
-    const info = mapOf(this.settings.map);
-    const course = courseFor(this.settings.mode, this.settings.distance, fieldHalfWidth(info, this.settings.mode));
-    const boosts = this.boostsReady();
-    people[0].boosts = boosts;
-    const round = new rl.RedLightRound({ seed, contestants: people, featuredId: ME, course, walkout: walkoutLength(course.mode) });
-    this.mode = "practice";
-    this.meId = ME;
-    // The first time on a field: the tutorial button (SPEC-V2 §1.5).
-    const first = !this.settings.tutorialSeen;
-    if (first) this.settings.tutorialSeen = true;
-    this.beginRound(round, rng, this.settings.map, this.skyPick, []);
-    this.offerTutorial = first;
-    this.brains = people.slice(1).map((p, i) => new rl.BotBrain(p.id, i, rng));
-    this.spendBoosts(boosts);
-  }
-
-  private startOnline(info: StartInfo | SyncInfo, sync: boolean): void {
-    this.withRl((rl) => this.onlineWith(rl, info, sync));
-  }
-
-  private onlineWith(rl: Rl, info: StartInfo | SyncInfo, sync: boolean): void {
-    const net = this.net;
-    if (!net) return;
-    this.endRound(); // dispose the old round before the new one subscribes
-    const me = this.seatId ?? net.id;
-    const round = sync ? rl.OnlineRound.fromSync(info as SyncInfo, me, net) : new rl.OnlineRound(info, me, net);
-    this.mode = "online";
-    this.flow.reset("loading");
-    this.meId = me;
-    // People you played with show up in Friends (names only).
-    const at = Date.now();
-    for (const r of info.roster) {
-      if (r.id === me) continue;
-      this.settings.recent = [{ name: r.name, at, seat: r.id }, ...this.settings.recent.filter((x) => x.name !== r.name)].slice(0, 30);
-    }
-    round.interpMs = this.settings.dataSaver ? NET.interpDelayMs + 90 : NET.interpDelayMs;
-    this.beginRound(round, new Rng(info.seed ^ 0xa5a5a5a5), info.map ?? DEFAULT_MAP, null, info.roster.map((r) => r.look));
-    // The boosts the server applied to us (none in a staked match): used once per round, even after a rejoin.
-    const mine = boostsFromWire(info.roster.find((r) => r.id === me)?.bo);
-    if (this.boostSeed !== info.seed) {
-      this.boostSeed = info.seed;
-      this.spendBoosts(mine);
-    }
-  }
-
-  /** Everything both kinds of round need at their start. */
-  private beginRound(round: RoundView, rng: Rng, mapId: string, sky: SkyState | null, wire: (WireLook | undefined)[] = []): void {
-    this.endRound();
-    this.stepDownIfStruggling();
-    this.round = round;
-    this.view = "game";
-    this.stage.interactive = false;
-    const course = round.course;
-    this.ensureWorld(mapId, sky, course);
-    this.doll.placeAt(course.dollZ);
-    this.rig.dollZ = course.dollZ;
-    this.rig.wallX = course.halfWidth + 1.4;
-    this.hud.setCourse(course);
-    this.props!.setup(round.balls, round.baskets);
-    const meIndex = round.get(this.meId)?.index ?? -1;
-
-    const mine = this.myLook();
-    this.ownLooks = round.contestants.map((c, i) => {
-      if (i === meIndex && !this.tut) return mine;
-      // Online: as the server says they look; practice: a believable stranger.
-      if (this.mode === "online" && wire[i]) return fromWire(wire[i]);
-      return randomLook(new Rng((rng.next() * 1e9) ^ (c.id.length * 77)));
-    });
-    // On the field everyone wears the black suit with their seat number.
-    this.looks = this.ownLooks.map((l, i) => uniformLook(l, i + 1));
-    this.crowd.setup(this.looks, meIndex);
-    // Through the walkout the eye is open (the close-up); it shuts for the countdown.
-    this.doll.setFacing(round.phase === "walkout");
-
-    this.my = "playing";
-    this.paused = false;
-    this.sound.hush(false);
-    this.recorded = null;
-    this.rec = new this.rlgl.Recorder(round.contestants.length, round.balls.length);
-    // Solo scores its own highlights; online the server does (the tutorial has none).
-    this.hl = this.mode === "practice" && !this.tut ? new this.rlgl.Highlights() : null;
-    this.turnNo = 0;
-    this.zoomTurn = -1;
-    this.watchesSurvived = 0;
-    this.sprintMetres = 0;
-    this.songTurn = 0;
-    this.songId = this.rlgl.songFor(round.seed, 0);
-    this.songBeat = 0;
-    this.lastPhase = "";
-
-    this.hud.reset(this.looks.map((l, i) => ({ accent: accentOf(l), me: i === meIndex })));
-    this.hud.setOnline(this.mode === "online");
-    this.screens.hide();
-    this.controls.reset();
-    const me = round.get(this.meId);
-    if (round.phase === "walkout") {
-      // The walkout: pictures only, no HUD, no controls (SPEC-V2 §1.3).
-      this.startWalkout(round);
-    } else {
-      this.hud.show(true);
-      this.setLive(!this.tut);
-      if (me) this.rig.follow(true, me);
-    }
-    this.rig.firstPerson = this.settings.firstPerson;
-    this.crowd.hideMyHead = this.settings.firstPerson;
-    this.hud.setFirstPerson(this.settings.firstPerson);
-    this.loop.setStepping(true);
-    this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);
-    if (!this.loop.isRunning && !this.hostPaused) this.loop.start();
-    this.warmUp();
-    this.hud.map.setTerrain(this.terrainShot(course));
-    this.board.show(false);
-    this.quick.toggle(false);
-
-    if (!this.tut) this.settings.played++;
-    if (!this.tut) this.rotator.prompt();
-    saveSettings(this.host, this.settings);
-  }
-
-  /** Controls on (or off) for play. */
-  private setLive(on: boolean): void {
-    this.controls.enabled = on;
-    this.setActions(on);
-    this.touch.classList.toggle("live", on);
   }
 
   // ── Walkout, countdown, tutorial (SPEC-V2 §1.3, §1.5) ────────────────────
-
-  private startWalkout(round: RoundView): void {
-    this.flow.go("walkout");
-    this.hud.show(false);
-    this.setLive(false);
-    const me = round.get(this.meId) ?? round.contestants[0];
-    const preview = this.rlgl.previewShots({
-      course: round.course,
-      balls: round.balls,
-      baskets: round.baskets,
-      dollFace: (out) => {
-        this.doll.eyes(_eyeL, _eyeR);
-        return out.addVectors(_eyeL, _eyeR).multiplyScalar(0.5);
-      },
-    });
-    this.walkout = new this.rlgl.Walkout(round.contestants, preview, this.rlgl.behindShot((p, l) => this.rig.restPose(me, p, l)));
-  }
-
-  /** Skip: your lens jumps behind the players; the referee starts the countdown when everyone has. */
-  private skipWalkout(): void {
-    const round = this.round;
-    const w = this.walkout;
-    if (!round || !w || round.phase !== "walkout" || !w.canSkip(round.phaseTime)) return;
-    this.sound.ui();
-    w.skip(round.phaseTime);
-    if (this.mode === "online") this.net?.send({ t: "skip" });
-    else if (this.rl && round instanceof this.rl.RedLightRound) round.skip(this.meId);
-  }
-
-  /** The tutorial: a real round on the short field, played by a model (rlgl/tutorial.ts). */
-  private startTutorial(after: "solo" | "menu"): void {
-    this.withRl((rl) => this.tutorialWith(rl, after));
-  }
-
-  private tutorialWith(rl: Rl, after: "solo" | "menu"): void {
-    if (this.tut) return;
-    this.leaveOnline();
-    this.endRound();
-    const mode = this.settings.mode;
-    const info = mapOf(this.settings.map);
-    const course = courseFor(mode, 100, fieldHalfWidth(info, mode));
-    const seed = randomSeed();
-    const script = new rl.TutorialScript(mode);
-    this.tut = { script, after, wrapAt: 0 };
-    this.settings.tutorialSeen = true;
-    const round = new rl.RedLightRound({ seed, contestants: rl.tutorialPeople(mode), featuredId: rl.DEMO, course });
-    this.mode = "practice";
-    this.meId = rl.DEMO;
-    this.flow.reset("play");
-    this.beginRound(round, new Rng(seed ^ 0xa5a5a5a5), this.settings.map, this.skyPick, []);
-    this.tutorial.start(mode === "balls" ? "Ball Haunting" : "Classic Run", rl.tutorialSteps(mode));
-  }
-
-  private closeTutorial(): void {
-    this.tutorial.close();
-    this.tut = null;
-    this.meId = ME;
-  }
-
-  /** Closed or done: back where it was opened from (a Solo match starts fresh). */
-  private endTutorial(): void {
-    const after = this.tut?.after ?? "menu";
-    this.closeTutorial();
-    this.endRound();
-    if (after === "solo") {
-      this.startPractice();
-    } else {
-      this.toLobby();
-      this.showPlay();
-    }
-  }
-
-  /** Build the map's world (kept if the next round is on the same map). */
-  private ensureWorld(mapId: string, pick: SkyState | null, course?: Course): void {
-    this.surface = groundSurface(mapOf(mapId));
-    // Light / dark mode decides over the pick (SPEC-V2 §6.4).
-    const sky = withMode(pick ?? mapOf(mapId).sky, this.settings.lightMode);
-    this.worldArgs = { mapId, pick, course };
-    const key = `${mapId}|${sky}|${this.spec.tier}|${course ? `${course.distance}/${course.halfWidth}` : ""}`;
-    if (this.world && key === this.worldKey) return;
-    if (this.world) {
-      this.scene.remove(this.world.group);
-      this.world.dispose();
-    }
-    const t0 = performance.now();
-    this.world = this.rlgl.buildWorld(mapId, sky, this.spec, (this.atlas ??= this.rlgl.buildAtlas(this.aniso)), course);
-    this.worldMs = performance.now() - t0;
-    this.worldKey = key;
-    this.scene.add(this.world.group);
-    // Low has no grade pass: the look reaches the lights instead.
-    if (this.spec.tier === 0) gradeLights(this.world.group, this.lookNow());
-    this.scene.fog = this.world.fog;
-    this.renderer.setClearColor(this.world.clear);
-    this.rig.colliders = this.world.colliders;
-    this.sizeParticles();
-  }
 
   /** Particle sizes follow the drawing buffer and the lens. */
   private sizeParticles(): void {
@@ -1800,7 +1266,7 @@ const drop = nextDrop();
   }
 
   private toggleView(): void {
-    if (!this.round || this.my !== "playing") return;
+    if (!this.gm || this.my !== "playing") return;
     const on = !this.rig.firstPerson;
     this.rig.firstPerson = on;
     this.crowd.hideMyHead = on;
@@ -1819,546 +1285,6 @@ const drop = nextDrop();
       if (!(this.paused && this.mode === "practice")) this.gm.update(dt);
       return;
     }
-    const round = this.round;
-    if (!round) return;
-    // Practice freezes on pause. Online the round goes on without you — you
-    // simply stand still, which is the safest thing to do in this game.
-    if (this.paused && this.mode === "practice") return;
-
-    this.controls.update();
-    if (this.tut) {
-      // The model plays; your stick does nothing.
-      this.tut.script.think(round as RedLightRound);
-    } else if (this.my === "playing" && !this.paused) {
-      const { x, y } = this.controls.move;
-      const yaw = this.rig.yaw;
-      // Stick is camera-relative: up = where the camera looks.
-      const wx = Math.cos(yaw) * x - Math.sin(yaw) * y;
-      const wz = -Math.sin(yaw) * x - Math.cos(yaw) * y;
-      round.setInput(this.meId, wx, wz);
-      round.setButtons(this.meId, this.controls.sprint, this.controls.stance as Stance, this.controls.jumps);
-      round.setActions(this.meId, this.controls.attacks, this.controls.grabs);
-    } else {
-      round.setInput(this.meId, 0, 0);
-      round.setButtons(this.meId, false, 0, this.controls.jumps);
-    }
-
-    for (const b of this.brains) b.think(round as RedLightRound, round.get(b.id)!);
-    round.step(dt);
-    if (this.tut) {
-      // The model is over the line: a moment to see it, then the last step.
-      if (this.tut.script.done && !this.tut.wrapAt) this.tut.wrapAt = performance.now() + 2500;
-      if (this.tut.wrapAt && performance.now() >= this.tut.wrapAt) {
-        this.tutorial.show("end");
-        this.tutorial.finish();
-        this.tut.wrapAt = Infinity;
-      }
-    }
-    const me = round.get(this.meId);
-    if (me?.sprinting) this.sprintMetres += Math.hypot(me.vx, me.vz) * dt;
-    // The song plays on under the hum.
-    if (round.phase === "sing" || round.phase === "hum") this.songBeat += (dt * this.rlgl.SONGS[this.songId].bpm) / 60;
-    const events = round.drain();
-    // Solo: the play of the game is scored here (online it arrives from the server as a "moment").
-    if (this.hl && round instanceof this.rlgl.RedLightRound) {
-      const m = this.hl.observe(round, events);
-      if (m) events.splice(events[events.length - 1]?.type === "ended" ? events.length - 1 : events.length, 0, { type: "moment", ...m });
-    }
-    // What this phone shows, for the kill cam and the play of the game.
-    if (this.rec && !prePlay(round.phase) && round.phase !== "ended") this.rec.step(dt, round.elapsed, PHASES.indexOf(round.phase), round.contestants, round.balls, this.doll.pose(this.dollPose));
-    for (const e of events) this.onEvent(e);
-    if (this.caughtNow.length) this.afterCatches();
-    this.keepPotgClip(false);
-  }
-
-  /**
-   * A better moment's clip, cut once everything after it is recorded (or the
-   * round is over). Until then — or if it can't be cut — the last one stands.
-   */
-  private keepPotgClip(force: boolean): void {
-    const next = this.potgNext;
-    if (!next || !this.rec) return;
-    const CLIP = this.rlgl.CLIP;
-    if (!force && this.rec.latest < next.t + CLIP.after) return;
-    this.potgNext = null;
-    const clip = this.rec.clip(next.t - CLIP.before, next.t + CLIP.after);
-    if (clip) this.potg = { m: next, clip };
-  }
-
-  private onEvent(e: RoundEvent): void {
-    if (this.tut) {
-      const step = this.tut.script.onEvent(e, this.round as RedLightRound);
-      if (step) this.tutorial.show(step);
-      if (step === "end") this.tutorial.finish();
-    }
-    switch (e.type) {
-      case "phase":
-        this.onPhase(e.phase, e.duration);
-        break;
-      case "eliminated":
-        this.onCaught(e.id, e.cause);
-        break;
-      case "finished":
-        this.onFinished(e.id, e.place);
-        break;
-      case "ended":
-        this.onEnded();
-        break;
-      case "attack":
-        this.onAttack(e.id, e.kind, e.target, e.dropped);
-        break;
-      case "grab": {
-        const c = this.round?.get(e.id);
-        if (c) this.crowd.act(c.index, "grab");
-        if (e.id === this.meId) {
-          this.sound.ball(false);
-          this.haptic("select");
-        }
-        break;
-      }
-      case "drop":
-        break;
-      case "bank":
-        if (e.id === this.meId) {
-          this.sound.ball(true);
-          this.haptic("success");
-        }
-        break;
-      case "final":
-        this.onFinalTwo(e.ids);
-        break;
-      case "moment":
-        // A better play of the game: its clip is cut once the seconds after it are recorded.
-        this.potgNext = { kind: e.kind, who: e.who, t: e.t, score: e.score };
-        break;
-    }
-  }
-
-  /**
-   * Two left running (SPEC-V2 §2.8): everything slows (the referee's clock —
-   * the round's timeScale — the same on every phone), the music builds, and
-   * the camera closes in: on your own run if you're one of them, else a
-   * cutscene of the two.
-   */
-  private onFinalTwo(ids: [string, string]): void {
-    if (this.tut) return;
-    this.sound.finalTwo(FINAL.seconds);
-    this.haptic("heavy");
-    if (ids.includes(this.meId) && this.my === "playing") this.rig.push(0.78, FINAL.seconds);
-    else if (!this.replaying && this.view === "game") {
-      // A cutscene: the pair, nothing else on screen.
-      this.finalShot = { ids, t: 0 };
-      this.hud.show(false);
-      this.resultsBtn.classList.remove("visible");
-    }
-  }
-
-  /** A swing: animate it; if it landed, the target staggers (and, if it's you, the screen jolts). */
-  private onAttack(id: string, kind: AttackKind, targetId: string | null, dropped: number): void {
-    const round = this.round;
-    const c = round?.get(id);
-    if (!round || !c) return;
-    this.crowd.act(c.index, kind);
-    const t = targetId ? round.get(targetId) : undefined;
-    const me = round.get(this.meId);
-    const near = !!me && Math.hypot(c.x - me.x, c.z - me.z) < 12;
-    if (near) this.sound.strike(kind, !!t);
-    if (!t) return;
-    this.crowd.hit(t.index, t, t.x - c.x, t.z - c.z);
-    if (t.id === this.meId) {
-      this.rig.kick(kind === "fist" ? 0.45 : 0.3);
-      this.haptic("heavy");
-    }
-    if (dropped >= 0 && (t.id === this.meId || id === this.meId)) this.hud.pushFeed(t.id === this.meId ? "Your ball got knocked loose" : `You knocked ${this.label(t)}'s ball loose`, "info");
-  }
-
-  private onPhase(phase: string, duration: number): void {
-    const playing = this.my === "playing";
-    const from = this.lastPhase;
-    this.lastPhase = phase;
-    // A stare you stood through.
-    if (from === "watch" && playing) this.watchesSurvived++;
-    switch (phase) {
-      case "countdown":
-        this.toCountdown(from === "walkout");
-        break;
-      case "sing":
-        if (from === "countdown") {
-          this.flow.go("play");
-          this.countdown.clear();
-          this.offerTutorial = false;
-          this.flowBtns.show(false, false);
-        }
-        // After a fake hum the song never stopped: it just carries on.
-        if (from === "hum") break;
-        // A fresh call: the next of her two songs (the seed decides which comes first, so a room hears the same).
-        this.songId = this.rlgl.songFor(this.round?.seed ?? 0, this.songTurn++);
-        this.songBeat = 0;
-        this.sound.playSong(this.rlgl.SONGS[this.songId], this.songBeat);
-        this.hud.setSignal("none"); // the countdown's done: nothing on screen but the run
-        this.doll.setSinging(true);
-        this.doll.setWatching(false);
-        break;
-      case "hum":
-        // The warning: she hums under the song. Real or fake, it sounds the same.
-        this.sound.hum(duration || RULES.hum.length);
-        if (playing) this.haptic("select");
-        break;
-      case "turning":
-        this.turnNo++;
-        this.sound.stopSong();
-        this.doll.setSinging(false);
-        this.doll.face(true, duration);
-        this.sound.turn();
-        break;
-      case "watch":
-        this.doll.setWatching(true);
-        this.sound.watch();
-        break;
-      case "turningBack":
-        this.doll.setWatching(false);
-        this.doll.face(false, duration);
-        this.sound.release();
-        break;
-    }
-  }
-
-  /** The walkout is over (or there wasn't one): HUD and controls on, the lens behind you, the eye shut. */
-  private toCountdown(fromWalkout: boolean): void {
-    const round = this.round;
-    if (!round) return;
-    this.walkout = null;
-    this.flow.go("countdown");
-    if (fromWalkout) this.doll.face(false, 1.1);
-    else this.doll.setFacing(false);
-    this.hud.show(true);
-    this.setLive(!this.tut && this.my === "playing");
-    const me = round.get(this.meId);
-    if (me) this.rig.follow(true, me);
-    this.flowBtns.show(false, this.offerTutorial, true);
-  }
-
-  private onCaught(id: string, cause: Cause): void {
-    const round = this.round!;
-    const c = round.get(id);
-    const me = round.get(this.meId);
-    if (!c || !me) return;
-    const isMe = id === this.meId && !this.tut;
-
-    // The elimination (SPEC-V2 §2.6; Phase 11: the sky laser, not the towers).
-    // Per body: the beam out of the clouds, the blood, the slow fall that
-    // stays, the kill feed. Per batch (all caught this step, afterCatches):
-    // the eye's flash, the drum, the zoom.
-    this.crowd.chest(c, _chest);
-    _away.set(c.x, 0, c.z - round.course.dollZ).normalize();
-    if (cause === "moved") {
-      void this.doll;
-      const at = { x: c.x, y: c.y, z: c.z };
-      const beam = this.skyLaser!.strike(`${id}@${round.elapsed.toFixed(2)}`, () => at, 0.06);
-      this.crowd.strike(c.index, c, beam.fromYaw, beam.lean);
-    } else this.crowd.kill(c.index, c, 0, round.course.dollZ);
-    this.fx.burst(_chest, _away, isMe ? 40 : cause === "time" ? 14 : 24);
-    if (cause === "moved") this.caughtNow.push(c);
-
-    const near = isMe || Math.hypot(c.x - me.x, c.z - me.z) < 7;
-    if (cause === "moved") this.sound.skyHit(isMe ? 1 : Math.max(0, 1 - Math.hypot(c.x - me.x, c.z - me.z) / 150));
-    else this.sound.catch(near);
-    this.rig.kick(isMe ? 1.2 : near ? 0.35 : 0.1);
-    // The kill feed (step 9): "[Name] was eliminated".
-    this.hud.pushFeed(`${isMe ? "You were" : `${this.label(c)} was`} eliminated`, "out");
-
-    if (isMe && this.mode === "practice") this.cpuReact(["shaku", "zanku"], 2, 0.5);
-    if (isMe) {
-      this.my = "out";
-      this.controls.enabled = false;
-      this.controls.reset();
-      this.setActions(false);
-      this.touch.classList.remove("live");
-      this.sound.stopSong();
-      // The red vignette (step 7) comes with the verdict.
-      // (Red Light, Green Light has no zone or hazards: those mean "out" too.)
-      this.hud.showVerdict(cause === "time" || cause === "noball" ? cause : "out");
-      this.haptic("heavy");
-      setTimeout(() => this.haptic("error"), 180);
-      // See the fall from outside, even in first person.
-      this.rig.firstPerson = false;
-      this.crowd.hideMyHead = false;
-      this.hud.setFirstPerson(false);
-      this.rig.clearZoom();
-      if (cause === "moved") {
-        // Your fall in slow motion: the whole round in Solo; online (the server
-        // can't wait) just your body's own clock.
-        if (this.mode === "practice") {
-          this.loop.timeScale = 0.3;
-          this.slowmo = OUT_FALL_S;
-        } else {
-          this.crowd.slowFall(c.index, 0.3, OUT_FALL_S);
-        }
-        this.rig.cinematic(_chest, _away);
-        // Then the kill cam (2 s from her eyes), then you spectate.
-        this.outSeq = { stage: "fall", left: OUT_FALL_S };
-      } else {
-        this.spectateIn = 2;
-      }
-      this.record(cause);
-    }
-  }
-
-  /**
-   * Everyone the eye caught this step, together: it glances at the nearest of
-   * them with a white flash and a clap of thunder (step 1, step 8), one low
-   * drum (step 6). Your screen zooms in on that one for a moment (step 2,
-   * once a turn), their fall in slow motion (step 4), a shake (step 5) and a
-   * red edge (step 7) — unless it was you: then your own sequence plays.
-   */
-  private afterCatches(): void {
-    const round = this.round;
-    const list = this.caughtNow;
-    this.caughtNow = [];
-    if (!round) return;
-    const me = round.get(this.meId);
-    if (!me) return;
-    let nearest = list[0];
-    for (const c of list) if (Math.hypot(c.x - me.x, c.z - me.z) < Math.hypot(nearest.x - me.x, nearest.z - me.z)) nearest = c;
-    const mine = list.some((c) => c.id === this.meId) && !this.tut;
-    const near = mine || Math.hypot(nearest.x - me.x, nearest.z - me.z) < 12;
-    this.doll.caught(nearest.x, nearest.z);
-    this.sound.eyeFlash(near);
-    this.sound.drum(near);
-    if (mine || this.replaying || this.zoomTurn === this.turnNo || this.view !== "game") return;
-    this.zoomTurn = this.turnNo;
-    this.zoomId = nearest.id;
-    this.rig.zoom(this.crowd.chest(nearest, _chest), ZOOM_S);
-    this.crowd.slowFall(nearest.index, 0.35, ZOOM_S);
-    this.rig.kick(0.55);
-    this.hud.flashRed();
-  }
-
-  private onFinished(id: string, place: number): void {
-    const round = this.round!;
-    const c = round.get(id);
-    if (!c) return;
-    this.crowd.finish(c.index);
-    if (this.tut) {
-      this.hud.pushFeed(`${c.name} crossed`, "safe");
-      return;
-    }
-    if (id === this.meId) {
-      this.my = "safe";
-      this.controls.enabled = false;
-      this.controls.reset();
-      this.setActions(false);
-      this.touch.classList.remove("live");
-      this.hud.showVerdict("safe");
-      this.sound.win();
-      this.haptic("success");
-      this.record("finished");
-      // A moment to enjoy it, then watch the rest (the results come when the round ends).
-      this.spectateIn = 2.2;
-    } else {
-      this.hud.pushFeed(`${this.label(c)} crossed${place === 1 ? " first" : ""}`, "safe");
-      if (c.bot && Math.random() < 0.4) setTimeout(() => this.playEmote(c.id, Math.random() < 0.5 ? "shaku" : "zanku"), 600);
-    }
-  }
-
-  private onEnded(): void {
-    this.flow.go("end");
-    if (this.mode === "online" && this.room?.kind === "match" && (!this.vOutcome || this.vOutcome === MATCH_STILL_ON)) {
-      this.setOutcome("Round over. Sending the result to Lagos Life…");
-    }
-    this.sound.stopSong();
-    this.sound.stopTension();
-    // Still on the field (playing, watching, or in your own sequence): the play
-    // of the game, then the results. Already on the results: nothing more.
-    if (this.view !== "game" || this.tut) return;
-    this.keepPotgClip(true);
-    this.potgIn = this.potg ? 1.2 : -1;
-    if (!this.potg) this.resultsIn = 1.6;
-  }
-
-  /** Into spectating: follow whoever is ahead, next-runner and results buttons. */
-  private toSpectate(): void {
-    this.outSeq = null;
-    this.spectateIn = -1;
-    if (!this.round || this.view !== "game") return;
-    this.hud.clearVerdict();
-    if (this.round.phase === "ended" || this.round.aliveCount === 0) {
-      if (this.potgIn < 0 && this.resultsIn < 0 && !this.replaying) this.resultsIn = 0.6;
-      return;
-    }
-    this.watching = true;
-    // A cut, not a flight back from wherever the last shot was (her eyes, 200 m away).
-    const lead = this.leader();
-    if (lead) this.rig.follow(true, lead);
-    else this.rig.follow();
-    this.resultsBtn.classList.add("visible");
-  }
-
-  /** The kill cam (SPEC-V2 §2.7): the 2 s before you were struck, from the eye in the sky. */
-  private startKillCam(): boolean {
-    const round = this.round;
-    const me = round?.get(this.meId);
-    if (!round || !me || !this.rec || me.eliminatedAt < 0) return false;
-    const clip = this.rec.clip(me.eliminatedAt - KILLCAM_BEFORE, me.eliminatedAt + KILLCAM_AFTER);
-    if (!clip) return false;
-    const idx = me.index;
-    const shotAt = KILLCAM_BEFORE / (KILLCAM_BEFORE + KILLCAM_AFTER);
-    this.replay!.start(
-      clip,
-      round.course.dollZ,
-      (pos, look, at) => {
-        const c = at.people[idx];
-        this.crowd.chest(c, _a);
-        return this.rlgl.killCamLens((l, r) => this.doll.eyes(l, r), _a, at.u, pos, look);
-      },
-      // As it was, then the shot and the fall at half speed (about 2 s in all).
-      (u) => (u < shotAt ? 1 : 0.5),
-    );
-    this.beginReplay("killcam");
-    return true;
-  }
-
-  /** The play of the game (SPEC-V2 §2.9): the round's best moment, in slow motion at its heart. */
-  private startPotg(): boolean {
-    const round = this.round;
-    const p = this.potg;
-    if (!round || !p) return false;
-    const who = round.contestants[p.m.who];
-    if (!who) return false;
-    const { CLIP } = this.rlgl;
-    const key = CLIP.before / (CLIP.before + CLIP.after);
-    const side = who.x > 0 ? -1 : 1;
-    this.replay!.start(
-      p.clip,
-      round.course.dollZ,
-      (pos, look, at) => {
-        this.crowd.chest(at.people[p.m.who], _a);
-        return this.rlgl.potgLens(_a, at.u, side, pos, look);
-      },
-      // Slow motion round the moment itself.
-      (u) => (Math.abs(u - key) < 0.14 ? 0.35 : 1),
-    );
-    this.beginReplay("potg", this.label(who), MOMENT_NAME[p.m.kind]);
-    return true;
-  }
-
-  private beginReplay(kind: "killcam" | "potg", who = "", what = ""): void {
-    this.replaying = kind;
-    this.finalShot = null;
-    this.rig.clearZoom();
-    this.hud.show(false);
-    this.hud.clearVerdict();
-    this.setActions(false);
-    this.resultsBtn.classList.remove("visible");
-    this.watching = false;
-    this.bubbles.clear();
-    this.replayUi.show(kind, who, what);
-  }
-
-  /** The replay is over (or skipped): the kill cam goes on to spectating, the play of the game to the results. */
-  private endReplay(): void {
-    const kind = this.replaying;
-    if (!kind) return;
-    this.replay?.stop(this.round?.contestants);
-    this.replaying = null;
-    this.replayUi.hide();
-    if (kind === "potg") {
-      this.showResults();
-      return;
-    }
-    this.hud.show(true);
-    this.toSpectate();
-  }
-
-  private record(outcome: "finished" | Cause): void {
-    if (this.recorded || !this.round || this.tut) return;
-    const round = this.round;
-    const me = round.get(this.meId)!;
-    const finished = outcome === "finished";
-    const first = finished && me.place === 1;
-    const score = scoreFor({ finished, timeLeft: round.timeLeft, progress: me.progress, first, distance: round.course.distance });
-    const newBest = score > this.settings.best;
-    if (newBest) this.settings.best = score;
-    if (finished) this.settings.wins++;
-    // Rank XP is the server's to give (SPEC-V3 §1.4): online it arrives as a
-    // "rank" message when the round ends; a practice round against CPUs earns none.
-    const online = this.mode === "online";
-    const cp = cpForRound({ finished, first, online });
-    this.settings.cp += cp;
-    const d = this.settings.daily;
-    const completed = [
-      ...addProgress(d, "rounds", 1),
-      ...(finished ? addProgress(d, "cross", 1) : []),
-      ...(first ? addProgress(d, "first", 1) : []),
-      ...addProgress(d, "watches", this.watchesSurvived),
-      ...(this.mode === "online" ? addProgress(d, "online", 1) : []),
-      ...addProgress(d, "sprint", Math.round(this.sprintMetres)),
-    ];
-    saveSettings(this.host, this.settings);
-
-    // Lagos Life's board is the rank board now: your total XP goes up when the server says (onRank).
-    let boardNote: string | null = null;
-    if (this.host.kind === "lagoslife" && !this.host.can.leaderboard) boardNote = "Sign in to Lagos Life to rank";
-    this.recorded = {
-      outcome: outcome === "zone" || outcome === "hazard" || outcome === "found" || outcome === "shot" || outcome === "blast" ? "moved" : outcome,
-      place: me.place,
-      time: me.finishTime,
-      progress: Math.min(1, me.progress / round.course.distance),
-      score,
-      best: this.settings.best,
-      newBest,
-      survivors: 0,
-      total: round.contestants.length,
-      canWatch: false,
-      boardNote,
-      online: this.mode === "online" ? (this.room?.kind ?? "quick") : null,
-      matchNote: this.vOutcome ?? (round.phase !== "ended" ? MATCH_STILL_ON : null),
-      xp: online ? (this.pendingGain ?? null) : 0,
-      xpNote: online ? null : "Practice earns CP, not rank XP",
-      cp,
-      rank: rankOf(this.rankXp),
-      rankUp: false,
-      completed,
-    };
-    this.pendingGain = null;
-  }
-
-  /** The winner's circle: top three (by place, or by distance if nobody crossed). */
-  private showResults(): void {
-    const round = this.round;
-    if (!round || !this.recorded) return;
-    const r = this.recorded;
-    r.survivors = round.contestants.filter((c) => c.status === "finished").length;
-    r.canWatch = round.phase !== "ended" && round.aliveCount > 0;
-    // Whatever was on: a replay, a sequence, the final two's music.
-    if (this.replaying) this.replay?.stop(round.contestants);
-    this.replaying = null;
-    this.replayUi.hide();
-    this.outSeq = null;
-    this.spectateIn = -1;
-    this.potgIn = -1;
-    this.resultsIn = -1;
-    this.finalShot = null;
-    this.watching = false;
-    this.resultsBtn.classList.remove("visible");
-    this.sound.stopTension();
-    this.hud.clearVerdict();
-    this.hud.show(false);
-    this.setActions(false);
-    this.flow.reset("post");
-    const ranked = round.contestants
-      .slice()
-      .sort((a, b) => (a.status === "finished" && b.status === "finished" ? a.place - b.place : a.status === "finished" ? -1 : b.status === "finished" ? 1 : b.progress - a.progress))
-      .slice(0, 3);
-    this.podiumNames = ranked.map((c) => ({ name: this.label(c), time: c.status === "finished" ? c.finishTime : Math.min(1, c.progress / round.course.distance) * 100, me: c.id === this.meId }));
-    this.view = "lobby";
-    this.stage.setMode("podium");
-    this.stage.setPodium(ranked.map((c) => this.ownLooks[c.index]));
-    this.stage.interactive = false;
-    // Practice and quick matches go back to the lobby on their own; rooms and matches wait for you.
-    this.returnAt = r.online === null || r.online === "quick" ? performance.now() + RETURN_AFTER * 1000 : 0;
-    this.screens.postmatch(r, this.podiumNames, this.returnAt ? RETURN_AFTER : 0);
-    this.loop.setFpsCap(30);
   }
 
   // ── Online ────────────────────────────────────────────────────────────────
@@ -2479,7 +1405,7 @@ const drop = nextDrop();
       return;
     }
     this.vOutcome = null;
-    if (!this.round) this.showWaiting("Starting the match…");
+    if (!this.gm) this.showWaiting("Starting the match…");
     try {
       await net.connect();
       const session = await this.host.matches.session();
@@ -2492,7 +1418,6 @@ const drop = nextDrop();
 
   private setOutcome(text: string): void {
     this.vOutcome = text;
-    if (this.recorded) this.recorded.matchNote = text;
     if (this.ffaRes) this.ffaRes.matchNote = text;
     this.screens.matchOutcome(text);
   }
@@ -2529,7 +1454,7 @@ const drop = nextDrop();
         if (!want || (m.fid ?? "") !== (want.fid ?? "") || (m.id ?? "") !== (want.id ?? "")) break;
         this.cardWant = null;
         const name = m.name || want.name;
-        if (this.round && !this.paused && !this.screens.name.match(/^(results|room|lobby)$/)) {
+        if (this.gm && !this.paused && !this.screens.name.match(/^(results|room|lobby)$/)) {
           const c = m.c;
           this.screens.toast(c ? `${name} · ${divisionName(c.r)}${c.p ? "" : ` · ${c.w} ${t("wins")} · ${c.k} ${t("kills")}`}` : `${name}: ${t("no card")}`);
         } else {
@@ -2575,32 +1500,11 @@ const drop = nextDrop();
         break;
       case "chat":
         if (this.settings.chat) this.chat.add({ from: m.from, name: m.name, text: m.text, mine: m.from === this.seatId, gold: m.b === 1 });
-        // Their mouth moves with it (yours already did when you sent it).
-        if (m.from !== this.seatId && !this.chat.isMuted(m.from)) {
-          const c = this.round?.get(m.from);
-          if (c) this.crowd.talk(c.index, m.text);
-        }
         break;
-      // case "emote":
-      //   if (m.from !== this.seatId && !this.chat.isMuted(m.from)) {
-      //     if (this.round?.get(m.from)) this.playEmote(m.from, m.e);
-      //     else {
-      //       // v8 (A15): in the waiting room, on their figure in the circle.
-      //       this.stage.emoteMember(m.from, m.e);
-      //     }
-      //     if (!this.round && this.settings.chat) {
-      //       const who = this.room?.players.find((p) => p.id === m.from)?.name ?? "Someone";
-      //       this.chat.add({ from: m.from, name: who, text: EMOTE_BY_ID[m.e].label, mine: false });
-      //     }
-      //   }
-      //   break;
-
-
       case "emote":
         if (m.from !== this.seatId && !this.chat.isMuted(m.from) && isEmoteLive(m.e)) {
-          if (this.round?.get(m.from)) this.playEmote(m.from, m.e);
-          else this.stage.emoteMember(m.from, m.e);
-          if (!this.round && this.settings.chat) {
+          this.stage.emoteMember(m.from, m.e);
+          if (!this.gm && this.settings.chat) {
             const who = this.room?.players.find((p) => p.id === m.from)?.name ?? "Someone";
             this.chat.add({ from: m.from, name: who, text: EMOTE_BY_ID[m.e].label, mine: false });
           }
@@ -2608,7 +1512,7 @@ const drop = nextDrop();
         break;
       case "note":
         this.chat.add({ from: "", name: "", text: m.text, mine: false, system: true });
-        if (this.round && this.my === "playing") this.hud.pushFeed(m.text, "info");
+        if (this.gm && this.my === "playing") this.hud.pushFeed(m.text, "info");
         break;
       case "vresult":
         if (!m.posted) {
@@ -2620,28 +1524,13 @@ const drop = nextDrop();
         break;
       case "room":
         this.room = m.room;
-        if (m.room.state === "lobby" && !this.round) this.flow.go(m.room.map ? "loading" : "waiting");
+        if (m.room.state === "lobby" && !this.gm) this.flow.go(m.room.map ? "loading" : "waiting");
         // Free For All: Naija World starts building while the room fills.
         if (m.room.ffa) void this.ensureNaija(this.content.manifest.modes.find((d) => d.id === m.room!.ffa)?.map);
         if (this.screens.name === "room" || this.screens.name === "friends") this.showRoom();
-        // Loading: the server has picked the map — build it now, under the loading bar.
-        if (m.room.map && m.room.state === "lobby" && !this.round && !m.room.ffa) {
-          const r = m.room;
-          const map = r.map!;
-          setTimeout(() => {
-            if (this.room !== r || this.round) return;
-            // (If Ball Haunt's code can't come, the round's start says so.)
-            this.loadRl().then(() => {
-              if (this.room !== r || this.round) return;
-              this.ensureWorld(map, null, courseFor(r.mode, r.dist, fieldHalfWidth(mapOf(map), r.mode)));
-              this.warmUp();
-            }, () => undefined);
-          }, 60);
-        }
         break;
       case "start":
         if (m.start.ffa) this.startFfa(m.start);
-        else this.startOnline(m.start, false);
         break;
       case "msync":
         if (this.gm?.receive(m)) break;
@@ -2659,14 +1548,11 @@ const drop = nextDrop();
         this.party = "off" in m ? null : { code: m.code, members: m.members, lead: m.lead };
         if (this.screens.name === "play") this.showPlay();
         break;
-      case "sync":
-        if (!this.rl || !(this.round instanceof this.rl.OnlineRound) || this.round.seed !== m.sync.seed) this.startOnline(m.sync, true);
-        break;
       case "left":
         this.room = null;
         break;
       case "err":
-        if ((m.code === "match_state" || m.code === "verify") && this.vmatch?.status === "playing" && !this.round && this.vRetries++ < 3) {
+        if ((m.code === "match_state" || m.code === "verify") && this.vmatch?.status === "playing" && !this.gm && this.vRetries++ < 3) {
           setTimeout(() => this.vmatch && void this.playMatch(this.vmatch, this.vRetries), 1500);
           break;
         }
@@ -2686,8 +1572,8 @@ const drop = nextDrop();
 
   private onNetState(s: NetClient["state"]): void {
     // v6: the network banner says it, everywhere (the HUD's own line is no longer needed).
-    this.netStatus.socket(s, this.mode === "online" && !!(this.round || this.gm));
-    if (s === "closed" && this.room && !this.round) {
+    this.netStatus.socket(s, this.mode === "online" && !!this.gm);
+    if (s === "closed" && this.room && !this.gm) {
       this.room = null;
       if (this.screens.name === "room") {
         this.playError = "Lost the connection to the game server.";
@@ -2699,12 +1585,12 @@ const drop = nextDrop();
   /** Back online, but too late: the server had already let our seat go. */
   private seatLost(): void {
     const room = this.room;
-    const midRound = this.mode === "online" && (!!this.round || !!this.gm);
+    const midRound = this.mode === "online" && !!this.gm;
     if (!room && !midRound) return;
     this.room = null;
     // Still looking for new people: just look again.
     if (room?.kind === "quick" && !midRound) {
-      this.net?.send(room.ffa ? { t: "fq", m: room.ffa } : { t: "quick", mode: room.mode, dist: room.dist });
+      this.net?.send({ t: "fq", m: room.ffa });
       return;
     }
     this.toLobby();
@@ -2843,10 +1729,10 @@ const drop = nextDrop();
         this.screens.placePlates(this.stage.podiumPlates(w, h), left);
         if (this.returnAt && left <= 0) {
           this.returnAt = 0;
-          this.action((this.recorded?.online ?? this.ffaRes?.online) === "private" ? "room" : "menu", document.body);
+          this.action(this.ffaRes?.online === "private" ? "room" : "menu", document.body);
         }
       }
-      this.updateSocial(null);
+      this.updateSocial();
       this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
       return;
     }
@@ -2858,168 +1744,10 @@ const drop = nextDrop();
     }
     if (this.gm) {
       this.gm.render(frameDt);
-      this.updateSocial(null);
+      this.updateSocial();
       this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
       return;
     }
-    if (this.slowmo > 0) {
-      this.slowmo -= frameDt;
-      if (this.slowmo <= 0) this.loop.timeScale = 1;
-    }
-    const round = this.round;
-    if (!round) return;
-    // Slow motion: yours in Solo (the loop), the final two's everywhere (the referee's clock).
-    const vdt = frameDt * this.loop.timeScale * round.timeScale;
-    const list = round.contestants;
-
-    if (round.phase === "walkout" && this.walkout) {
-      this.renderWalkout(round, frameDt, vdt);
-      this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
-      return;
-    }
-    if (this.replaying) {
-      this.renderReplay(round, frameDt);
-      this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
-      return;
-    }
-
-    this.crowd.update(vdt, list, this.camera.position);
-    for (const c of list) this.crowd.setCarry(c.index, c.ball >= 0 && c.status !== "eliminated");
-    if (round.balls.length) this.props!.update(vdt, round.balls, (h, out) => this.crowd.hands(h, out));
-    this.doll.update(vdt);
-    this.skyLaser?.update(vdt, this.camera.position);
-    this.fx.update(vdt);
-    const me = round.get(this.meId);
-    if (me && this.my === "out" && this.rig.current === "cinematic") this.rig.track(this.crowd.chest(me, _chest));
-    // The zoom stays on the falling body.
-    if (this.zoomId && this.rig.zooming) {
-      const z = round.get(this.zoomId);
-      if (z) this.rig.zoomTrack(this.crowd.chest(z, _chest));
-    }
-    this.poolBlood(list);
-
-    if (me) {
-      if (this.my === "playing" && !this.paused) {
-        const md = this.controls.consumeMouse();
-        this.rig.orbit(this.controls.look.x, this.controls.look.y, frameDt, md.x, md.y);
-        const pd = this.controls.consumePad();
-        this.rig.turn(pd.x, pd.y);
-      }
-      const target = this.watching ? this.leader() ?? me : me;
-      if (this.rig.firstPerson && !this.watching) this.rig.eyeValid = !!this.crowd.eye(me.index, this.rig.eye);
-      if (this.finalShot) this.finalTwoShot(round, frameDt);
-      this.rig.update(frameDt, target);
-      this.updateHud(round, me, frameDt);
-      _focus.set(target.x, 0, target.z);
-      this.world?.update(frameDt, _focus, this.camera.position);
-      // Feet in puddles splash.
-      const pot = this.world?.potholes;
-      if (pot) {
-        for (const c of list) {
-          if (c.status === "eliminated" || (c.y ?? 0) > 0.05) continue;
-          if (pot.step(c.index, c.x, c.z, Math.hypot(c.vx, c.vz)) && (c.id === this.meId || Math.hypot(c.x - me.x, c.z - me.z) < 9)) this.sound.splash(c.id === this.meId);
-        }
-      }
-    }
-
-    this.updateSocial(round);
-    this.sequence(frameDt);
-
-    this.draw();
-    this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
-  }
-
-  /**
-   * What comes next, in order: your fall → the kill cam → spectating; across
-   * the line → spectating; the round over → the play of the game → the results.
-   */
-  private sequence(frameDt: number): void {
-    const seq = this.outSeq;
-    if (seq) {
-      seq.left -= frameDt;
-      if (seq.left <= 0) {
-        this.outSeq = null;
-        if (!this.startKillCam()) this.toSpectate();
-      }
-      return;
-    }
-    if (this.spectateIn > 0) {
-      this.spectateIn -= frameDt;
-      if (this.spectateIn <= 0) this.toSpectate();
-      return;
-    }
-    if (this.potgIn > 0) {
-      this.potgIn -= frameDt;
-      if (this.potgIn <= 0) {
-        this.potgIn = -1;
-        if (!this.startPotg()) this.showResults();
-      }
-      return;
-    }
-    if (this.resultsIn > 0) {
-      this.resultsIn -= frameDt;
-      if (this.resultsIn <= 0) this.showResults();
-    }
-  }
-
-  /** A replay frame: the clip on the field, the lens it asks for, the overlay's progress. */
-  private renderReplay(round: RoundView, frameDt: number): void {
-    const replay = this.replay!;
-    const r = replay.update(frameDt, round.contestants, this.camera.position, _lensPos, _lensLook);
-    this.replayUi.progress(replay.progress);
-    if (!r.done) this.rig.shot(_lensPos, _lensLook, r.fov);
-    this.rig.update(frameDt, null);
-    this.world?.update(frameDt, _lensLook, this.camera.position);
-    this.updateSocial(round);
-    this.draw();
-    if (r.done) this.endReplay();
-  }
-
-  /** Two left, and you're watching: a cutscene of the pair while the clock runs slow. */
-  private finalTwoShot(round: RoundView, frameDt: number): void {
-    const f = this.finalShot!;
-    f.t += frameDt;
-    const a = round.get(f.ids[0]);
-    const b = round.get(f.ids[1]);
-    if (f.t >= FINAL.seconds || !a || !b || this.my === "playing") {
-      this.finalShot = null;
-      const lead = this.leader();
-      if (lead) this.rig.follow(true, lead);
-      else this.rig.follow();
-      this.hud.show(true);
-      if (this.watching) this.resultsBtn.classList.add("visible");
-      return;
-    }
-    const fov = this.rlgl.finalTwoLens(this.crowd.chest(a, _a), this.crowd.chest(b, _b), f.t / FINAL.seconds, _lensPos, _lensLook);
-    this.rig.shot(_lensPos, _lensLook, fov);
-  }
-
-  /** Under each body as it comes to rest, its pool (SPEC-V2 §2.6 step 3); it stays. */
-  private poolBlood(list: readonly Contestant[]): void {
-    for (const c of list) {
-      if (c.status !== "eliminated") continue;
-      const a = this.crowd.anim(c.index);
-      if (!a || a.dead < 0.8 || a.dead > 4) continue;
-      this.crowd.chest(c, _chest);
-      this.fx.blood.pool(c.index, _chest.x, _chest.z);
-    }
-  }
-
-  /** The walkout: the walkers on their paths, the lens on the reel, the skip and tutorial buttons. */
-  private renderWalkout(round: RoundView, frameDt: number, vdt: number): void {
-    const w = this.walkout!;
-    const t = round.phaseTime;
-    if (t >= FLOW.walk) this.flow.go("preview");
-    w.update(t, this.shotFrame);
-    this.crowd.update(vdt, w.walk.walkers, this.camera.position);
-    if (round.balls.length) this.props!.update(vdt, round.balls, (h, out) => this.crowd.hands(h, out));
-    this.doll.update(vdt);
-    this.skyLaser?.update(vdt, this.camera.position);
-    this.rig.shot(this.shotFrame.pos, this.shotFrame.look, this.shotFrame.fov);
-    this.rig.update(frameDt, null);
-    this.world?.update(frameDt, this.shotFrame.look, this.camera.position);
-    this.flowBtns.show(w.canSkip(t) && !this.paused, this.offerTutorial && !this.paused);
-    this.draw();
   }
 
   /** The film look for what's on screen (graphics/grade.ts): the map's sky, or the lobby's. */
@@ -3124,64 +1852,6 @@ const drop = nextDrop();
     this.stage.render();
   }
 
-  private updateHud(round: RoundView, me: Contestant, frameDt: number): void {
-    this.hud.setTimer(round.timeLeft, round.timeLeft <= 10 && round.phase !== "ended");
-    let inPlay = 0;
-    const list = round.contestants;
-    let n = 0;
-    const mark = (x: number, z: number, kind: MapMark["kind"]) => {
-      const m = this.marks[n] ?? (this.marks[n] = { x: 0, z: 0, kind });
-      m.x = x;
-      m.z = z;
-      m.kind = kind;
-      n++;
-    };
-    for (const k of round.baskets) mark(k.x, k.z, "basket");
-    for (const b of round.balls) if (b.holder < 0 && b.basket < 0) mark(b.x, b.z, "ball");
-    for (const c of list) {
-      if (c.status !== "eliminated") inPlay++;
-      if (c.id === this.meId) continue;
-      mark(c.x, c.z, c.status === "eliminated" ? "out" : c.status === "finished" ? "safe" : "other");
-    }
-    this.marks.length = n;
-    this.hud.setAlive(inPlay, list.length);
-    this.hud.setDistance(me.progress / round.course.distance);
-    // Fist, slap and push with someone in reach; grab with a free ball in reach.
-    if (this.my === "playing" && !this.paused && !this.tut) this.controls.setNear(this.rlgl.canAttack(me) && !!this.rlgl.attackTarget(me, round.contestants, ATTACK.range + me.bst.reach), this.canGrab(round, me));
-    else this.controls.setNear(false, false);
-    this.controls.setStamina(me.stamina, me.sprinting);
-    const watching = round.phase === "watch" || round.phase === "turning";
-    const doll = { x: 0, z: round.course.dollZ, watching };
-    this.hud.setMap({ x: me.x, z: me.z, heading: me.heading, out: me.status === "eliminated" }, this.marks, doll, this.rig.yaw);
-    this.hud.setCompass(this.rig.yaw, me, doll);
-    this.board.update(round.contestants, this.meId, round.course.distance, (c) => this.label(c), this.mode === "online");
-    if (this.mode === "online" && this.net) this.hud.setPing(this.net.rtt);
-
-    if (round.phase === "countdown") this.countdown.update(round.phaseDuration - round.phaseTime);
-
-    if (this.my === "playing" && this.controls.moving) {
-      // Footsteps for you only: a quiet rhythm that stops when you stop.
-      const speed = Math.hypot(me.vx, me.vz);
-      if (speed > 0.6 && me.y <= 0) {
-        this.stepClock -= frameDt;
-        if (this.stepClock <= 0) {
-          this.sound.step(this.world?.potholes?.wet(me.x, me.z) ? "puddle" : this.surface, Math.min(1, speed / MOVE.sprint));
-          this.stepClock = speed > MOVE.run + 0.5 ? 0.2 : speed > 3 ? 0.26 : 0.4;
-        }
-      }
-    }
-  }
-
-  private canGrab(round: RoundView, me: Contestant): boolean {
-    if (round.course.mode !== "balls" || me.ball >= 0 || me.status !== "alive" || me.stance === 2) return false;
-    for (const b of round.balls) {
-      if (b.holder >= 0 || b.basket >= 0) continue;
-      if (b.noGrab === me.index && round.elapsed < b.waitUntil) continue;
-      if (Math.hypot(b.x - me.x, b.z - me.z) <= BALLS.reach) return true;
-    }
-    return false;
-  }
-
   // ── Shop and looks ────────────────────────────────────────────────────────
 
   /** What you look like, keeping only what you own (and dressed as your figurine, when you wear one you own). */
@@ -3255,123 +1925,31 @@ const drop = nextDrop();
 
   // ── Social ────────────────────────────────────────────────────────────────
 
-  // private sendEmote(id: EmoteId): void {
-  //   const round = this.round;
-  //   if (!round) {
-  //     // In a room: show it on your character and tell the room. v8 (A15): the lobby and the results too.
-  //     const seen = this.stage.emote(id);
-  //     if (!seen) this.screens.toast(`${t("You")}: ${t(EMOTE_BY_ID[id].label)}`);
-  //     if (this.room) this.net?.send({ t: "emote", e: id });
-  //     addProgress(this.settings.daily, "emotes", 1);
-  //     return;
-  //   }
-  //   this.playEmote(this.meId, id);
-  //   if (this.mode === "online") this.net?.send({ t: "emote", e: id });
-  //   this.haptic("tap");
-  //   addProgress(this.settings.daily, "emotes", 1);
-  // }
-
+  /** An emote: on your figure in the lobby, the room and the results (v8 A15), and to the room. */
   private sendEmote(id: EmoteId): void {
-  // A disabled emote is a dead button everywhere: no animation, no network, no score.
-  if (!canSendEmote(id, { ownsPack: this.owned().has(EMOTE_PACK) })) {
-    this.screens.toast(`${t(EMOTE_BY_ID[id].label)}: ${t("disabled")}`);
-    return;
-  }
-  const round = this.round;
-  if (!round) {
+    // A disabled emote is a dead button everywhere: no animation, no network, no score.
+    if (!canSendEmote(id, { ownsPack: this.owned().has(EMOTE_PACK) })) {
+      this.screens.toast(`${t(EMOTE_BY_ID[id].label)}: ${t("disabled")}`);
+      return;
+    }
     const seen = this.stage.emote(id);
     if (!seen) this.screens.toast(`${t("You")}: ${t(EMOTE_BY_ID[id].label)}`);
     if (this.room) this.net?.send({ t: "emote", e: id });
+    this.haptic("tap");
     addProgress(this.settings.daily, "emotes", 1);
-    return;
-  }
-  this.playEmote(this.meId, id);
-  if (this.mode === "online") this.net?.send({ t: "emote", e: id });
-  this.haptic("tap");
-  addProgress(this.settings.daily, "emotes", 1);
-}
-
-  // private playEmote(seat: string, id: EmoteId): void {
-  //   const c = this.round?.get(seat);
-  //   if (!c || c.status === "eliminated") return;
-  //   this.crowd.emote(c.index, id);
-  //   this.bubbles.show(c.index, EMOTE_BY_ID[id].icon);
-  // }
-
-
-  private playEmote(seat: string, id: EmoteId): void {
-  // A disabled emote never plays: not from this phone, not from a bot, not from the server.
-  if (!isEmoteLive(id)) return;
-  const c = this.round?.get(seat);
-  if (!c || c.status === "eliminated") return;
-  this.crowd.emote(c.index, id);
-  this.bubbles.show(c.index, EMOTE_BY_ID[id].icon);
-  }
-
-  /** Practice only: a few CPUs react (labelled CPU, as always). */
-  private cpuReact(ids: EmoteId[], count: number, delay: number): void {
-    const round = this.round;
-    if (!round) return;
-    const pool = round.contestants.filter((c) => c.bot && c.status !== "eliminated");
-    for (let i = 0; i < count && pool.length; i++) {
-      const c = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
-      const id = ids[Math.floor(Math.random() * ids.length)];
-      setTimeout(() => this.playEmote(c.id, id), (delay + i * 0.35) * 1000);
-    }
   }
 
   /** Who may see chat / buttons right now — set only when it changes. */
-  private updateSocial(round: RoundView | null): void {
+  private updateSocial(): void {
     const s = this.screens.name;
     const online = this.mode === "online" || s === "room";
-    const chatOn = this.settings.chat && !!this.net && (s === "room" || (online && s === "results") || (online && !!round && (this.watching || this.my !== "playing")));
+    const chatOn = this.settings.chat && !!this.net && (s === "room" || (online && s === "results"));
     if (chatOn !== this.chatOn) {
       this.chatOn = chatOn;
       this.chat.setAvailable(chatOn);
       // In the room and results, the chat button stands alone (no play buttons).
       if (!this.actionsOn) this.controls.actions.hidden = !chatOn;
     }
-    const spectate = this.watching && !s && !this.finalShot;
-    if (spectate !== this.spectateOn) {
-      this.spectateOn = spectate;
-      this.spectateBtn.classList.toggle("visible", spectate);
-    }
-    if (round && this.bubbles.active) {
-      const { w, h } = gameSize();
-      this.bubbles.update((i) => {
-        const c = round.contestants[i];
-        if (!c) return null;
-        this.crowd.chest(c, _head);
-        _head.y += 0.95;
-        _head.project(this.camera);
-        if (_head.z > 1 || _head.x < -1.2 || _head.x > 1.2 || _head.y < -1.2 || _head.y > 1.2) return null;
-        return { x: ((_head.x + 1) / 2) * w, y: ((1 - _head.y) / 2) * h };
-      });
-    }
-  }
-
-  private nextSpectate(): void {
-    const alive = (this.round?.contestants ?? []).filter((c) => c.status === "alive");
-    if (!alive.length) return;
-    const i = alive.findIndex((c) => c.id === this.spectateId);
-    this.spectateId = alive[(i + 1) % alive.length].id;
-    this.haptic("select");
-  }
-
-  private leader(): Contestant | null {
-    const picked = this.spectateId ? this.round?.get(this.spectateId) : undefined;
-    if (picked && picked.status === "alive") return picked;
-    let best: Contestant | null = null;
-    for (const c of this.round?.contestants ?? []) {
-      if (c.status !== "alive") continue;
-      if (!best || c.progress > best.progress) best = c;
-    }
-    return best;
-  }
-
-  private label(c: Contestant): string {
-    if (this.tut) return c.name;
-    return c.bot ? `${c.name} · CPU` : c.id === this.meId ? "You" : c.name;
   }
 
   private pendingRatio = 0;
@@ -3390,7 +1968,7 @@ const drop = nextDrop();
   // ── Pause / host lifecycle ────────────────────────────────────────────────
 
   private pause(): void {
-    if ((!this.round && !this.gm) || this.paused || this.screens.name === "results" || this.view !== "game") return;
+    if (!this.gm || this.paused || this.screens.name === "results" || this.view !== "game") return;
     this.paused = true;
     this.controls.reset();
     this.controls.releasePointer();
@@ -3409,7 +1987,7 @@ const drop = nextDrop();
     if (!this.paused) return;
     this.paused = false;
     this.screens.hide();
-    this.controls.enabled = this.my === "playing" && !this.tut && !this.walkout;
+    this.controls.enabled = this.my === "playing";
     this.sound.hush(false);
     if (!this.hostPaused) {
       this.sound.resume();
@@ -3420,7 +1998,7 @@ const drop = nextDrop();
   private hostPause(): void {
     this.hostPaused = true;
     this.net?.resetInput();
-    if ((this.gm || (this.round && this.my === "playing")) && !this.paused && this.screens.name !== "results" && this.view === "game") this.pause();
+    if (this.gm && !this.paused && this.screens.name !== "results" && this.view === "game") this.pause();
     // The lobby's animations stop too: a backgrounded game costs nothing.
     this.loop.stop();
     this.sound.suspend();
@@ -3437,8 +2015,7 @@ const drop = nextDrop();
     if (this.cards.open) return this.cards.cancel();
     if (this.adSheet.open) return this.adSheet.close();
     const s = this.screens.name;
-    if (this.tut && !s) return this.endTutorial();
-    if ((this.round || this.gm) && !this.paused && !s) this.pause();
+    if (this.gm && !this.paused && !s) this.pause();
     else if (s === "pause") this.resume();
     else if (s === "settings") this.action(this.settingsFrom === "pause" ? "pause-menu" : "back", document.body);
     else if (s === "room") this.action("leave-room", document.body);
@@ -3872,7 +2449,7 @@ const drop = nextDrop();
       // Clean Ops lobby: the three mode tabs set the family directly.
       case "setmode": {
         const i = Number(d.i);
-        const games = ["ffa", "survival", "rlgl"] as const;
+        const games = ["ffa", "survival", "runner"] as const;
         if (games[i] && this.settings.game !== games[i]) {
           this.settings.game = games[i];
           saveSettings(this.host, this.settings);
@@ -3924,35 +2501,17 @@ const drop = nextDrop();
         break;
       case "pick-map":
         this.settings.map = d.map ?? DEFAULT_MAP;
-        this.skyPick = null;
         saveSettings(this.host, this.settings);
         this.showPlay();
         break;
       case "sky":
-        this.skyPick = SKY_STATES.includes(d.s as SkyState) ? (d.s as SkyState) : null;
         this.showPlay();
         break;
-      case "rmode":
-        if (MODES.includes(d.m as Mode)) {
-          this.settings.mode = d.m as Mode;
-          saveSettings(this.host, this.settings);
-        }
-        this.showPlay();
-        break;
-      case "dist": {
-        const v = Number(d.d) as Distance;
-        if (DISTANCES.includes(v)) {
-          this.settings.distance = v;
-          saveSettings(this.host, this.settings);
-        }
-        this.showPlay();
-        break;
-      }
       case "go":
         this.go();
         break;
       case "pick-game":
-        this.settings.game = d.g === "runner" ? "runner" : d.g === "rlgl" && FEATURES.ballHaunt ? "rlgl" : d.g === "survival" && familyOn("survival") ? "survival" : familyOn("ffa") ? "ffa" : "survival";
+        this.settings.game = d.g === "runner" ? "runner" : d.g === "survival" && familyOn("survival") ? "survival" : familyOn("ffa") ? "ffa" : "survival";
         saveSettings(this.host, this.settings);
         this.showPlay();
         break;
@@ -4073,26 +2632,15 @@ const drop = nextDrop();
           this.goFfa();
         }
         break;
-      case "practice":
-        this.practice();
-        break;
       case "again":
       case "restart":
-        // v8 (A3): Restart in Free For All (or a Dead Streets run) restarts that match, never Red Light, Green Light.
-        if (act === "restart" && this.gm && this.lastFfa) {
-          const was = this.lastFfa;
-          this.paused = false;
-          this.sound.hush(false);
-          this.sound.resume();
-          if (was.kind === "run") this.goRun();
-          else this.practiceFfa(was.def);
-          break;
-        }
-        if (this.tut) this.closeTutorial();
+        // v8 (A3): Restart in Free For All (or a Dead Streets run) restarts that match.
         this.paused = false;
         this.sound.hush(false);
         this.sound.resume();
-        this.startPractice();
+        if (this.lastFfa?.kind === "run") this.goRun();
+        else if (this.lastFfa) this.practiceFfa(this.lastFfa.def);
+        else this.go();
         break;
       case "tutorial":
         this.cards.hub();
@@ -4120,9 +2668,9 @@ const drop = nextDrop();
       break;
 
       case "back":
-        if (this.round && this.paused) this.screens.pause(this.host, this.mode === "online");
+        if (this.gm && this.paused) this.screens.pause(this.host, this.mode === "online");
         else if (this.screens.name === "maps") this.showPlay();
-        else if (this.room && !this.round) this.showRoom();
+        else if (this.room && !this.gm) this.showRoom();
         else this.closePanel();
         break;
       case "settings":
@@ -4168,10 +2716,8 @@ const drop = nextDrop();
         this.showSettings();
         break;
       case "reset-yes": {
-        const was = { lightMode: this.settings.lightMode, lang: this.settings.lang };
         Object.assign(this.settings, resetPrefs(this.host, this.settings));
         this.confirmReset = false;
-        if (was.lightMode !== this.settings.lightMode && this.round && this.worldArgs) this.ensureWorld(this.worldArgs.mapId, this.worldArgs.pick, this.worldArgs.course);
         this.applySettings();
         saveSettings(this.host, this.settings);
         this.sendPrefs();
@@ -4205,8 +2751,6 @@ const drop = nextDrop();
         if (key === "lang" && (d.val === "en" || d.val === "pcm")) this.settings.lang = d.val;
         if (key === "lightMode" && (d.val === "auto" || d.val === "light" || d.val === "dark")) {
           this.settings.lightMode = d.val;
-          // Everything in the world follows at once: sky, light, lamps, neon.
-          if (this.round && this.worldArgs) this.ensureWorld(this.worldArgs.mapId, this.worldArgs.pick, this.worldArgs.course);
           this.stage.setLightMode(this.settings.lightMode);
         }
         this.applySettings();
@@ -4253,40 +2797,17 @@ const drop = nextDrop();
       case "watch":
         this.screens.hide();
         this.view = "game";
-        this.watching = true;
         this.returnAt = 0;
         this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);
         this.hud.show(true);
         this.hud.clearVerdict();
         this.rig.follow();
-        this.resultsBtn.classList.add("visible");
         break;
       case "reload":
         location.reload();
         break;
 
       // Online
-      case "quick":
-        this.chat.clear();
-        this.onlineError = null;
-        if (this.mode === "online") this.endRound();
-        this.hud.show(false);
-        this.online((net) => {
-          net.send({ t: "quick", mode: this.settings.mode, dist: this.settings.distance });
-          this.room = null;
-          this.showWaiting("Finding players…");
-        });
-        break;
-      case "create": {
-        this.chat.clear();
-        const size = Number(d.size);
-        this.onlineError = null;
-        this.online((net) => {
-          net.send({ t: "create", size, mode: this.settings.mode, dist: this.settings.distance });
-          this.showWaiting("Making your room…");
-        });
-        break;
-      }
       case "join": {
         const input = this.screens.root.querySelector<HTMLInputElement>("input[name=code]");
         const code = normalizeCode(input?.value ?? "");
@@ -4679,12 +3200,9 @@ const drop = nextDrop();
     // v8 (A2): DROPPING IN: the drop's whoosh as the pre-match gives way.
     if (this.screens.name === "room") this.sound.dropWhoosh();
     if (this.world) this.scene.remove(this.world.group);
-    if (this.dollObj) this.dollObj.root.visible = false;
-    this.props?.setup([], []);
     this.hud.clearCourse();
     this.gm = gm;
     this.ffaRes = null;
-    this.recorded = null;
     this.paused = false;
     this.view = "game";
     this.stage.interactive = false;
@@ -4714,8 +3232,6 @@ const drop = nextDrop();
     this.endRound();
     this.mode = "practice";
     if (this.world) this.scene.remove(this.world.group);
-    if (this.dollObj) this.dollObj.root.visible = false;
-    this.props?.setup([], []);
     this.hud.clearCourse();
     const st = this.settings.dash;
     void loadOperators().catch(() => {});
@@ -4792,7 +3308,6 @@ const drop = nextDrop();
     }
     this.camera.far = 900;
     this.camera.updateProjectionMatrix();
-    if (this.dollObj) this.dollObj.root.visible = true;
     this.controls.enabled = false;
     this.setActions(false);
     this.touch.classList.remove("live");
@@ -4813,7 +3328,6 @@ const drop = nextDrop();
     }
     this.camera.far = 900;
     this.camera.updateProjectionMatrix();
-    if (this.dollObj) this.dollObj.root.visible = true;
     this.controls.enabled = false;
     this.setActions(false);
     this.touch.classList.remove("live");
@@ -5013,23 +3527,7 @@ const drop = nextDrop();
     // A saved pick of a game now switched off falls through to one that's on.
     if (this.settings.game === "survival" && familyOn("survival")) return this.goRun();
     if (!familyOn("ffa") && familyOn("survival")) return this.goRun();
-    if (this.settings.game === "ffa" || !FEATURES.ballHaunt) return this.goFfa();
-    switch (this.playMode) {
-      case "solo":
-        this.practice();
-        break;
-      case "new":
-        this.action("quick", document.body);
-        break;
-      case "friends":
-        this.friendsTab = "invite";
-        this.showFriends();
-        break;
-      case "lagos":
-        this.vError = null;
-        this.showMatchMenu();
-        break;
-    }
+    this.goFfa();
   }
 
   private lobbyTab(tab: LobbyTab): void {
@@ -5100,10 +3598,9 @@ const drop = nextDrop();
       this.stage?.setSpec(spec);
       ensureScanLevels(spec.tier);
       if (changed && this.stage) this.stage.setLook(this.myLook(), this.settings.lobbyPose);
-      this.worldKey = "";
     }
     this.quality.setMode(s.graphics === "low" ? "saver" : s.graphics === "high" || s.graphics === "max" ? "sharp" : "auto");
-    if (this.round && !this.paused) this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);
+    if (this.gm && !this.paused) this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);
   }
 
   private haptic(kind: Parameters<Host["haptic"]>[0]): void {
@@ -5126,75 +3623,6 @@ const drop = nextDrop();
     if (!this.loop?.isRunning && this.started) this.renderOnce();
   }
 
-  /**
-   * The minimap's terrain: the map from straight above, rendered once at the
-   * start of the round (behind the countdown) and read back into a canvas. The
-   * runners, Mama's effects and the balls aren't in it — they are marks.
-   */
-  private terrainShot(course: Course): TerrainShot | null {
-    if (!this.world) return null;
-    const margin = 30;
-    const x1 = course.halfWidth + margin;
-    const x0 = -x1;
-    const z0 = course.dollZ - 20;
-    const z1 = course.backLimitZ + 20;
-    const w = this.spec.tier === 0 ? 160 : 256;
-    const h = Math.min(2048, Math.round((w * (z1 - z0)) / (x1 - x0)));
-    const cam = new OrthographicCamera((x0 - x1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, (z0 - z1) / 2, 1, 800);
-    cam.position.set(0, 400, (z0 + z1) / 2);
-    cam.up.set(0, 0, -1);
-    cam.lookAt(0, 0, (z0 + z1) / 2);
-    cam.updateMatrixWorld();
-    const rt = new WebGLRenderTarget(w, h);
-    rt.texture.colorSpace = SRGBColorSpace;
-    const hide = [this.crowd.group, this.fx.group, ...(this.props ? [this.props.group] : [])];
-    const was = hide.map((o) => o.visible);
-    for (const o of hide) o.visible = false;
-    const fog = this.scene.fog;
-    this.scene.fog = null;
-    try {
-      this.renderer.setRenderTarget(rt);
-      this.renderer.render(this.scene, cam);
-      const px = new Uint8Array(w * h * 4);
-      this.renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const g = canvas.getContext("2d")!;
-      const img = g.createImageData(w, h);
-      // GL rows run bottom-up; the canvas's top-down (the top is Mama's end).
-      for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
-      g.putImageData(img, 0, 0);
-      return { image: canvas, x0, x1, z0, z1 };
-    } catch {
-      return null;
-    } finally {
-      this.renderer.setRenderTarget(null);
-      rt.dispose();
-      this.scene.fog = fog;
-      hide.forEach((o, i) => (o.visible = was[i]));
-    }
-  }
-
-  /**
-   * Compile every shader now, behind the countdown. Without this, things that
-   * first appear mid-round (the eye beams, the blood) make the GPU compile on
-   * the spot — a stall on a weak phone, and online the server doesn't wait.
-   */
-  private warmUp(): void {
-    const hidden: { visible: boolean }[] = [];
-    this.scene.traverse((o) => {
-      if (!o.visible) {
-        hidden.push(o);
-        o.visible = true;
-      }
-    });
-    try {
-      this.renderer.compile(this.scene, this.camera);
-    } finally {
-      for (const o of hidden) o.visible = false;
-    }
-  }
 }
 
 /** Two extras that can't be worn together (one head item, one face item). */

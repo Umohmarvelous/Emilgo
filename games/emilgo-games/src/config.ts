@@ -26,18 +26,13 @@ export const FIELD = {
 export const DOLL_Z = -131;
 
 /**
- * Switches the developer flips in code (SPEC-V3). Ball Haunt (Red Light,
- * Green Light) is hidden now that Free For All plays (Phase 4): not in any
- * menu, refused by the server (its tests run one with BALL_HAUNT=1), and its
- * eye in the sky is never made. Phase 11 rebuilt it (Mama gone, the song from
- * the sky, the shared sky laser); it stays hidden until this is switched on.
+ * Switches the developer flips in code (SPEC-V3). v8 (B3): Ball Haunt (Red Light, Green Light) is gone everywhere,
+ * Lagos Life included (the owner, 13 Nov).
  *
- * v5: Free For All and Dead Streets each have a switch too. `false` takes that
- * game out of every menu, the lobby and the server. How to use them: README,
- * "Showing and hiding a mode". Leave at least one of the three on.
+ * v5: Free For All and Dead Streets each have a switch. `false` takes that game out of every menu, the lobby and
+ * the server. How to use them: README, "Showing and hiding a mode". Leave at least one on.
  */
-export const FEATURES: { ballHaunt: boolean; freeForAll: boolean; deadStreets: boolean; vehicles: boolean; huntOnly: boolean } = {
-  ballHaunt: false,
+export const FEATURES: { freeForAll: boolean; deadStreets: boolean; vehicles: boolean; huntOnly: boolean } = {
   freeForAll: true,
   /**
    * v7 (the owner: "hide every other mode in the free for all game mode just focusing and working with the treasure
@@ -62,7 +57,7 @@ export const FEATURES: { ballHaunt: boolean; freeForAll: boolean; deadStreets: b
  * off without a rebuild, use the live switch instead (scripts/modes.mjs): see
  * README, "Showing and hiding a mode".
  */
-export const MODE_SWITCH: Record<"ffa" | "survival" | "rlgl", Record<string, boolean>> = {
+export const MODE_SWITCH: Record<"ffa" | "survival", Record<string, boolean>> = {
   ffa: {
     "treasure-hunt": true,
     "find-the-flag": false, // Treasure Hunt took its place (the owner, 6 Nov 2026)
@@ -81,13 +76,12 @@ export const MODE_SWITCH: Record<"ffa" | "survival" | "rlgl", Record<string, boo
     "city-flag": true, // hidden: the network test's mode
   },
   survival: { "dead-streets": true },
-  rlgl: { "classic-run": true, "ball-haunting": true },
 };
 
 /** The Free For All modes `FEATURES.huntOnly` leaves on. */
 const HUNT_ONLY_KEEPS: ReadonlySet<string> = new Set(["treasure-hunt", "flag-duel", "city-flag"]);
 
-/** What the live switch has off now: mode ids, or a whole game ("ffa", "survival", "rlgl"). */
+/** What the live switch has off now: mode ids, or a whole game ("ffa", "survival"). */
 let liveOff: ReadonlySet<string> = new Set();
 
 export function setLiveOff(list: readonly string[]): void {
@@ -106,10 +100,10 @@ export function modeOn(id: string): boolean {
   return true;
 }
 
-/** Is this game family switched on? At least one of its public modes has to be on too. (Ball Haunt's rooms can also be opened by a test server: see lobby.ts.) */
-export function familyOn(f: "ffa" | "survival" | "rlgl"): boolean {
+/** Is this game family switched on? At least one of its public modes has to be on too. */
+export function familyOn(f: "ffa" | "survival"): boolean {
   if (liveOff.has(f)) return false;
-  if (!(f === "ffa" ? FEATURES.freeForAll : f === "survival" ? FEATURES.deadStreets : FEATURES.ballHaunt)) return false;
+  if (!(f === "ffa" ? FEATURES.freeForAll : FEATURES.deadStreets)) return false;
   return Object.keys(MODE_SWITCH[f]).some((id) => id !== "flag-duel" && id !== "city-flag" && modeOn(id));
 }
 

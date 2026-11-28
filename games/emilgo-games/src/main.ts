@@ -7,7 +7,6 @@
 import "./ui/styles.css";
 
 import { loadFonts } from "./ui/fonts";
-import { nextDrop } from "./ui/places";
 import dropPic from "./ui/howto/basics-items.webp?url";
 import findPic from "./ui/howto/treasure-hunt.webp?url";
 import uploadPic from "./ui/howto/basics-zone.webp?url";
