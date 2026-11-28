@@ -68,7 +68,7 @@ import { GadgetView } from "../world/gadgets";
 import { ModesView } from "../world/modesView";
 import { TreasureView } from "../world/treasure";
 import { GrowthView } from "../world/growth";
-import { PowerView, RISE_SECONDS } from "../world/power";
+import { PEAK_S, POWER_CSS, PowerView, RISE_SECONDS, SLOW_S } from "../world/power";
 import { WaterFx } from "../world/water";
 import { VehicleView } from "../world/vehicles";
 import type { GameMode, ModeHost, ModeResult } from "./types";
@@ -150,6 +150,11 @@ function runResult(sv: SurvivalModule, trace: number[]): NonNullable<ModeResult[
 
 const _bar = new Vector3();
 const _fwd = new Vector3();
+const _shotAt = new Vector3();
+const _shotLook = new Vector3();
+const _rigAt = new Vector3();
+const _rigLook = new Vector3();
+const smooth01 = (x: number): number => x * x * (3 - 2 * x);
 
 /** The winning-streak glow on someone's clothes. */
 const STREAK_GLOW = 0x5a3c00;
@@ -177,7 +182,8 @@ export class FfaMode implements GameMode {
   /** v6 max (3.5): swimming, splashes and ripples. */
   private readonly water: WaterFx;
   /** v6 max: your rise's camera: where it started (yaw, arm), or null. */
-  private powerCam: { yaw: number; arm: number } | null = null;
+  /** v8 (B5): your rise's shot: the side of you it films from (a heading), chosen clear of walls at the start. */
+  private powerCam: { dir: number } | null = null;
   private printOpened = false;
   /** The announcer's last look: seconds left, and whether you were outside the circle. */
   private lastLeft = Infinity;
@@ -351,7 +357,7 @@ export class FfaMode implements GameMode {
       const d = c && this.src.me ? Math.hypot(c.x - this.src.me.x, c.z - this.src.me.z) : 99;
       if (mine || d < 45) h.sound.powerShock(kind, mine ? 1 : Math.max(0.15, 1 - d / 45));
       if (mine) {
-        h.hud.flash(kind === 1 ? "#ff7a1a" : "#5ccfff");
+        h.hud.flash(POWER_CSS[kind === 1 ? 1 : 2]);
         h.haptic("heavy");
       }
     };
@@ -643,7 +649,17 @@ export class FfaMode implements GameMode {
     c.autoTrigger = live && !m.seated(me) && h.settings.autoFire && (!!this.gunsView || !!this.dead) && this.onEnemy(m, me);
     c.update();
     c.enabled = (m.phase === "play" || m.phase === "countdown") && !this.over && !h.paused;
-    if (live) {
+    // v8 (B5): your rise: you stop and strike the pose; the controls wait until the camera is nearly back.
+    const rising = (() => {
+      const r = this.power.riseOf(me.index);
+      return r >= 0 && r < RISE_SECONDS - 0.3;
+    })();
+    if (live && rising) {
+      src.setInput(0, 0);
+      src.setButtons(false, 0, c.jumps);
+      src.setMatchButtons(false, this.press, false, this.packAct);
+      if (this.gunsView) src.setAim(h.rig.aimYaw, h.rig.aimPitch, false, false, c.reloads, c.swaps);
+    } else if (live) {
       const { x, y } = c.move;
       const yaw = h.rig.yaw;
       // The stick is camera-relative: up is where the camera looks.
@@ -1045,6 +1061,45 @@ export class FfaMode implements GameMode {
 
   // ── Frame ──────────────────────────────────────────────────────────────────
 
+  /** v8 (B5): which side of you the rise films from: in front if it's clear (3.6 m, at the knee), else turned
+   * 40°, 80° either way, else from behind. */
+  private shotDir(m: Match, me: Contestant): number {
+    for (const off of [0, 0.7, -0.7, 1.4, -1.4, Math.PI]) {
+      const d = me.heading + off;
+      if (m.world.space.lineClear(me.x, me.z, me.x + Math.sin(d) * 3.6, me.z + Math.cos(d) * 3.6, me.h + 0.5)) return d;
+    }
+    return me.heading;
+  }
+
+  /**
+   * v8 (B5): your rise on camera. It drops from the rig's shot to a worm's-eye one in front of you (knee height,
+   * 3.4 m out), pushes in to 2.1 m while it tilts up from your chest to your face, shakes at the peak (the eruption),
+   * then eases back into the rig's shot over the last RISE_SECONDS − SLOW_S. Blended, so nothing jumps.
+   */
+  private powerShot(rise: number, me: Contestant): void {
+    const cam = this.host.camera;
+    const dir = this.powerCam!.dir;
+    const w = smooth01(Math.min(1, rise / 0.35)) * smooth01(rise > SLOW_S ? Math.max(0, 1 - (rise - SLOW_S) / (RISE_SECONDS - SLOW_S)) : 1);
+    if (w <= 0) return;
+    const u = Math.min(1, rise / SLOW_S);
+    const push = 1 - (1 - u) * (1 - u);
+    const dist = 3.4 - 1.3 * push;
+    const fx = Math.sin(dir);
+    const fz = Math.cos(dir);
+    const e = rise - PEAK_S;
+    const sh = e > 0 && e < 0.7 ? 0.035 * (1 - e / 0.7) : 0;
+    _shotAt.set(
+      me.x + fx * dist + fz * 0.35 + Math.sin(rise * 71) * sh,
+      me.h + 0.28 + 0.1 * push + Math.sin(rise * 59 + 1) * sh,
+      me.z + fz * dist - fx * 0.35 + Math.sin(rise * 83 + 2) * sh,
+    );
+    _shotLook.set(me.x, me.h + 1.0 + 0.75 * push, me.z);
+    _rigAt.copy(cam.position);
+    cam.getWorldDirection(_rigLook).multiplyScalar(10).add(_rigAt);
+    cam.position.lerpVectors(_rigAt, _shotAt, w);
+    cam.lookAt(_rigLook.lerp(_shotLook, w));
+  }
+
   render(dt: number): void {
     const h = this.host;
     const c = h.controls;
@@ -1060,24 +1115,14 @@ export class FfaMode implements GameMode {
     // The kill cam: the bodies as they were, from behind whoever took you out.
     const kc = this.killCam?.frame(m) ?? null;
     if (!kc && this.kcOn) this.kcShow(false);
-    // v6 max (3.2): your rise: the camera swings once round you (the rig's arm keeps it out of walls), in and up
-    // to look at you, then settles back where it was (a full turn: no snap). Your look waits till it's done.
-    const rise = !kc && me.status === "alive" ? this.power.riseOf(me.index) : -1;
+    // v8 (B5): your rise is a cinematic (powerShot, after the rig): the rig keeps following you behind it, untouched,
+    // so the way back has nothing to snap to. Your look waits till it's done.
+    const rise = !kc && me.status === "alive" && !h.rig.firstPerson ? this.power.riseOf(me.index) : -1;
     if (rise >= 0 && rise <= RISE_SECONDS) {
-      if (!this.powerCam) this.powerCam = { yaw: h.rig.yaw, arm: h.rig.arm };
-      const u = rise / RISE_SECONDS;
-      const e = 0.5 - 0.5 * Math.cos(Math.PI * u);
-      const bump = Math.sin(Math.PI * u);
-      h.rig.yaw = this.powerCam.yaw + e * Math.PI * 2;
-      h.rig.pitch = 0.12 - 0.2 * bump;
-      h.rig.arm = this.powerCam.arm * (1 - 0.38 * bump);
+      if (!this.powerCam) this.powerCam = { dir: this.shotDir(m, me) };
       h.rig.adsWant = 0;
     } else {
-      if (this.powerCam) {
-        h.rig.arm = this.powerCam.arm;
-        h.rig.yaw = this.powerCam.yaw;
-        this.powerCam = null;
-      }
+      this.powerCam = null;
       if (c.enabled && !kc) {
         h.rig.orbit(c.look.x, c.look.y, dt, md.x, md.y);
         h.rig.turn(pd.x, pd.y);
@@ -1100,6 +1145,7 @@ export class FfaMode implements GameMode {
     if (h.rig.firstPerson && target === me) h.rig.eyeValid = !!h.crowd.eye(me.index, h.rig.eye);
     // (v6 max, 3.5: a swimmer lies along the water: framed low, as lying down is.)
     h.rig.update(dt, { x: target.x, z: target.z, y: target.y, stance: target.swim && target.status === "alive" ? 2 : target.stance, ground: target.h });
+    if (this.powerCam && target === me && rise >= 0) this.powerShot(rise, me);
     this.focus.set(target.x, target.h, target.z);
     this.world.update(dt, this.focus, cam);
     this.boards?.update(dt, h.camera);

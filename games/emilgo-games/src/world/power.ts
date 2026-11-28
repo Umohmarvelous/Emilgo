@@ -15,6 +15,17 @@
 //                speed, crackling arcs, and after-images trailing the body as it
 //                runs. All of it fades out over the last 0.6 s.
 //
+// v8 (B5), the owner's Goku brief: the rise is now a cinematic. The body blends from
+// run or idle into the stance (feet wide, knees bent, chest out, head back, fists
+// flexed, a roar) at 0.4x for SLOW_S; your input waits; the camera (ffa.ts) drops
+// to a worm's-eye shot in front of you, pushes in and tilts up, shakes at the
+// peak, then eases back. At the peak (PEAK_S) the aura erupts: a pillar of fire
+// shoots up from the feet round the body (the shell, stretched), the ground
+// cracks and glows under you with a swirling ring and a shockwave. While the
+// booster lasts the shell is a looping silhouette aura (noise, a vertex wobble,
+// additive): gold for Strength, cyan for Speed. Three draw calls in all: the
+// shells (aura and pillar), the ground discs (cracks, ring, wave), the eye flames.
+//
 // How it stays cheap (a Tecno at 30 fps): no lights; additive blending, so it
 // glows without them (High and Max's bloom carries it further); one instanced
 // draw for every eye flame, one for every aura shell, one for the shockwaves;
@@ -51,17 +62,26 @@ import type { PickupFx } from "./pickupFx";
 
 /** Booster colours (linear; over 1 burns hot under additive blending). */
 export const POWER_RGB = {
-  1: [1.0, 0.36, 0.06] as const,
-  2: [0.32, 0.78, 1.0] as const,
+  // v8 (B5): gold for Strength (it was orange), a fierce cyan for Speed.
+  1: [1.0, 0.68, 0.1] as const,
+  2: [0.18, 0.86, 1.0] as const,
 };
-/** The rise: how long the pose plays (ffa.ts's camera uses it too) and when the shockwave goes. */
-export const RISE_SECONDS = 1.5;
+/** v8 (B5): the HUD's flash, per booster. */
+export const POWER_CSS = { 1: "#ffc23a", 2: "#3ee0ff" } as const;
+/** The rise: the whole cinematic, the camera's return included (ffa.ts's camera and input use it). */
+export const RISE_SECONDS = 2.4;
+/** v8 (B5): the slow motion (the body's animation clock at SLOW_RATE) and the shot before the camera eases back. */
+export const SLOW_S = 1.75;
+const SLOW_RATE = 0.4;
+/** v8 (B5): the peak: the surge fully in (the pose's 0.42 s, slowed), the eruption, the camera's shake. */
+export const PEAK_S = 1.05;
+/** v8 (B5): how long the eruption's pillar and the ground's wave last. */
+const ERUPT_S = 1.1;
 
 const RANGE = 70;
 /** v8 (A17): the nearest after-image's strength (additive: it glows). */
 const GHOST_A = 0.42;
 const MAX_BODIES = 10;
-const MAX_SHOCKS = 6;
 /** Speed's after-images: copies per body (3 frames apart), and bodies at once. v8 (A17): Low too, fewer. */
 const GHOSTS = [2, 3, 3] as const;
 const MAX_GHOST_BODIES = [2, 3, 3] as const;
@@ -103,17 +123,28 @@ void main() {
 }`;
 
 const SHELL_VERT = /* glsl */ `
+uniform float uTime;
 attribute vec4 aCol;   // r, g, b, alpha
 attribute float aKind; // 1 strength, 2 speed
+attribute float aErupt; // v8 (B5): 0 … 1, the eruption's pillar
 varying vec2 vUv;
 varying vec4 vCol;
 varying float vKind;
 varying float vRim;
+varying float vErupt;
 void main() {
   vUv = uv;
   vCol = aCol;
   vKind = aKind;
-  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vErupt = aErupt;
+  // v8 (B5): the silhouette breathes: a wobble out from the body that grows up the shell and runs upward; the
+  // eruption stretches it into a pillar (up to ~3x as tall) and swells its foot.
+  vec3 p = position;
+  float ang = atan(p.z, p.x);
+  float w = sin(p.y * 3.1 - uTime * 7.0 + ang * 3.0) * 0.55 + sin(p.y * 7.3 - uTime * 11.0 + ang * 5.0 + aKind) * 0.3;
+  p.xz *= 1.0 + w * 0.09 * (0.35 + uv.y) + aErupt * 0.4 * (1.0 - uv.y * 0.6);
+  p.y *= 1.0 + aErupt * 2.1;
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
   // The shell glows at its edges, seen side-on (a silhouette of light), faint where it faces you.
   vec3 nv = normalize(mat3(modelViewMatrix * instanceMatrix) * normal);
   vRim = 1.0 - abs(dot(nv, normalize(-mv.xyz)));
@@ -126,58 +157,95 @@ varying vec2 vUv;
 varying vec4 vCol;
 varying float vKind;
 varying float vRim;
+varying float vErupt;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main() {
   float u = vUv.x, y = vUv.y;
-  vec3 c;
   float rim = 0.25 + 0.75 * pow(vRim, 1.5);
-  float top = 1.0 - smoothstep(0.5, 0.95, y);
-  if (vKind < 1.5) {
-    // Strength: separate tongues of fire licking up round the body, hottest at the feet, glowing at the edges.
-    float t = uTime * 1.6;
-    float f = n(vec2(u * 14.0, y * 2.5 - t * 2.2)) * 0.65 + n(vec2(u * 33.0, y * 5.0 - t * 3.6)) * 0.35;
-    float tongue = smoothstep(0.0, 0.12, f - (0.32 + y * 0.72));
-    float base = pow(1.0 - y, 4.0) * 0.3;
-    c = (vCol.rgb * (tongue * 1.5 + base) + vec3(1.0, 0.85, 0.5) * tongue * pow(1.0 - y, 3.0) * 0.5) * rim * top;
-  } else {
-    // Speed: arcs of electricity crawling over a faint shell, flickering.
-    float t = floor(uTime * 14.0);
+  // v8 (B5): the pillar glows through (less rim), fading higher up as it climbs.
+  rim = mix(rim, 0.85, vErupt);
+  float top = 1.0 - smoothstep(mix(0.5, 0.7, vErupt), 0.97, y);
+  // The aura, both boosters (a Super Saiyan's): tongues of fire licking up round the body, hottest at the feet,
+  // glowing at the edges; faster and taller in the eruption.
+  float t = uTime * (1.6 + vErupt * 1.4);
+  float f = n(vec2(u * 14.0, y * 2.5 - t * 2.2)) * 0.65 + n(vec2(u * 33.0, y * 5.0 - t * 3.6)) * 0.35;
+  float tongue = smoothstep(0.0, 0.12, f - (0.27 + y * mix(0.68, 0.3, vErupt)));
+  float base = pow(1.0 - y, 4.0) * 0.36;
+  vec3 c = vCol.rgb * (tongue * 1.9 + base) + vec3(1.0, 0.9, 0.65) * tongue * pow(1.0 - y, 3.0) * 0.5;
+  if (vKind > 1.5) {
+    // Speed: arcs of electricity crawling through it too, flickering.
+    float ts = floor(uTime * 14.0);
     float lane = floor(u * 9.0);
-    float on = step(0.62, h(vec2(lane, t)));
-    float path = 0.5 + (n(vec2(y * 9.0, lane * 3.7 + t)) - 0.5) * 0.9;
+    float on = step(0.62, h(vec2(lane, ts)));
+    float path = 0.5 + (n(vec2(y * 9.0, lane * 3.7 + ts)) - 0.5) * 0.9;
     float arc = on * (1.0 - smoothstep(0.0, 0.05, abs(fract(u * 9.0) - path))) * smoothstep(0.05, 0.25, y) * (1.0 - smoothstep(0.75, 1.0, y));
-    float shell = 0.06 * (1.0 - y);
-    c = (vCol.rgb * (arc * 1.8 + shell) + vec3(1.0) * arc * 0.6) * rim * top;
+    c += vCol.rgb * arc * 1.4 + vec3(arc * 0.6);
   }
-  gl_FragColor = vec4(c * vCol.a, 1.0);
+  // The eruption's core: white-hot up the middle of the pillar (bloom on High and Max carries it further).
+  c += vec3(1.0, 0.97, 0.9) * vErupt * (0.35 + tongue * 0.9) * (1.0 - y * 0.7);
+  gl_FragColor = vec4(c * rim * top * vCol.a, 1.0);
 }`;
 
-const SHOCK_VERT = /* glsl */ `
-attribute vec4 aShock; // x, y, z, age 0…1 (−1: none)
+// v8 (B5): the ground under a powered body: glowing cracks (cells' edges) round the feet, a ring of energy swirling
+// round them, and the eruption's shockwave racing out. One disc per body, its size what it needs that moment.
+const GROUND_VERT = /* glsl */ `
+attribute vec4 aShock; // x, y, z, strength (≤ 0: none)
+attribute float aWave; // the eruption's wave, 0 … 1 (−1: none)
 attribute vec3 aCol;
-varying vec2 vP;
-varying float vAge;
+varying vec2 vM;
+varying float vA;
+varying float vWave;
 varying vec3 vCol;
 void main() {
-  vP = position.xz;
-  vAge = aShock.w;
+  vA = aShock.w;
+  vWave = aWave;
   vCol = aCol;
-  float r = mix(0.4, 7.5, sqrt(max(aShock.w, 0.0)));
-  vec3 p = aShock.xyz + vec3(position.x * r, 0.06, position.z * r);
-  gl_Position = aShock.w < 0.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
+  float R = aWave >= 0.0 ? 7.5 : 2.0;
+  vM = position.xz * R;
+  vec3 p = aShock.xyz + vec3(vM.x, 0.06, vM.y);
+  gl_Position = aShock.w <= 0.0 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
-const SHOCK_FRAG = /* glsl */ `
-varying vec2 vP;
-varying float vAge;
+const GROUND_FRAG = /* glsl */ `
+uniform float uTime;
+varying vec2 vM;
+varying float vA;
+varying float vWave;
 varying vec3 vCol;
+vec2 h2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+// Distance to the nearest cell edge (the cracks).
+float cracks(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = g + h2(i + g) - f;
+    float d = dot(o, o);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return sqrt(d2) - sqrt(d1);
+}
 void main() {
-  float d = length(vP);
-  float ring = smoothstep(0.7, 0.96, d) * (1.0 - smoothstep(0.96, 1.0, d));
-  float fill = (1.0 - d) * 0.25 * (1.0 - vAge);
-  float a = 1.0 - vAge;
-  gl_FragColor = vec4((vCol * (ring * 2.2 + fill) + vec3(ring * 0.5)) * a, 1.0);
+  float d = length(vM);
+  float ang = atan(vM.y, vM.x);
+  // The cracks: thin and white-hot near the feet, fading out by 1.7 m; they throb.
+  float edge = 1.0 - smoothstep(0.0, 0.07, cracks(vM * 2.3));
+  float reach = 1.0 - smoothstep(0.6, 1.7, d);
+  float throb = 0.75 + 0.25 * sin(uTime * 6.0 + d * 4.0);
+  vec3 c = (vCol * 1.6 + vec3(0.5)) * edge * reach * throb;
+  // A pool of light round the feet, and the swirling ring.
+  c += vCol * (1.0 - smoothstep(0.0, 1.2, d)) * 0.35;
+  float ring = (1.0 - smoothstep(0.0, 0.12, abs(d - 1.25))) * (0.55 + 0.45 * sin(ang * 6.0 - uTime * 5.0));
+  c += vCol * ring * 1.3;
+  c *= vA;
+  // The eruption's wave: a bright ring racing out to 7.5 m, a faint fill behind it.
+  if (vWave >= 0.0) {
+    float rw = mix(0.4, 7.4, sqrt(vWave));
+    float wv = (1.0 - smoothstep(0.0, 0.35, abs(d - rw))) * (1.0 - vWave);
+    c += (vCol * 2.2 + vec3(0.5)) * wv + vCol * step(d, rw) * 0.18 * (1.0 - vWave);
+  }
+  gl_FragColor = vec4(c, 1.0);
 }`;
 
 /** One quad per flame (x 0…1 across, y 0…1 up). */
@@ -211,13 +279,6 @@ interface BodyFx {
   trailN: number;
 }
 
-interface Shock {
-  x: number;
-  y: number;
-  z: number;
-  start: number;
-  kind: number;
-}
 
 const _m = new Matrix4();
 const _q = new Quaternion();
@@ -235,11 +296,14 @@ export class PowerView {
   private readonly shells: InstancedMesh;
   private readonly shellCol: InstancedBufferAttribute;
   private readonly shellKind: InstancedBufferAttribute;
+  private readonly shellErupt: InstancedBufferAttribute;
   private readonly shellMat: ShaderMaterial;
-  private readonly shocks: Mesh;
-  private readonly shockAt: InstancedBufferAttribute;
-  private readonly shockCol: InstancedBufferAttribute;
-  private readonly shockList: Shock[] = [];
+  /** v8 (B5): the ground under each powered body (cracks, the ring, the eruption's wave). */
+  private readonly ground: Mesh;
+  private readonly groundAt: InstancedBufferAttribute;
+  private readonly groundWave: InstancedBufferAttribute;
+  private readonly groundCol: InstancedBufferAttribute;
+  private readonly groundMat: ShaderMaterial;
   private readonly fx: BodyFx[] = [];
   private readonly ghosts: { mesh: SkinnedMesh[]; who: number }[] = [];
   private readonly ghostMat: MeshBasicMaterial[] = [];
@@ -275,26 +339,31 @@ export class PowerView {
     this.shells = new InstancedMesh(shell, this.shellMat, MAX_BODIES);
     this.shellCol = new InstancedBufferAttribute(new Float32Array(MAX_BODIES * 4), 4).setUsage(DynamicDrawUsage);
     this.shellKind = new InstancedBufferAttribute(new Float32Array(MAX_BODIES), 1).setUsage(DynamicDrawUsage);
+    this.shellErupt = new InstancedBufferAttribute(new Float32Array(MAX_BODIES), 1).setUsage(DynamicDrawUsage);
     this.shells.geometry.setAttribute("aCol", this.shellCol);
     this.shells.geometry.setAttribute("aKind", this.shellKind);
+    this.shells.geometry.setAttribute("aErupt", this.shellErupt);
     this.shells.instanceMatrix.setUsage(DynamicDrawUsage);
     this.shells.frustumCulled = false;
     this.shells.count = 0;
     this.shells.renderOrder = 6;
     this.group.add(this.shells);
 
-    // Shockwaves.
+    // v8 (B5): the ground under each powered body.
     const sd = shockDisc();
-    this.shockAt = new InstancedBufferAttribute(new Float32Array(MAX_SHOCKS * 4).fill(-1), 4).setUsage(DynamicDrawUsage);
-    this.shockCol = new InstancedBufferAttribute(new Float32Array(MAX_SHOCKS * 3), 3).setUsage(DynamicDrawUsage);
-    sd.setAttribute("aShock", this.shockAt);
-    sd.setAttribute("aCol", this.shockCol);
-    sd.instanceCount = MAX_SHOCKS;
-    this.shocks = new Mesh(sd, new ShaderMaterial({ vertexShader: SHOCK_VERT, fragmentShader: SHOCK_FRAG, blending: AdditiveBlending, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
-    this.shocks.frustumCulled = false;
-    this.shocks.visible = false;
-    this.shocks.renderOrder = 6;
-    this.group.add(this.shocks);
+    this.groundAt = new InstancedBufferAttribute(new Float32Array(MAX_BODIES * 4), 4).setUsage(DynamicDrawUsage);
+    this.groundWave = new InstancedBufferAttribute(new Float32Array(MAX_BODIES).fill(-1), 1).setUsage(DynamicDrawUsage);
+    this.groundCol = new InstancedBufferAttribute(new Float32Array(MAX_BODIES * 3), 3).setUsage(DynamicDrawUsage);
+    sd.setAttribute("aShock", this.groundAt);
+    sd.setAttribute("aWave", this.groundWave);
+    sd.setAttribute("aCol", this.groundCol);
+    sd.instanceCount = MAX_BODIES;
+    this.groundMat = new ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, blending: AdditiveBlending, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true });
+    this.ground = new Mesh(sd, this.groundMat);
+    this.ground.frustumCulled = false;
+    this.ground.visible = false;
+    this.ground.renderOrder = 6;
+    this.group.add(this.ground);
 
     // After-images: a glowing blue copy of the body per step back. v8 (A17, "speed ghosting back"): they were
     // Medium and up only, so most phones (Low) never showed them; now every tier, Low with two copies on two bodies.
@@ -323,8 +392,10 @@ export class PowerView {
       f.rise = this.time;
       f.shocked = false;
       this.crowd.act(c.index, "powerup");
-      // The first half second in slow motion: the animation's clock only.
-      this.crowd.slowFall(c.index, 0.35, 0.5);
+      // v8 (B5): slow motion through the shot (the animation's clock only: the rules never slow).
+      this.crowd.slowFall(c.index, SLOW_RATE, SLOW_S);
+      // The roar: the mouth opens with it (as long as a long shout takes).
+      this.crowd.talk(c.index, "RRRAAAAAAAAAHHHHHHHHHHH");
       const rgb = POWER_RGB[kind as 1 | 2];
       this.pickFx?.spawn(c.index, [rgb[0] * 1.6, rgb[1] * 1.6, rgb[2] * 1.6], true);
     }
@@ -335,6 +406,14 @@ export class PowerView {
     this.time += dt;
     this.flameMat.uniforms.uTime.value = this.time;
     this.shellMat.uniforms.uTime.value = this.time;
+    this.groundMat.uniforms.uTime.value = this.time;
+    const ga = this.groundAt.array as Float32Array;
+    const gw = this.groundWave.array as Float32Array;
+    const gc = this.groundCol.array as Float32Array;
+    const se = this.shellErupt.array as Float32Array;
+    ga.fill(0);
+    gw.fill(-1);
+    let ng = 0;
     const g = m.module<GadgetsModule>("gadgets");
     const fa = this.flameAt.array as Float32Array;
     const fc = this.flameCol.array as Float32Array;
@@ -360,12 +439,14 @@ export class PowerView {
       if (before > 0 && f.a === 0 && left <= 0) this.onFade(i);
       const camoWant = alive && g && g.wearing.length > i && g.camo(i) ? 1 : 0;
       f.camo = camoWant > f.camo ? Math.min(1, f.camo + dt * 2) : Math.max(0, f.camo - dt * 2);
-      // The shockwave at the end of the rise.
-      if (f.rise >= 0 && !f.shocked && this.time - f.rise >= RISE_SECONDS) {
+      // v8 (B5): the eruption at the peak of the rise (the mode's sound, flash and haptic go with it).
+      const since = f.rise >= 0 ? this.time - f.rise - PEAK_S : -1;
+      if (f.rise >= 0 && !f.shocked && since >= 0) {
         f.shocked = true;
-        this.shock(c.x, c.h + c.y, c.z, f.kind);
         this.onShock(i, f.kind);
       }
+      const erupt = since < 0 ? 0 : since < 0.12 ? since / 0.12 : since < 0.45 ? 1 : Math.max(0, 1 - (since - 0.45) / 0.65);
+      const wave = since >= 0 && since < ERUPT_S ? since / ERUPT_S : -1;
       if (f.rise >= 0 && this.time - f.rise > RISE_SECONDS + 1) f.rise = -1;
       // The suit (only when something shows or just stopped showing).
       if (f.a > 0 || f.camo > 0 || before > 0 || (this.lastCamo[i] ?? 0) > 0) {
@@ -408,7 +489,20 @@ export class PowerView {
         sc[ns * 4 + 2] = rgb[2];
         sc[ns * 4 + 3] = f.a * (f.kind === 1 ? 0.9 : 1);
         sk[ns] = f.kind;
+        se[ns] = erupt;
         ns++;
+      }
+      // v8 (B5): the ground under it.
+      if (ng < MAX_BODIES) {
+        ga[ng * 4] = c.x;
+        ga[ng * 4 + 1] = c.h;
+        ga[ng * 4 + 2] = c.z;
+        ga[ng * 4 + 3] = f.a;
+        gw[ng] = wave;
+        gc[ng * 3] = rgb[0];
+        gc[ng * 3 + 1] = rgb[1];
+        gc[ng * 3 + 2] = rgb[2];
+        ng++;
       }
       // Speed's after-images, while it runs.
       if (f.kind === 2 && this.ghostMat.length && ghostBodies < this.ghostMax) {
@@ -423,9 +517,10 @@ export class PowerView {
     this.shells.count = ns;
     if (ns) {
       this.shells.instanceMatrix.needsUpdate = true;
-      this.shellCol.needsUpdate = this.shellKind.needsUpdate = true;
+      this.shellCol.needsUpdate = this.shellKind.needsUpdate = this.shellErupt.needsUpdate = true;
     }
-    this.shockFrame();
+    this.ground.visible = ng > 0;
+    if (ng) this.groundAt.needsUpdate = this.groundWave.needsUpdate = this.groundCol.needsUpdate = true;
   }
   private readonly lastCamo: number[] = [];
 
@@ -470,30 +565,6 @@ export class PowerView {
     });
   }
 
-  private shock(x: number, y: number, z: number, kind: number): void {
-    if (this.shockList.length >= MAX_SHOCKS) this.shockList.shift();
-    this.shockList.push({ x, y, z, start: this.time, kind });
-  }
-
-  private shockFrame(): void {
-    const at = this.shockAt.array as Float32Array;
-    const col = this.shockCol.array as Float32Array;
-    at.fill(-1);
-    for (let k = this.shockList.length - 1; k >= 0; k--) if (this.time - this.shockList[k].start > 0.7) this.shockList.splice(k, 1);
-    this.shockList.forEach((s, k) => {
-      at[k * 4] = s.x;
-      at[k * 4 + 1] = s.y;
-      at[k * 4 + 2] = s.z;
-      at[k * 4 + 3] = (this.time - s.start) / 0.7;
-      const rgb = POWER_RGB[(s.kind || 1) as 1 | 2];
-      col[k * 3] = rgb[0] * 1.5;
-      col[k * 3 + 1] = rgb[1] * 1.5;
-      col[k * 3 + 2] = rgb[2] * 1.5;
-    });
-    this.shockAt.needsUpdate = this.shockCol.needsUpdate = true;
-    this.shocks.visible = this.shockList.length > 0;
-  }
-
   /** Your rise, if one is playing: seconds into it (−1: none). */
   riseOf(i: number): number {
     const f = this.fx[i];
@@ -511,8 +582,8 @@ export class PowerView {
     this.flameMat.dispose();
     this.shells.geometry.dispose();
     this.shellMat.dispose();
-    this.shocks.geometry.dispose();
-    (this.shocks.material as ShaderMaterial).dispose();
+    this.ground.geometry.dispose();
+    this.groundMat.dispose();
     this.group.removeFromParent();
   }
 }
