@@ -53,7 +53,6 @@ import type { AdFeed, BoardAd, Seen } from "../net/ads";
 import type { HostKind } from "../platform/types";
 import { TIERS } from "../rank/ladder";
 import { t } from "../ui/i18n";
-import { fmtTime } from "../ui/dom";
 import { HOODIE_DESIGNS } from "./human/wardrobe";
 
 /** What the house boards say (all of it known on the phone, or sent with the match). */
@@ -71,7 +70,7 @@ export interface HouseInfo {
   runTop: number[];
 }
 
-type HouseKind = "modes" | "daily" | "top" | "ranks" | "other" | "app";
+type HouseKind = "modes" | "top" | "ranks" | "app";
 
 interface House {
   kind: HouseKind;
@@ -143,10 +142,9 @@ function line(g: CanvasRenderingContext2D, text: string, x: number, y: number, s
 function houseList(info: HouseInfo): House[] {
   const out: House[] = [];
   info.modes.slice(0, 3).forEach((_, n) => out.push({ kind: "modes", n }));
-  out.push({ kind: "daily", n: 0 });
-  if (info.top.length || info.runTop.length) out.push({ kind: "top", n: 0 });
+  // (v9: Free For All is the only game: no Dead Streets boards, its daily run or its fastest runs.)
+  if (info.top.length) out.push({ kind: "top", n: 0 });
   out.push({ kind: "ranks", n: 0 }, { kind: "ranks", n: 1 });
-  out.push({ kind: "other", n: 0 });
   // The EMILGO app is advertised in the EMILGO app and on the web, never in Lagos Life.
   if (info.kind !== "lagoslife") out.push({ kind: "app", n: 0 });
   return out;
@@ -203,22 +201,11 @@ function paintHouse(g: CanvasRenderingContext2D, x: number, y: number, w: number
       footer("LOOTLINE");
       break;
     }
-    case "daily": {
-      grad("#1a0606", "#4a0c0c");
-      line(g, t("TODAY'S DAILY RUN"), pad, h * 0.2, h * 0.08, tw, "#ff8a6a", 700);
-      line(g, `${t("Seed")} ${info.daily.seed}`, pad, h * 0.45, h * 0.18, tw, "#ffffff", 800);
-      const best = info.daily.top[0];
-      say(best ? `${t("Best today")} ${fmtTime(best)}` : t("Same city, same dead, for everyone"), h * 0.63, h * 0.085, "rgba(255,255,255,0.9)", 500);
-      footer("Dead Streets · LOOTLINE");
-      break;
-    }
     case "top": {
       grad(night ? "#0d1420" : "#13223a", night ? "#141e30" : "#1e3a5f");
-      const ll = info.top.length > 0;
-      line(g, ll ? t("TOP THIS WEEK") : t("FASTEST TO THE MAST"), pad, h * 0.18, h * 0.08, tw, GOLD, 700);
-      const rows = ll ? info.top.slice(0, 3).map((r, i) => `${i + 1}. ${r.name} · ${r.score}`) : info.runTop.slice(0, 3).map((s, i) => `${i + 1}. ${fmtTime(s)}`);
-      rows.forEach((r, i) => line(g, r, pad, h * (0.38 + i * 0.16), h * 0.12, tw, "#ffffff", 700));
-      footer(ll ? "Lagos Life · LOOTLINE" : "Dead Streets · LOOTLINE");
+      line(g, t("TOP THIS WEEK"), pad, h * 0.18, h * 0.08, tw, GOLD, 700);
+      info.top.slice(0, 3).forEach((r, i) => line(g, `${i + 1}. ${r.name} · ${r.score}`, pad, h * (0.38 + i * 0.16), h * 0.12, tw, "#ffffff", 700));
+      footer("Lagos Life · LOOTLINE");
       break;
     }
     case "ranks": {
@@ -230,19 +217,6 @@ function paintHouse(g: CanvasRenderingContext2D, x: number, y: number, w: number
       line(g, t("RANK REWARD"), pad, h * 0.2, h * 0.08, tw, GOLD, 700);
       line(g, rankLabel(pick?.rank ?? "pro-1"), pad, h * 0.44, h * 0.18, tw, "#ffffff", 800);
       say(`${t("unlocks")} ${pick?.name ?? ""}`, h * 0.62, h * 0.09, "rgba(255,255,255,0.92)", 500);
-      footer("LOOTLINE");
-      break;
-    }
-    case "other": {
-      if (info.family === "ffa") {
-        grad("#0a0a0a", "#3a0a0a");
-        line(g, "DEAD STREETS", pad, h * 0.36, h * 0.2, tw, "#e8e0d0", 800);
-        say(t("Cross the dead city. Reach the Mast."), h * 0.56, h * 0.09, "#ff8a6a", 600);
-      } else {
-        grad("#00553a", "#008751");
-        line(g, "FREE FOR ALL", pad, h * 0.36, h * 0.2, tw, "#ffffff", 800);
-        say(t("Twelve players. Melee only. One city."), h * 0.56, h * 0.09, GOLD, 600);
-      }
       footer("LOOTLINE");
       break;
     }
