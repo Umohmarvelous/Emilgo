@@ -124,7 +124,12 @@ export type PrefabId =
   // v6 max (3.3): the swamp's drowned trees; the Dune Sea's canyon walls.
   | "deadtree" | "ridge" | "ruin"
   // v4 rework R9: a CC0 model from the props' table (v & 255 is its index in PROPS).
-  | "prop";
+  | "prop"
+  // v9: a factory hall in its chain-link yard (a gate to the front).
+  | "factory";
+
+/** v9 (B8): a factory's yard: its size, the chain-link's height, the gate's width, where the hall stands in it. */
+export const FACTORY_YARD = { w: 40, d: 36, h: 2.4, gate: 9, hallZ: -4 } as const;
 
 export function houseP(v: number): HouseP {
   const r = vrand(v);
@@ -226,6 +231,7 @@ export function footprint(id: PrefabId, v: number): [number, number] {
     case "containers": return [6.4, 12.6];
     case "crane": return [14, 10];
     case "warehouse": return [30, 22];
+    case "factory": return [FACTORY_YARD.w, FACTORY_YARD.d];
     case "tank": { const r = 7 + (v % 4) * 1.5; return [r * 2 + 1, r * 2 + 1]; }
     case "flarestack": return [4, 4];
     case "pipes": return [3, 24];
@@ -611,6 +617,11 @@ export function parts(id: PrefabId, v: number): Part[] {
       break;
     case "warehouse":
       out.push(box(0, 0, 30, 22, 0, 9, "metal"));
+      break;
+    case "factory":
+      // v9: the hall toward the back of its yard; the yard's chain-link all round, a gate in the front.
+      out.push(box(0, FACTORY_YARD.hallZ, 30, 22, 0, 9, "metal"));
+      fenceRing(out, FACTORY_YARD.w, FACTORY_YARD.d, FACTORY_YARD.h, FACTORY_YARD.gate);
       break;
     case "tank": {
       // v7 (2.6): round (16 sides, radius r): three boxes turned 0°, 30°, 60° (a dodecagon round it; v6: a square inside).

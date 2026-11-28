@@ -44,5 +44,23 @@ async function bay(id, windowName, key, tall = 3) {
 }
 await bay("modular_urban_apartments_facade", "window_centered_large_01", "apt");
 await bay("modular_factory_facade", "window_tall_large_01", "fac");
+// v9: one chain-link panel (B8), its wire see-through: the yard fences' picture (a quad each in the game).
+{
+  const g = await load("modular_chainlink_fence");
+  const panel = g.scene.getObjectByName("modular_chainlink_fence_double").clone();
+  panel.position.set(0, 0, 0);
+  const sc = new T.Scene();
+  sc.add(panel, new T.HemisphereLight(0xffffff, 0x8a8a8a, 2.4));
+  const sun = new T.DirectionalLight(0xffffff, 0.8); sun.position.set(-2, 5, 6); sc.add(sun);
+  const box = new T.Box3().setFromObject(panel);
+  const cam = new T.OrthographicCamera(box.min.x, box.max.x, box.max.y, box.min.y, 0.01, 50);
+  cam.position.set(0, 0, 10);
+  const rr = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  rr.setPixelRatio(1); rr.setSize(512, Math.round(512 * (box.max.y - box.min.y) / (box.max.x - box.min.x)));
+  rr.outputColorSpace = T.SRGBColorSpace; rr.setClearColor(0x000000, 0);
+  rr.render(sc, cam);
+  out.fenceA = rr.domElement.toDataURL("image/png");
+  console.log("fence", JSON.stringify(box));
+}
 window.out = out; window.done = 1;
 </script></body></html>

@@ -18,5 +18,9 @@
  {
   "saveEval": "window.out.facN",
   "file": "facN.png"
+ },
+ {
+  "saveEval": "window.out.fenceA",
+  "file": "fenceA.png"
  }
 ]

@@ -12,7 +12,7 @@ import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Matrix4, O
 
 import { Kit, type Chunk, type Level, type TexKind } from "../kit";
 import { merge, part, type V3 } from "../../world/geo";
-import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, PINE_CLEAR, propOf, shopsP, storeyP, type Part, type Placement } from "./prefabs";
+import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, FACTORY_YARD, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, PINE_CLEAR, propOf, shopsP, storeyP, type Part, type Placement } from "./prefabs";
 
 /** The atlas's tiles, in order (4 across; v9: 4 × 3). */
 export const TEX_KINDS: TexKind[] = ["plaster", "concrete", "brick", "wood", "mud", "zinc", "glass", "thatch", "apartment", "factory"];
@@ -956,6 +956,27 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       k.box(y, [2.4, 1.8, 44], [0, 32, 6], "main");
       k.box("#3a3a3a", [3, 3, 3], [0, 33, -4], "main");
       k.box("#2a2a2a", [0.12, 18, 0.12], [0, 22, 18], "detail");
+      break;
+    }
+    case "factory": {
+      // v9 (B4, B8): the brick factory hall at the back of its yard, a loading door to the gate; the chain-link's
+      // posts and rails here (its see-through panels: build.ts).
+      const hz = FACTORY_YARD.hallZ;
+      if (k.facades) k.texBox("factory", ["#ffffff", "#e8dcd0", "#d8d0c8"][v % 3], [30, 9, 22], [0, 4.5, hz], [3, 3]);
+      else k.texBox("brick", "#b89a88", [30, 9, 22], [0, 4.5, hz], 3);
+      k.box("#4a4e52", [31, 0.5, 23], [0, 9.2, hz], "main");
+      k.box("#3a3e42", [8, 6, 0.1], [0, 3, hz + 11.05], "detail");
+      k.box("#8a8e92", [8.6, 0.3, 0.3], [0, 6.15, hz + 11.1], "detail");
+      for (const q of ps.slice(1)) {
+        const along = q.hx > q.hz;
+        const len = (along ? q.hx : q.hz) * 2;
+        const n = Math.max(1, Math.round(len / 1.91));
+        for (let i = 0; i <= n; i++) {
+          const t = -len / 2 + (len * i) / n;
+          k.box("#7c8186", [0.07, FACTORY_YARD.h + 0.12, 0.07], [q.x + (along ? t : 0), (FACTORY_YARD.h + 0.12) / 2, q.z + (along ? 0 : t)], "detail");
+        }
+        k.box("#7c8186", along ? [len, 0.05, 0.05] : [0.05, 0.05, len], [q.x, FACTORY_YARD.h, q.z], "detail");
+      }
       break;
     }
     case "warehouse":

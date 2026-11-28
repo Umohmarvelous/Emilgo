@@ -326,13 +326,13 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   for (const [dx, dz] of [[-130, -125], [-130, 0], [-130, 125]]) place("warehouse", P.harbour.x + dx, P.harbour.z + dz, 0);
   // v9 (the owner: "in a industry area there will be an industrial like realistic building there"): more factory
   // halls behind the quay (art.ts draws a warehouse as a brick factory with the library's facade).
-  for (const [dx, dz] of [[-190, -60], [-190, 70]]) place("warehouse", P.harbour.x + dx, P.harbour.z + dz, Math.PI / 2);
+  for (const [dx, dz] of [[-195, -60], [-195, 70]]) place("factory", P.harbour.x + dx, P.harbour.z + dz, -Math.PI / 2);
   for (let i = 0; i < 10; i++) for (let j = 0; j < 6; j++) if (rng.chance(0.8)) place("containers", P.harbour.x - 75 + i * 15, P.harbour.z - 170 + j * 28 + rng.range(-3, 3), 0, nextV(), 2.2);
   scatter(P.harbour, "generator", 10);
   // ── Black Refinery: tanks in a grid, pipe runs between, flares at the edge ──
   for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (rng.chance(0.75)) place("tank", P.refinery.x + i * 60, P.refinery.z + j * 60, 0, nextV(), 3);
   // v9: the refinery's works: factory halls round its edge, facing in.
-  for (const a of [0.3, 1.25, 2.2, 3.4, 4.4, 5.4]) place("warehouse", P.refinery.x + Math.cos(a) * 190, P.refinery.z + Math.sin(a) * 190, Math.atan2(-Math.cos(a), -Math.sin(a)));
+  for (const a of [0.3, 1.25, 2.2, 3.4, 4.4, 5.4]) place("factory", P.refinery.x + Math.cos(a) * 195, P.refinery.z + Math.sin(a) * 195, Math.atan2(-Math.cos(a), -Math.sin(a)));
   for (let k = 0; k < 30; k++) place("pipes", P.refinery.x + rng.range(-125, 125), P.refinery.z + rng.range(-125, 125), rng.chance(0.5) ? 0 : Math.PI / 2);
   for (const [dx, dz] of [[-156, -33], [148, 98], [33, 164], [-98, 156]]) place("flarestack", P.refinery.x + dx, P.refinery.z + dz, 0);
   // ── Dune Sea (v6 max, 3.3, the v4 picture): a canyon down the road between walls of dune 7 m high, a row of
