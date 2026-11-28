@@ -1,5 +1,19 @@
 # EMILGO Games: session handoff
 
+> **28 Nov 2026 (later): v9 in progress. Rows and status: [docs/SPEC-V9.md](../../docs/SPEC-V9.md)** (the owner's
+> brief, 18 rows lighter → heavier, built without waiting). Done: the Vatar sandbox fix, drop-in assets
+> (`custom-assets/`, README "Replacing music, sounds and pictures"), items without glow, money pickups, the mix
+> (no ducking, EQ buses), the ambience bed, the owner's layout restored + the profile plate, combat juice,
+> sprint-again slide + bunny-hop, the runner deleted. **Next: row 10 part 2 (Dead Streets out), then 11 → 18.**
+>
+> **The owner's steps for v9 so far:**
+> 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
+>    dashboard; without them the server answers "no Vatar keys"), mark the game **multiplayer** in the dashboard,
+>    redeploy the site (`scripts/deploy-site.sh`: the default build now carries the SDK and allows vatarverse.com to
+>    frame it), `fly deploy`, then open it from `vatarverse.com/developers/sandbox/<draft>`.
+> 2. **Your own assets:** drop files into `custom-assets/<music|sfx|voice|pictures>/`, `git add custom-assets`,
+>    commit, deploy (README).
+
 > **28 Nov 2026: v8 is built. Tier B (B1–B12) is done and pushed, then the owner's re-check.** Status per row:
 > [docs/SPEC-V8.md](../../docs/SPEC-V8.md). The re-check (395717a, a5d65b2, 18a308c): the Clean Ops lobby (the
 > 14–19 Nov redesign) is kept; what it broke around it is repaired (side panels, every chip, the Play screen's tabs,
