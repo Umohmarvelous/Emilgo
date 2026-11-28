@@ -286,6 +286,14 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
             c = suitPattern(vBind, vBindN) * (0.82 + 0.36 * wv.r); rough = 0.88;
           } else if (r == 2 || r == 10) {
             c *= 0.9 + 0.2 * wear.g; hgt = r == 10 ? 0.7 : wear.g * 0.3;
+            // v8 (B11): a fitted glove's make: the creases across the fingers at their joints and a stitched seam
+            // round the back of the hand.
+            float gt = dot(vBind - wristP, armD);
+            float creases = 0.0;
+            for (int j = 0; j < 3; j++) creases = max(creases, 1.0 - smoothstep(0.0009, 0.0024, abs(gt - (0.098 + 0.024 * float(j)))));
+            c *= 1.0 - 0.3 * creases * step(0.085, gt);
+            float seam = (1.0 - smoothstep(0.0006, 0.0016, abs(gt - 0.075))) * step(0.0, gt);
+            c = mix(c, c * 1.9 + 0.03, 0.45 * seam);
           } else if (r == 11) {
             hgt = step(0.5, fract(vBind.z * 60.0));
           } else if (r == 3) {
@@ -314,6 +322,30 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
               float sock = exp(-((abs(d.x) - 0.03) * (abs(d.x) - 0.03)) / 0.00035 - (d.y * d.y) / 0.00018);
               c *= 1.0 - 0.28 * sock;
               if (d.y < -0.034 && abs(d.x) < 0.016) c = mix(c, c * vec3(1.06, 0.9, 0.86), 0.45);
+              // v8 (B11, "the face, nose and eyes as a premium figurine"): painted as a fine figurine is. The brows:
+              // an arch over each eye, full at the head and tapering to the tail.
+              float sx = abs(d.x);
+              float bu = clamp((sx - 0.011) / 0.04, 0.0, 1.0);
+              float by = 0.0125 + 0.0065 * sin(bu * 2.6);
+              float bt = mix(0.0034, 0.0012, bu);
+              float brow = (1.0 - smoothstep(bt * 0.45, bt, abs(d.y - by))) * smoothstep(0.009, 0.013, sx) * (1.0 - smoothstep(0.047, 0.053, sx));
+              c = mix(c, vec3(0.05, 0.035, 0.026), 0.82 * brow);
+              // The lash line round each eye, darkest along the top lid, and a soft shadow in the crease above it.
+              float de = length(vec2((sx - 0.031) / 0.0138, d.y / 0.0078));
+              float liner = smoothstep(0.86, 1.0, de) * (1.0 - smoothstep(1.0, 1.22, de));
+              c *= 1.0 - liner * (d.y > 0.0 ? 0.62 : 0.28);
+              float crease = exp(-pow((de - 1.45) / 0.22, 2.0)) * step(0.0, d.y);
+              c *= 1.0 - 0.16 * crease;
+              // The nose: lit down the bridge, its sides falling into shade, two small nostrils under the tip (it reads
+              // narrower and finer than the mesh's wedge).
+              float along = smoothstep(-0.004, -0.014, d.y) * (1.0 - smoothstep(-0.05, -0.058, d.y));
+              c *= 1.0 + 0.1 * along * (1.0 - smoothstep(0.0015, 0.0045, sx));
+              c *= 1.0 - 0.2 * along * smoothstep(0.005, 0.011, sx) * (1.0 - smoothstep(0.013, 0.02, sx));
+              float nos = length(vec2((sx - 0.0072) / 0.0034, (d.y + 0.0595) / 0.0019));
+              c *= 1.0 - 0.65 * (1.0 - smoothstep(0.7, 1.0, nos));
+              // The cheeks a little warmer under the eyes.
+              float cheek = exp(-pow((sx - 0.034) / 0.012, 2.0) - pow((d.y + 0.03) / 0.012, 2.0));
+              c = mix(c, c * vec3(1.06, 0.93, 0.9), 0.5 * cheek);
               rough = 0.55; hgt = 0.0;
             } else if (slit || bridge) { c = mix(skinCol, vec3(dot(skinCol, vec3(0.33))), 0.3) * (0.24 + 0.2 * smoothstep(-0.03, 0.01, d.z)) * (0.75 + 0.25 * smoothstep(eyeHalf.y, 0.0, d.y)); rough = 0.6; hgt = 0.0; }
             else { c *= 0.85 + 0.3 * wv.g; hgt = wv.g; }
@@ -328,9 +360,18 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
           } else if (r == 9) {
             vec3 en = normalize(vBindN);
             float z = en.z;
-            c = vec3(0.7, 0.68, 0.64);
-            if (z > 0.84) c = vec3(0.1, 0.06, 0.03);
-            if (z > 0.95) c = vec3(0.008);
+            // v8 (B11): a figurine's painted eye: the white a little shaded under the top lid; the iris dark at its rim,
+            // warm brown with fine fibres running in to the pupil; a black pupil; a catchlight up and to one side.
+            c = vec3(0.78, 0.76, 0.72) * (1.0 - 0.35 * smoothstep(0.1, 0.32, en.y));
+            float ir = clamp((1.0 - z) / 0.16, 0.0, 1.0);
+            if (z > 0.84) {
+              float ang = atan(en.y, en.x);
+              float fib = 0.85 + 0.15 * sin(ang * 23.0) * sin(ang * 7.0 + 1.3);
+              c = mix(vec3(0.24, 0.13, 0.05), vec3(0.06, 0.035, 0.018), smoothstep(0.55, 1.0, ir)) * fib;
+            }
+            if (z > 0.955) c = vec3(0.006);
+            float glint = 1.0 - smoothstep(0.035, 0.06, length(en.xy - vec2(-0.13, 0.12)));
+            c = mix(c, vec3(1.0), 0.85 * glint);
             rough = 0.12; hgt = 0.0;
             // The lids over the top and bottom of the ball: an almond opening.
             float lid = en.y > 0.36 + 0.1 * abs(en.x) || en.y < -0.3 - 0.08 * abs(en.x) ? 1.0 : 0.0;

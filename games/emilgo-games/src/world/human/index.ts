@@ -325,6 +325,14 @@ const _q = new Quaternion();
 const _q2 = new Quaternion();
 const _axis = new Vector3();
 const _m = new Matrix4();
+/** v8 (B11): the arm bones by side (the rig's shared moves: shareRig). */
+const ARM = (["L", "R"] as const).map((s) => ({
+  s: s === "L" ? 1 : -1,
+  clav: BONES.indexOf(`clav${s}`),
+  upper: BONES.indexOf(`upperArm${s}`),
+  fore: BONES.indexOf(`foreArm${s}`),
+  hand: BONES.indexOf(`hand${s}`),
+}));
 const Y = new Vector3(0, 1, 0);
 
 const PARENT_INDEX = BONES.map((b) => (PARENT[b] ? BONES.indexOf(PARENT[b]!) : -1));
@@ -766,6 +774,7 @@ export class Human {
       _e.set(r[i * 3], r[i * 3 + 1], r[i * 3 + 2], "ZYX");
       this.bones[i].quaternion.setFromEuler(_e);
     }
+    this.shareRig();
     const hips = this.bones[1];
     hips.position.set(this.hipsRest.x + P.hipsX, this.hipsRest.y + P.hipsY, this.hipsRest.z + P.hipsZ);
     // Root: lift, then tip over about a horizontal axis at tiltYaw (falls, prone).
@@ -786,6 +795,47 @@ export class Human {
     this.skinDirty = true;
     void _q2;
     void Y;
+  }
+
+  /**
+   * v8 (B11, the owner: "fully rig the arms, wrists, fingers and shoulders so the character can perform all moves
+   * flawlessly"). What a real arm shares out, on any pose before it's drawn (the world hand and arm stay where the
+   * pose put them):
+   *   the wrist   half of the hand's turn about the forearm goes up the forearm (the radius rolling over the ulna),
+   *               so a turned wrist doesn't pinch to a twisted ribbon;
+   *   the shoulder an arm raised past 100° lifts its collarbone with it (a third of the rest of the way), so the
+   *               shoulder rises into an overhead reach instead of the arm folding in under a fixed shoulder.
+   */
+  private shareRig(): void {
+    const B = this.bones;
+    for (const a of ARM) {
+      const fa = B[a.fore];
+      const hd = B[a.hand];
+      if (!fa || !hd) continue;
+      // The hand's twist about the forearm's own axis (its swing-twist split), half of it moved up.
+      _axis.copy(hd.position).normalize();
+      const q = hd.quaternion;
+      const d = q.x * _axis.x + q.y * _axis.y + q.z * _axis.z;
+      _q.set(_axis.x * d, _axis.y * d, _axis.z * d, q.w);
+      if (_q.lengthSq() > 1e-8 && Math.abs(d) > 1e-4) {
+        _q.normalize();
+        if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+        _q2.identity().slerp(_q, 0.5);
+        fa.quaternion.multiply(_q2);
+        hd.quaternion.premultiply(_q2.invert());
+      }
+      // The collarbone following an overhead arm.
+      const ua = B[a.upper];
+      const cl = B[a.clav];
+      if (!ua || !cl) continue;
+      _c1.copy(fa.position).normalize().applyQuaternion(ua.quaternion);
+      const lift = Math.max(0, Math.acos(Math.max(-1, Math.min(1, -_c1.y))) - 1.75) * 0.35;
+      if (lift > 0.002) {
+        _q.setFromAxisAngle(_axis.set(0, 0, 1), a.s * lift);
+        cl.quaternion.multiply(_q);
+        ua.quaternion.premultiply(_q.invert());
+      }
+    }
   }
 
   /** First person: no head in front of the lens. */

@@ -508,6 +508,140 @@ function bodyOf(rig, rest, scale, opts) {
       if (dy > 0.06) pos[k * 3 + 1] = rj.head.y + 0.06 + (dy - 0.06) * 0.9;
     }
   }
+  // v8 (B11, the owner: "slightly reduce the female model's breast size so it is not overly obvious; reduce the
+  // hand size; rebuild the shoulders so they look anatomically correct, blending naturally into the upper arm").
+  if (opts?.female) {
+    const armOf = (d) => descends(d, "upperArmL") || descends(d, "upperArmR");
+    // The bust: the suit bridges the cleavage, so it stands out as one bump down the front between the ribs and
+    // the upper chest. Against the straight line from the ribcage's front below it to the upper chest's above it,
+    // everything in front of that line is brought 40% of the way back to it at the fullest (less to the bump's
+    // edges, none past the sides), a flatter, athletic chest under the suit.
+    const frontAt = (yc, h) => {
+      let z = -1e9;
+      for (let k = 0; k < N; k++) {
+        if (armOf(domSrc[k]) || Math.abs(pos[k * 3]) > 0.12 * scale || Math.abs(pos[k * 3 + 1] - yc) > h) continue;
+        z = Math.max(z, pos[k * 3 + 2]);
+      }
+      return z;
+    };
+    const yc = rj.chest.y + 0.02 * scale;
+    const yLo = yc - 0.15 * scale;
+    const yHi = yc + 0.11 * scale;
+    const zLo = frontAt(yLo, 0.025 * scale);
+    const zHi = frontAt(yHi, 0.02 * scale);
+    let most = 0;
+    let moved = 0;
+    for (let k = 0; k < N; k++) {
+      const y = pos[k * 3 + 1];
+      const ax = Math.abs(pos[k * 3]);
+      if (armOf(domSrc[k]) || y < yLo || y > yHi || ax > 0.16 * scale) continue;
+      const ref = zLo + ((zHi - zLo) * (y - yLo)) / (yHi - yLo);
+      const over = pos[k * 3 + 2] - ref;
+      if (over <= 0) continue;
+      most = Math.max(most, over);
+      const wy = Math.sin((Math.PI * (y - yLo)) / (yHi - yLo));
+      const wx = 1 - Math.max(0, Math.min(1, (ax - 0.11 * scale) / (0.05 * scale)));
+      pos[k * 3 + 2] = ref + over * (1 - 0.4 * wy * wx);
+      moved++;
+    }
+    console.log(`  bust: ${(most * 1000).toFixed(0)} mm proud of the ribs-to-chest line, ${moved} vertices brought back (40% at the fullest)`);
+    // The hands: 88% from the wrist out (a 3 cm blend past the wrist, so the cuff has no step), the finger joints too.
+    for (const L of ["L", "R"]) {
+      const w = rj[`hand${L}`];
+      const ax = w.clone().sub(rj[`foreArm${L}`]).normalize();
+      const k88 = (p) => {
+        const t = Math.max(0, Math.min(1, p.clone().sub(w).dot(ax) / (0.03 * scale)));
+        return 1 - 0.12 * t;
+      };
+      const tmp = new Vector3();
+      for (let k = 0; k < N; k++) {
+        tmp.set(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+        if ((tmp.x >= 0) !== (L === "L") || tmp.distanceTo(w) > 0.25 * scale || tmp.clone().sub(w).dot(ax) <= 0) continue;
+        if (!(descends(domSrc[k], `hand${L}`) || descends(domSrc[k], `foreArm${L}`))) continue;
+        const f = k88(tmp);
+        tmp.sub(w).multiplyScalar(f).add(w);
+        pos[k * 3] = tmp.x;
+        pos[k * 3 + 1] = tmp.y;
+        pos[k * 3 + 2] = tmp.z;
+      }
+      for (const f of ["thumb", "index", "middle", "ring", "pinky"])
+        for (const j of [1, 2]) {
+          const key = `${f}${j}${L}`;
+          if (rj[key]) rj[key] = rj[key].clone().sub(w).multiplyScalar(k88(rj[key])).add(w);
+        }
+    }
+    // The shoulders: the deltoid's puffed cap eased into the arm. Round the upper arm's axis (shoulder to elbow), the
+    // upper third's girth taken in up to 25% at the cap's fullest and the rest 10%, faded out over the shoulder's
+    // top, and the cap above the joint brought down a little (so the line from the neck runs on down the arm with
+    // no ball on it).
+    let shMoved = 0;
+    let shMax = 0;
+    const wide = () => {
+      let w = 0;
+      for (let k = 0; k < N; k++) if (Math.abs(pos[k * 3 + 1] - rj.upperArmL.y + 0.06 * scale) < 0.06 * scale) w = Math.max(w, pos[k * 3]);
+      return w;
+    };
+    const w0 = wide();
+    for (const L of ["L", "R"]) {
+      const sh = rj[`upperArm${L}`];
+      const el = rj[`foreArm${L}`];
+      const ax = el.clone().sub(sh);
+      const len = ax.length();
+      ax.normalize();
+      const tmp = new Vector3();
+      const foot = new Vector3();
+      for (let k = 0; k < N; k++) {
+        const d = domSrc[k];
+        if (!(isAny(d, [`upperArm${L}`]) || (isAny(d, [`clav${L}`]) && (pos[k * 3] >= 0) === (L === "L")))) continue;
+        tmp.set(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+        const t = tmp.clone().sub(sh).dot(ax) / len;
+        if (t < -0.25 || t > 0.95) continue;
+        foot.copy(sh).addScaledVector(ax, t * len);
+        const cap = Math.exp(-(((t - 0.2) / 0.16) ** 2));
+        const into = Math.max(0, Math.min(1, (t + 0.25) / 0.3)) * (1 - Math.max(0, Math.min(1, (t - 0.8) / 0.15)));
+        const k2 = 1 - (0.1 + 0.15 * cap) * into;
+        tmp.sub(foot).multiplyScalar(k2).add(foot);
+        shMoved++;
+        shMax = Math.max(shMax, Math.hypot(tmp.x - pos[k * 3], tmp.y - pos[k * 3 + 1], tmp.z - pos[k * 3 + 2]));
+        if (tmp.y > sh.y && t < 0.3) tmp.y = sh.y + (tmp.y - sh.y) * (1 - 0.22 * Math.max(0, Math.min(1, (0.3 - t) / 0.2)));
+        pos[k * 3] = tmp.x;
+        pos[k * 3 + 1] = tmp.y;
+        pos[k * 3 + 2] = tmp.z;
+      }
+    }
+    // The nose: finer (the mesh's is a wide wedge). Against the cheeks' front at the same height (3–4 cm out from
+    // the middle), what stands proud below the eyes is brought in by a quarter and its wings drawn 25% toward the
+    // middle, most where it stands out most.
+    {
+      const head = [];
+      for (let k = 0; k < N; k++) if (reg[k] === R.head && pos[k * 3 + 2] > 0) head.push(k);
+      const cheekAt = (y) => {
+        let z = -1e9;
+        for (const k of head) {
+          const ax = Math.abs(pos[k * 3]);
+          if (ax > 0.028 * scale && ax < 0.042 * scale && Math.abs(pos[k * 3 + 1] - y) < 0.012 * scale) z = Math.max(z, pos[k * 3 + 2]);
+        }
+        return z;
+      };
+      const over = new Map();
+      let most = 0;
+      for (const k of head) {
+        const y = pos[k * 3 + 1];
+        if (Math.abs(pos[k * 3]) > 0.026 * scale || y > eyeY - 0.02 * scale || y < eyeY - 0.11 * scale) continue;
+        const ref = cheekAt(y);
+        const o = pos[k * 3 + 2] - ref;
+        if (ref < -1e8 || o <= 0.002 * scale) continue;
+        over.set(k, o);
+        most = Math.max(most, o);
+      }
+      for (const [k, o] of over) {
+        pos[k * 3 + 2] -= o * 0.25;
+        pos[k * 3] *= 1 - 0.25 * Math.sqrt(o / most);
+      }
+      console.log(`  nose: ${(most * 1000).toFixed(0)} mm proud of the cheeks, ${over.size} vertices made finer`);
+    }
+    console.log(`  shoulders: ${shMoved} vertices, up to ${(shMax * 1000).toFixed(0)} mm; half-width at the deltoid ${(w0 * 1000).toFixed(0)} → ${(wide() * 1000).toFixed(0)} mm`);
+  }
   // Clothes, not a mannequin: smooth the suit's muscles away (Taubin, so it
   // doesn't shrink) and give it a fabric's thickness (more round the chest and
   // back: a shirt over it); the neck gets a collar.
@@ -830,7 +964,7 @@ async function main() {
   // Bodies.
   const targets = [1300, 2600, 5200, 11000];
   for (const [body, rigKey] of [["m", "ual1"], ["f", "f"]]) {
-    const b = bodyOf(rigs[rigKey], rests[rigKey], SCALE[body]);
+    const b = bodyOf(rigs[rigKey], rests[rigKey], SCALE[body], { female: body === "f" });
     const lv = await levels(b, targets);
     const buf = packBody(b, lv);
     writeFileSync(join(OUT, `op-${body}.bin`), buf);

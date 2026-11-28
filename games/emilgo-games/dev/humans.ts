@@ -147,8 +147,10 @@ looks.forEach((l, i) => {
 const w = (looks.length - 1) * gap + 1;
 const camera = new PerspectiveCamera(set === "face" ? 20 : 35, innerWidth / innerHeight, 0.05, 100);
 if (set === "face" || set === "afro" || cam === "face") {
-  camera.position.set(0, 1.6, 1.6);
-  camera.lookAt(0, 1.58, 0);
+  // (&fy=1.5&fd=0.6: a closer look at another height, e.g. the operator's face.)
+  const fy = Number(q.get("fy") ?? 1.58);
+  camera.position.set(0, fy + 0.02, Number(q.get("fd") ?? 1.6));
+  camera.lookAt(0, fy, 0);
 } else if (set === "pack") {
   camera.fov = 24;
   camera.position.set(0, 1.3, Number(q.get("dist") ?? 3.3));
