@@ -15,9 +15,19 @@
 //              normal atlas, a flat card lit facing you
 //   the wind   none since v7 (the owner saw them move): the crown stands still
 //
+// v8 (B9, v7 3.3, the owner: "are they not 3D?"): no card turns to face you any
+// more. Each tree is three planes crossed at 60°, fixed the tree's own way round,
+// each face painted with the baked view from its side (the front with view
+// 2k, the back with the view opposite, mirrored), lit by that view's normals.
+// Walk round one and it has depth: the planes slide past each other and the
+// crown changes shape, as a real one does. 12 triangles a tree, still one
+// instanced draw per kind per cell. (A decimated copy of the scan was the other
+// way: the crowns are 0.7–1 M triangles of leaf cards, and cut to a few thousand
+// they turn to shreds; the crossed views keep every leaf.)
+//
 // Nothing breaks without them: no KTX2, no files: the drawn trees, as before.
 
-import { BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Sphere, Vector3, type Material, type Texture } from "three";
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Sphere, Vector3, type Material, type Texture } from "three";
 
 import type { TierSpec } from "../../graphics/tiers";
 import { ktxFile, ktxOn, libJson } from "../../assets/ktx";
@@ -91,16 +101,36 @@ export function speciesOf(t: TreeAt, set: ImpostorSet): Species {
   return set[pick] ? pick : set.broadA ? "broadA" : "broadB";
 }
 
+/** v8 (B9): the planes crossed in each tree. */
+const PLANES = 3;
 const quads = new Map<string, BufferGeometry>();
-/** A unit card standing on its foot (x −½…½, y 0…1), sized to the frame (in tree heights). */
+/** Three unit cards standing on their foot (x −½…½, y 0…1), each tagged with its plane (turned and sized in the shader). */
 function quad(k: number): BufferGeometry {
   const key = k.toFixed(3);
   let g = quads.get(key);
   if (!g) {
-    g = new PlaneGeometry(1, 1).translate(0, 0.5, 0);
-    g.deleteAttribute("normal");
-    g.setAttribute("normal", new Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-    // The card is turned and sized in the shader: bound it as the frame round its foot.
+    g = new BufferGeometry();
+    const pos: number[] = [];
+    const nrm: number[] = [];
+    const pl: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let p = 0; p < PLANES; p++) {
+      const b = p * 4;
+      for (const [x, y] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]) {
+        pos.push(x, y, 0);
+        nrm.push(0, 0, 1);
+        pl.push(p);
+        uv.push(x + 0.5, y);
+      }
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    g.setIndex(idx);
+    g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new Float32BufferAttribute(nrm, 3));
+    g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+    g.setAttribute("aPlane", new Float32BufferAttribute(pl, 1));
+    // The cards are turned and sized in the shader: bound them as the frame round their foot.
     g.boundingSphere = new Sphere(new Vector3(0, k / 2, 0), k * 0.75);
     quads.set(key, g);
   }
@@ -114,7 +144,8 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
   const key = `${sp}|${spec.tier}|${spec.pbr}`;
   const have = mats.get(key);
   if (have) return have;
-  const m = spec.pbr ? new MeshStandardMaterial({ roughness: 0.95, metalness: 0 }) : new MeshLambertMaterial();
+  // v8 (B9): both faces of each crossed plane are drawn (each with its own view).
+  const m = spec.pbr ? new MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: DoubleSide }) : new MeshLambertMaterial({ side: DoubleSide });
   const k = imp.meta.size / imp.meta.height;
   const withN = !!imp.n && spec.pbr;
   m.onBeforeCompile = (sh) => {
@@ -137,6 +168,7 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
         `#include <common>
         attribute float aYaw;
         attribute float aSnow;
+        attribute float aPlane;
         uniform float uViews; uniform float uCols; uniform float uRows; uniform float uQuad; uniform float uTime;
         varying vec2 vUvA; varying vec2 vUvB; varying float vMix; varying float vSnow; varying vec2 vMet;
         varying vec3 vRight; varying vec3 vFwd;
@@ -147,8 +179,9 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
       )
       .replace(
         "#include <beginnormal_vertex>",
-        `vec3 orgW = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        vec2 dIr = normalize(cameraPosition.xz - orgW.xz + vec2(1e-4, 0.0));
+        `// v8 (B9): this plane faces its own way (the tree's yaw, then 60° a plane), not the camera.
+        float pa = aYaw + aPlane * 3.14159265 / ${PLANES}.0;
+        vec2 dIr = vec2(sin(pa), cos(pa));
         vec3 rightW = vec3(dIr.y, 0.0, -dIr.x);
         vec3 objectNormal = vec3(dIr.x, 0.0, dIr.y);
         #ifdef USE_TANGENT
@@ -160,13 +193,12 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
         `vec3 transformed = rightW * position.x * uQuad + vec3(0.0, position.y * uQuad, 0.0);
         // v7 (the owner: "they are moving"): no sway; the crown stands still. (The card still turns to face you: a
         // flat picture has to. Real 3D trees are SPEC-V7 3.3.)
-        float az = atan(dIr.x, dIr.y) - aYaw;
-        float f = mod(az / 6.2831853 * uViews, uViews);
-        float i0 = floor(f);
-        vMix = f - i0;
+        // The front face shows the view from its side; the back, the view from the other side, mirrored.
+        float i0 = mod(floor(aPlane * uViews / ${(2 * PLANES).toFixed(1)} + 0.5), uViews);
+        vMix = 0.0;
         vec2 l = vec2(position.x + 0.5, position.y);
         vUvA = tileUv(i0, l);
-        vUvB = tileUv(mod(i0 + 1.0, uViews), l);
+        vUvB = tileUv(mod(i0 + uViews * 0.5, uViews), vec2(1.0 - l.x, l.y));
         vSnow = aSnow;
         // Metres from the trunk's axis, and up from the foot (the instance's scale is the tree's height).
         float hM = length(instanceMatrix[1].xyz);
@@ -185,14 +217,14 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-        vec4 imA = texture2D(uA, vUvA);
-        vec4 imB = texture2D(uA, vUvB);
-        vec4 imC = mix(imA, imB, vMix);
+        // v8 (B9): the face seen picks its view.
+        vec2 uvF = gl_FrontFacing ? vUvA : vUvB;
+        vec4 imC = texture2D(uA, uvF);
         // The cut-out holds up far off: the smaller mipmaps average the twigs and needles into the empty space round
         // them, and a plain test at ½ would thin the crown to nothing with distance. Scale the alpha up with the
         // mipmap level the GPU reads (Golus's fix for alpha-tested foliage).
         {
-          vec2 tp = vUvA * uTexPx;
+          vec2 tp = uvF * uTexPx;
           float lod = max(0.0, 0.5 * log2(max(dot(dFdx(tp), dFdx(tp)), dot(dFdy(tp), dFdy(tp)))));
           imC.a *= 1.0 + lod * 0.3;
         }
@@ -205,8 +237,10 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
         `#include <normal_fragment_maps>
         ${
           withN
-            ? `vec3 imN = mix(texture2D(uN, vUvA).xyz, texture2D(uN, vUvB).xyz, vMix) * 2.0 - 1.0;
-               vec3 imW = normalize(imN.x * vRight + imN.y * vec3(0.0, 1.0, 0.0) + imN.z * vFwd);
+            ? `vec3 imN = texture2D(uN, uvF).xyz * 2.0 - 1.0;
+               // The view's own camera space, turned round for the back face.
+               float sF = gl_FrontFacing ? 1.0 : -1.0;
+               vec3 imW = normalize(imN.x * vRight * sF + imN.y * vec3(0.0, 1.0, 0.0) + imN.z * vFwd * sF);
                normal = normalize((viewMatrix * vec4(imW, 0.0)).xyz);
                // Snow on the Frostline's pines: lying on what faces up, a dusting over the rest.
                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.95), vSnow * (0.3 + 0.6 * smoothstep(-0.15, 0.45, imW.y)));`
@@ -231,7 +265,7 @@ export function impostorMaterial(spec: TierSpec, sp: Species, imp: Impostor, tim
         #endif`,
       );
   };
-  m.customProgramCacheKey = () => `impostor4:${withN}`;
+  m.customProgramCacheKey = () => `impostor5:${withN}`;
   mats.set(key, m);
   return m;
 }
