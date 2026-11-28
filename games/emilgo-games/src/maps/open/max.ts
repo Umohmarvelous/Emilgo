@@ -23,7 +23,7 @@
 import { Rng } from "../../core/rng";
 import type { Solid } from "../../game/core/space";
 import { placeBoards, type BoardWish } from "./billboards";
-import { buildNaijaWorld, DROPPED_PREFABS, EDGE, inPond, type Area, type GroundKind, type Landmark, type OpenLayout, type Pond, type River, type Road } from "./naija";
+import { buildNaijaWorld, DROPPED_PREFABS, EDGE, inPond, NAIJA_LANDMARKS, type Area, type GroundKind, type Landmark, type OpenLayout, type Pond, type River, type Road } from "./naija";
 import { footprint, propPlaced, solidsOf, type Placement, type PrefabId } from "./prefabs";
 import { inPatch } from "./patches";
 import { PROPS } from "./propTable";
@@ -324,10 +324,15 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   // ── Harbour Yard: warehouses on the quay, cranes over the water's edge, container rows ──
   for (const dz of [-160, -60, 60, 160]) place("crane", MAX_HALF - 40 - 35 - 20, pin(dz), Math.PI / 2);
   for (const [dx, dz] of [[-130, -125], [-130, 0], [-130, 125]]) place("warehouse", P.harbour.x + dx, P.harbour.z + dz, 0);
+  // v9 (the owner: "in a industry area there will be an industrial like realistic building there"): more factory
+  // halls behind the quay (art.ts draws a warehouse as a brick factory with the library's facade).
+  for (const [dx, dz] of [[-190, -60], [-190, 70]]) place("warehouse", P.harbour.x + dx, P.harbour.z + dz, Math.PI / 2);
   for (let i = 0; i < 10; i++) for (let j = 0; j < 6; j++) if (rng.chance(0.8)) place("containers", P.harbour.x - 75 + i * 15, P.harbour.z - 170 + j * 28 + rng.range(-3, 3), 0, nextV(), 2.2);
   scatter(P.harbour, "generator", 10);
   // ── Black Refinery: tanks in a grid, pipe runs between, flares at the edge ──
   for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (rng.chance(0.75)) place("tank", P.refinery.x + i * 60, P.refinery.z + j * 60, 0, nextV(), 3);
+  // v9: the refinery's works: factory halls round its edge, facing in.
+  for (const a of [0.3, 1.25, 2.2, 3.4, 4.4, 5.4]) place("warehouse", P.refinery.x + Math.cos(a) * 190, P.refinery.z + Math.sin(a) * 190, Math.atan2(-Math.cos(a), -Math.sin(a)));
   for (let k = 0; k < 30; k++) place("pipes", P.refinery.x + rng.range(-125, 125), P.refinery.z + rng.range(-125, 125), rng.chance(0.5) ? 0 : Math.PI / 2);
   for (const [dx, dz] of [[-156, -33], [148, 98], [33, 164], [-98, 156]]) place("flarestack", P.refinery.x + dx, P.refinery.z + dz, 0);
   // ── Dune Sea (v6 max, 3.3, the v4 picture): a canyon down the road between walls of dune 7 m high, a row of
@@ -404,6 +409,24 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
       if (!taken.free(rectOf(x, z, q.w + 4, q.d + 4, rot))) continue;
       if (place("prop", x, z, rot, ((nextV() << 8) | idx) >>> 0)) put++;
     }
+  }
+  // ── v9 (the owner: "individual buildings scattered everywhere in the map aside the central transit hub which will
+  // have more buildings"): a belt of homes, flats and shop rows round the city, thickest on the Transit Hub's side and
+  // thinning out; past it, a farmstead now and then over the savanna. Each faces the city (its road in). ──
+  const HUB = NAIJA_LANDMARKS.find((l) => l.id === "buspark") ?? { x: 92, z: 110 };
+  for (let k = 0; k < 1800; k++) {
+    const x = rng.range(-H + 30, H - 30);
+    const z = rng.range(-H + 30, H - 30);
+    const out = Math.max(Math.abs(x), Math.abs(z)) - CITY;
+    if (out < 14) continue;
+    if (PLACES.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 12)) continue;
+    const near = out < 150;
+    const hub = Math.hypot(x - HUB.x, z - HUB.z) < 420;
+    const keep = near ? (0.62 - (out / 150) * 0.38) * (hub ? 1.8 : 1) : 0.1;
+    if (rng.next() > keep) continue;
+    const pick = rng.next();
+    const prefab: PrefabId = near ? (pick < 0.55 ? "house" : pick < 0.85 ? "storey" : "shops") : pick < 0.85 ? "house" : "storey";
+    place(prefab, x, z, Math.atan2(-x, -z) + rng.range(-0.35, 0.35), nextV(), 3);
   }
   // ── The savanna between: trees, bushes and rocks, thinly ──
   for (let k = 0; k < 600; k++) {
