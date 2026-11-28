@@ -402,7 +402,7 @@ Run it from `games/emilgo-games/`. It uses ports **:8797** (game server) and **:
 ```bash
 node server/build-tools.mjs && npm run server:build
 PORT=8790 WEBHOOK_URL=http://localhost:8797/vatar-webhook node server/dist/mockvatar.mjs &
-PORT=8797 DATA_DIR=<scratch>/data TICKET_SECRET=test-ticket-secret-0123456789abcdef ADMIN_TOKEN=test-admin \
+STAKED_MODE=flag-duel PORT=8797 DATA_DIR=<scratch>/data TICKET_SECRET=test-ticket-secret-0123456789abcdef ADMIN_TOKEN=test-admin \
   MAX_PER_IP=100000 VATAR_SECRET=vtr_test_mock VATAR_RESULTS_SECRET=vtr_results_mock \
   VATAR_WEBHOOK_SECRET=vtr_whsec_test_mock VATAR_API=http://localhost:8790/api/games/v1 \
   SUPABASE_JWT_SECRET=test-supabase-jwt-secret-0123456789abcdef node server/dist/index.mjs &

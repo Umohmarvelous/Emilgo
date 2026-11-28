@@ -3,7 +3,9 @@
 //
 //   1. Two test players stake ₦1,000 each in a 2-seat match on the platform.
 //   2. Both connect to our game server and ask to play it with their sessions.
-//   3. The round is played (the Flag Duel, SPEC-V3 §11): A walks onto
+//   3. The round is played: a quick Flag Duel (the game server started with
+//      STAKED_MODE=flag-duel; live staked matches play Treasure Hunt, a 16-minute
+//      round, and the platform's side doesn't depend on the mode): A walks onto
 //      the flag in the open and holds it 10 s; B stands still.
 //   4. Our server posts the SIGNED result; the platform verifies it with the
 //      formula from the docs and settles: A wins the pot less 5%.
@@ -15,7 +17,7 @@
 //
 //   node server/build-tools.mjs && node server/dist/matchtest.mjs
 // Needs: mock platform on :8790 (WEBHOOK_URL=http://localhost:8787/vatar-webhook)
-//        game server on :8787 with VATAR_SECRET=vtr_test_mock VATAR_RESULTS_SECRET=vtr_results_mock
+//        game server on :8787 with STAKED_MODE=flag-duel VATAR_SECRET=vtr_test_mock VATAR_RESULTS_SECRET=vtr_results_mock
 //        VATAR_WEBHOOK_SECRET=vtr_whsec_test_mock VATAR_API=http://localhost:8790/api/games/v1
 
 import { createHash, createHmac } from "node:crypto";

@@ -27,9 +27,12 @@ import { packFlags } from "../../src/net/protocol";
 import type { MatchFacts } from "../../src/rank/xp";
 import type { WireLook } from "../../src/shop/catalog";
 
-/** The Flag Duel: what a Lagos Life staked match plays (SPEC-V3 Answers, §11). */
-// export const STAKED_FFA = "flag-duel";
-export const STAKED_FFA = "treasure-hunt"; // Or "flag-duel" if you prefer
+/**
+ * What a Lagos Life staked match plays: Treasure Hunt (the owner, 8da3197; it was the Flag Duel, SPEC-V3 §11).
+ * STAKED_MODE in the environment picks another mode by id, for testing only: matchtest runs the platform's whole
+ * contract on a quick Flag Duel (a Treasure Hunt round is 16 minutes). Production leaves it unset.
+ */
+export const STAKED_FFA = process.env.STAKED_MODE?.trim() || "treasure-hunt";
 
 /** Seconds of countdown before a match. */
 export const FFA_COUNTDOWN = 5;
