@@ -1251,6 +1251,26 @@ export class Sound {
   }
 
   /** Into the backpack: a soft double click and a cloth rustle. */
+  /**
+   * v9: money picked up: a coin's ring and a rattle of a stack (1: a note bundle's riffle and a register's bell).
+   * A sample named "pickup-cash" (assets-site or custom-assets/sfx) takes over.
+   */
+  cash(kind: number): void {
+    if (this.sample("pickup-cash", 0.5, kind ? 0.95 : 1.05)) return;
+    const t = this.now;
+    for (let k = 0; k < 4; k++) {
+      const at = t + k * 0.045 + (k % 2) * 0.01;
+      this.tone(2900 + k * 370, at, 0.09, { type: "sine", gain: 0.05 - k * 0.008 });
+      this.tone(4350 + k * 210, at, 0.05, { type: "triangle", gain: 0.025 });
+      this.noise(at, 0.03, { gain: 0.035, freq: 6200, type: "bandpass" });
+    }
+    if (kind) {
+      for (let k = 0; k < 6; k++) this.noise(t + 0.18 + k * 0.022, 0.02, { gain: 0.05, freq: 3600 + k * 150, type: "bandpass" });
+      this.tone(1760, t + 0.32, 0.35, { type: "sine", gain: 0.07 });
+      this.tone(2637, t + 0.32, 0.3, { type: "sine", gain: 0.04 });
+    }
+  }
+
   pickup(): void {
     const t = this.now;
     this.tone(660, t, 0.05, { type: "triangle", gain: 0.1 });

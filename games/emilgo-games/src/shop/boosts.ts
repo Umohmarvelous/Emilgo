@@ -136,9 +136,9 @@ export function boostsFromWire(v: unknown): BoostId[] {
  * (+4% a division from Rookie I, at most ×2), as COD pays more at a higher level. Lagos Life money can't be paid
  * by the game: only Lagos Life moves Naira (a staked match's signed result).
  */
-export const CP_MATCH = { minSeconds: 60, played: 10, topHalf: 5, top3: 10, win: 25, kill: 2, killsMax: 15, online: 5, perDivision: 0.04, maxMult: 2 } as const;
+export const CP_MATCH = { minSeconds: 60, played: 10, topHalf: 5, top3: 10, win: 25, kill: 2, killsMax: 15, online: 5, perDivision: 0.04, maxMult: 2, cashMax: 60 } as const;
 
-export function cpForMatch(r: { won: boolean; place: number; sides: number; kills: number; online: boolean; division: number; seconds: number }): { cp: number; parts: { label: string; cp: number }[] } {
+export function cpForMatch(r: { won: boolean; place: number; sides: number; kills: number; online: boolean; division: number; seconds: number; cash?: number }): { cp: number; parts: { label: string; cp: number }[] } {
   const K = CP_MATCH;
   // A match left in its first minute pays nothing (quitting at once can't farm CP).
   if (r.seconds < K.minSeconds && !r.won) return { cp: 0, parts: [] };
@@ -149,6 +149,9 @@ export function cpForMatch(r: { won: boolean; place: number; sides: number; kill
   const kills = Math.min(K.killsMax, Math.max(0, Math.floor(r.kills)));
   if (kills) parts.push({ label: `Kills ×${kills}`, cp: kills * K.kill });
   if (r.online) parts.push({ label: "Online", cp: K.online });
+  // v9: money picked up on the ground (capped: a match can't be farmed).
+  const cash = Math.min(K.cashMax, Math.max(0, Math.floor(r.cash ?? 0)));
+  if (cash) parts.push({ label: "Cash picked up", cp: cash });
   const base = parts.reduce((a, p) => a + p.cp, 0);
   const mult = Math.min(K.maxMult, 1 + K.perDivision * Math.max(0, r.division));
   const bonus = Math.round(base * mult) - base;

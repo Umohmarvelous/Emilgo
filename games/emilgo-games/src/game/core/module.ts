@@ -198,7 +198,7 @@ export type MatchEvent =
   /** The other slot in hand. */
   | { type: "swap"; id: string; s: number }
   /** A pickup in play (a dropped gun, a crate's gift): kind, gun, rarity, where; a dropped gun's rounds (−1 full). */
-  | { type: "pick"; p: number; kind: "gun" | "ammo" | "plate"; g: number; r: number; x: number; z: number; h: number; mag: number; res: number }
+  | { type: "pick"; p: number; kind: "gun" | "ammo" | "plate" | "cash"; g: number; r: number; x: number; z: number; h: number; mag: number; res: number }
   /** A pickup taken: the taker's health, armour, primary (gun, rarity, magazine, spare) and the pistol's spare rounds now. */
   | { type: "ptake"; p: number; id: string; hp: number; ar: number; g1: number; r1: number; mag: number; res: number; res0: number }
   /** A crate or drum broken. */

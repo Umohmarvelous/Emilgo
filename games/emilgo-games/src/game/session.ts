@@ -3244,7 +3244,7 @@ export class Game {
     this.ffaRes.kills = r.kills ?? 0;
     if (r.stats) this.ffaRes.stats = r.stats;
     // v6: CP for every match, COD-style: more for a win, a high place, kills, and a higher rank.
-    const pay = cpForMatch({ won: r.won, place: me?.place ?? 0, sides: this.ffaRes.sides, kills: r.kills ?? 0, online: !!online, division: rankOf(this.rankXp).k, seconds: r.seconds });
+    const pay = cpForMatch({ won: r.won, place: me?.place ?? 0, sides: this.ffaRes.sides, kills: r.kills ?? 0, online: !!online, division: rankOf(this.rankXp).k, seconds: r.seconds, cash: r.cash ?? 0 });
     this.settings.cp += pay.cp;
     this.ffaRes.cp = pay.cp;
     this.ffaRes.cpParts = pay.parts;

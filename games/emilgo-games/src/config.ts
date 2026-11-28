@@ -651,6 +651,12 @@ export const GUNS = {
   melee: { fist: 18, slap: 7, push: 4, grab: 0, trip: 10, charge: 14, prop: 26, throw: 20 } as Record<string, number>,
   /** Loot on the ground (per 10,000 m² of the world's bounds) and what a broken crate gives. */
   loot: { guns: 2.4, ammo: 2, plates: 2, crates: 2.6, drums: 1.2, crateGives: [0.55, 0.3, 0.15] as readonly number[] },
+  /**
+   * v9 (the owner: "money (stack of coins/money) placed as items that users collect"): stacks on the ground,
+   * taken by walking over them. `per` a hectare; `bundle` of them are note bundles (else coin stacks); `value`:
+   * CP each kind pays at the match's end (coins, notes).
+   */
+  cash: { per: 1.6, bundle: 0.3, value: [5, 12] as readonly number[] },
   /** Breakables: a crate's and a drum's health; a drum blows (radius, damage at its heart, falling to nothing at the edge). */
   crate: { hp: 60, half: 0.45 },
   drum: { hp: 35, r: 0.32, tall: 0.9, blast: 5, blastDmg: 85 },

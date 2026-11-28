@@ -32,12 +32,12 @@ import type { Rng } from "../../core/rng";
 import type { MeleeModule } from "./melee";
 import type { VehiclesModule } from "./vehicles";
 
-export type PickupKind = "gun" | "ammo" | "plate";
+export type PickupKind = "gun" | "ammo" | "plate" | "cash";
 
 export interface Pickup {
   readonly index: number;
   readonly kind: PickupKind;
-  /** GUN_KINDS index (a gun), else −1; its rarity 0–5. */
+  /** GUN_KINDS index (a gun), else −1; its rarity 0–5 (cash: 0 coins, 1 a note bundle). */
   readonly gun: number;
   readonly rarity: number;
   readonly x: number;
@@ -83,6 +83,8 @@ export class GunsModule implements RuleModule {
   }
   hp: number[] = [];
   armour: number[] = [];
+  /** v9: CP picked up as cash this match (GUNS.cash). */
+  cash: number[] = [];
   /** Per body, per slot (0 the pistol, 1 the primary): GUN_KINDS index or −1, rarity, magazine, spare rounds. */
   gun: [number, number][] = [];
   rarity: [number, number][] = [];
@@ -123,6 +125,7 @@ export class GunsModule implements RuleModule {
     for (let i = 0; i < n; i++) {
       this.hp.push(GUNS.hp);
       this.armour.push(0);
+      this.cash.push(0);
       this.gun.push([PISTOL, -1]);
       this.rarity.push([0, 0]);
       const ps = gunStats("pistol", 0);
@@ -178,6 +181,11 @@ export class GunsModule implements RuleModule {
     for (let k = 0; k < count(L.plates); k++) {
       const p = place(4);
       if (p) this.addPickup("plate", -1, 0, p[0], p[1], p[2]);
+    }
+    // v9: money on the ground, walked over to take (like ammo).
+    for (let k = 0; k < count(GUNS.cash.per); k++) {
+      const p = place(5);
+      if (p) this.addPickup("cash", -1, rng.next() < GUNS.cash.bundle ? 1 : 0, p[0], p[1], p[2]);
     }
     for (let k = 0; k < count(L.crates); k++) {
       const p = place(3);
@@ -703,6 +711,7 @@ export class GunsModule implements RuleModule {
         this.res[i][s] = Math.min(Math.round(K.reserve * 1.5), this.res[i][s] + gunStats(GUN_KINDS[g], this.rarity[i][s]).mag * 2);
       }
     } else if (p.kind === "plate") this.armour[i] = Math.min(GUNS.armour.max, this.armour[i] + GUNS.armour.plate);
+    else if (p.kind === "cash") this.cash[i] += GUNS.cash.value[p.rarity] ?? 0;
     else {
       // One primary: yours drops at your feet.
       if (this.gun[i][1] >= 0) this.drop(m, "gun", this.gun[i][1], this.rarity[i][1], c.x + Math.sin(c.heading) * 0.7, c.z + Math.cos(c.heading) * 0.7, c.h, this.mag[i][1], this.res[i][1]);
@@ -765,6 +774,7 @@ export class GunsModule implements RuleModule {
         const i = c.index;
         this.hp[i] = e.hp;
         this.armour[i] = e.ar;
+        if (p?.kind === "cash") this.cash[i] += GUNS.cash.value[p.rarity] ?? 0;
         if (p?.kind === "gun") {
           this.gun[i][1] = e.g1;
           this.rarity[i][1] = e.r1;

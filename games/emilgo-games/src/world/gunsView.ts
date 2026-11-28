@@ -177,6 +177,30 @@ function plateGeometry(): BufferGeometry {
   ]);
 }
 
+/** v9: a stack of gold coins, a few spilled beside it. */
+function coinGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  for (let k = 0; k < 7; k++) parts.push(part(new CylinderGeometry(0.075, 0.075, 0.018, 12), k % 2 ? 0xe2b33c : 0xd4a12e, { p: [Math.sin(k * 2.1) * 0.006, 0.009 + k * 0.019, Math.cos(k * 1.7) * 0.006] }));
+  for (let k = 0; k < 4; k++) parts.push(part(new CylinderGeometry(0.075, 0.075, 0.018, 12), 0xe9bd48, { p: [0.12 + k * 0.03, 0.009 + k * 0.019, 0.05 - k * 0.012] }));
+  parts.push(part(new CylinderGeometry(0.075, 0.075, 0.018, 12), 0xc99628, { p: [-0.11, 0.009, 0.09], r: [0, 0, 0] }));
+  parts.push(part(new CylinderGeometry(0.075, 0.075, 0.018, 12), 0xdcaa36, { p: [0.02, 0.03, -0.13], r: [0.5, 0, 0.2] }));
+  return merge(parts);
+}
+
+/** v9: banded bundles of notes, three on two. */
+function cashGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  const bundle = (x: number, y: number, z: number, yaw: number) => {
+    parts.push(part(new BoxGeometry(0.3, 0.07, 0.14), 0x4f7a43, { p: [x, y + 0.035, z], r: [0, yaw, 0] }));
+    parts.push(part(new BoxGeometry(0.296, 0.004, 0.136), 0x9bc489, { p: [x, y + 0.072, z], r: [0, yaw, 0] }));
+    parts.push(part(new BoxGeometry(0.05, 0.075, 0.145), 0xefe6c8, { p: [x, y + 0.036, z], r: [0, yaw, 0] }));
+  };
+  bundle(-0.08, 0, 0, 0.1);
+  bundle(0.08, 0, 0.02, -0.08);
+  bundle(0, 0.074, 0.01, 0.35);
+  return merge(parts);
+}
+
 function crateGeometry(): BufferGeometry {
   const h = GUNS.crate.half;
   return merge([
@@ -325,6 +349,8 @@ export class GunsView {
   private readonly guns: InstancedMesh[];
   private readonly ammo: InstancedMesh;
   private readonly plates: InstancedMesh;
+  private readonly coins: InstancedMesh;
+  private readonly cash: InstancedMesh;
   private readonly crates: InstancedMesh;
   private readonly drums: InstancedMesh;
   private readonly pillars: InstancedMesh;
@@ -352,6 +378,9 @@ export class GunsView {
     this.ammo = this.inst(ammoGeometry(), lit, 48);
     // Its own material: the guns' carries instance colours, and one material on both kinds of mesh makes three.js re-pick its program every draw.
     this.plates = this.inst(plateGeometry(), gunMaterial(o.tier), 48);
+    const gold = o.tier === 0 ? lit : new MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.35 });
+    this.coins = this.inst(coinGeometry(), gold, 48);
+    this.cash = this.inst(cashGeometry(), lit, 32);
     this.crates = this.inst(crateGeometry(), lit, 80);
     this.drums = this.inst(drumGeometry(), o.tier === 0 ? lit : new MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.45 }), 40);
     const pillar = new PlaneGeometry(0.7, 2.6);
@@ -584,6 +613,8 @@ export class GunsView {
     const view = VIEW[tier];
     let ammo = 0;
     let plates = 0;
+    let coins = 0;
+    let cash = 0;
     const spin = this.time * 0.9;
     for (const p of g.pickups) {
       if (p.taken) continue;
@@ -602,6 +633,13 @@ export class GunsView {
         _m.compose(_p, _q, _s.set(1.15, 1.15, 1.15));
         mesh.setMatrixAt(n, _m);
         mesh.setColorAt(n, tintOf(p.rarity));
+      } else if (p.kind === "cash") {
+        // v9: money rests still on the ground.
+        const mesh = p.rarity ? this.cash : this.coins;
+        const n = p.rarity ? cash++ : coins++;
+        if (n >= mesh.instanceMatrix.count) continue;
+        _q.setFromAxisAngle(_up, p.index * 2.3);
+        mesh.setMatrixAt(n, _m.compose(_p.set(p.x, p.h, p.z), _q, _s.set(1.25, 1.25, 1.25)));
       } else {
         const mesh = p.kind === "ammo" ? this.ammo : this.plates;
         const n = p.kind === "ammo" ? ammo++ : plates++;
@@ -614,6 +652,8 @@ export class GunsView {
     }
     this.finish(this.ammo, ammo);
     this.finish(this.plates, plates);
+    this.finish(this.coins, coins);
+    this.finish(this.cash, cash);
 
     // Crates and drums.
     let crates = 0;

@@ -999,7 +999,11 @@ export class FfaMode implements GameMode {
           const g = m.module<GunsModule>("guns");
           const p = g?.pickups[e.p];
           if (p?.kind === "plate") h.sound.plate();
-          else h.sound.pickup();
+          else if (p?.kind === "cash") {
+            // v9: money: the coins' rattle and a "+CP" line.
+            h.sound.cash(p.rarity);
+            h.hud.pushFeed(`+${GUNS.cash.value[p.rarity] ?? 0} CP`, "safe");
+          } else h.sound.pickup();
           if (p?.kind === "gun") h.hud.pushFeed(`${t(["Pistol", "Assault rifle", "SMG", "Shotgun"][p.gun] ?? "Gun")} · ${t(["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"][p.rarity])}`, "safe");
         }
         break;
@@ -1819,6 +1823,7 @@ export class FfaMode implements GameMode {
       seconds: m.elapsed,
       measure: measureName(m),
       kills: this.kills,
+      cash: m.module<GunsModule>("guns")?.cash[me.index] ?? 0,
       ...(this.bounties ? { bounties: this.bounties } : {}),
       stats: {
         damage: Math.round(this.stat.damage),

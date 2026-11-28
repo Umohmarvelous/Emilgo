@@ -89,6 +89,8 @@ export interface ModeResult {
   play?: string;
   /** Rivals you killed (v5: kills are rewarded). */
   kills?: number;
+  /** v9: CP picked up as money on the ground. */
+  cash?: number;
   /** v7 (H10): bounties you claimed. */
   bounties?: number;
   /** v8 (A1): the end screen's grid: damage dealt, seconds survived, armour reached (plates, 0–4), and who put you down. */
