@@ -156,6 +156,10 @@ const _shotLook = new Vector3();
 const _rigAt = new Vector3();
 const _rigLook = new Vector3();
 const smooth01 = (x: number): number => x * x * (3 - 2 * x);
+/** v8 (B9, v7 3.4): a respawn's drop: from this high (m), falling for DROP_S, then the landing and the rise. */
+const DROP_H = 18;
+const DROP_S = 0.75;
+const DROP_DONE = 1.5;
 
 /** The winning-streak glow on someone's clothes. */
 const STREAK_GLOW = 0x5a3c00;
@@ -185,6 +189,8 @@ export class FfaMode implements GameMode {
   /** v6 max: your rise's camera: where it started (yaw, arm), or null. */
   /** v8 (B5): your rise's shot: the side of you it films from (a heading), chosen clear of walls at the start. */
   private powerCam: { dir: number } | null = null;
+  /** v8 (B9, v7 3.4): bodies dropping back in after a respawn: index → when (performance.now ms). */
+  private readonly drops = new Map<number, number>();
   /** v8 (B6): your orbit pickup's 360° camera (the rig's yaw, arm and pitch to come back to), when you stood still. */
   private pickCam: { yaw: number; arm: number; pitch: number } | null = null;
   private printOpened = false;
@@ -838,12 +844,19 @@ export class FfaMode implements GameMode {
         if (this.endAt < 0) this.endAt = performance.now() + RESULTS_AFTER_MS;
         if (!m.winner) h.hud.pushFeed(t("Time"), "info");
         break;
-      case "respawn":
+      case "respawn": {
+        // v8 (B9, v7 3.4): a real respawn: the body drops in from the sky, lands in a crouch and rises; your camera
+        // rides down with you (drawn only: the referee has you standing there already).
+        const who = m.get(e.id);
+        if (who && (e.id === me.id || Math.hypot(who.x - me.x, who.z - me.z) < 140)) this.drops.set(who.index, performance.now());
         if (e.id === me.id) {
           this.endKillCam();
-          h.rig.follow(true, { x: me.x, z: me.z, y: me.y, stance: me.stance, ground: me.h });
+          // Looking down on yourself as you fall (levelled again as you land: dropFrame).
+          h.rig.follow(true, { x: me.x, z: me.z, y: me.y + DROP_H, stance: me.stance, ground: me.h }, h.rig.yaw, 0.55);
+          h.sound.dropWhoosh();
         }
         break;
+      }
       // ── Cars ──
       case "wreck":
         // Your car blows up: the moment in slow motion, on your screen only.
@@ -1064,6 +1077,43 @@ export class FfaMode implements GameMode {
 
   // ── Frame ──────────────────────────────────────────────────────────────────
 
+  /** v8 (B9): how high a dropping body is still drawn above where it stands (0: landed). */
+  private dropLift(i: number): number {
+    const at = this.drops.get(i);
+    if (at === undefined) return 0;
+    const u = (performance.now() - at) / 1000 / DROP_S;
+    return u >= 1 ? 0 : DROP_H * (1 - u * u);
+  }
+
+  /** v8 (B9): the drops in flight: each body lowered; at touchdown the crouch, the thud, the camera's jolt (yours). */
+  private dropFrame(m: Match, me: Contestant): void {
+    const h = this.host;
+    for (const [i, at] of this.drops) {
+      const age = (performance.now() - at) / 1000;
+      const c = m.contestants[i];
+      if (!c || c.status !== "alive" || age > DROP_DONE) {
+        h.crowd.setLift(i, 0);
+        this.drops.delete(i);
+        continue;
+      }
+      h.crowd.setLift(i, this.dropLift(i));
+      // Your camera, looking down through the fall, levels out after the landing.
+      if (c === me && age > DROP_S * 0.7) h.rig.pitch += (0.12 - h.rig.pitch) * 0.12;
+      if (age >= DROP_S && !this.landed.has(i)) {
+        this.landed.add(i);
+        // Down on one knee's worth of crouch, then up.
+        h.crowd.human(i)?.act("grab");
+        if (c === me) {
+          h.sound.land();
+          h.rig.kick(0.5);
+          h.haptic("heavy");
+        } else h.sound.thud(Math.max(0, 1 - Math.hypot(c.x - me.x, c.z - me.z) / 60));
+      }
+    }
+    for (const i of this.landed) if (!this.drops.has(i)) this.landed.delete(i);
+  }
+  private readonly landed = new Set<number>();
+
   /** v8 (B5): which side of you the rise films from: in front if it's clear (3.6 m, at the knee), else turned
    * 40°, 80° either way, else from behind. */
   private shotDir(m: Match, me: Contestant): number {
@@ -1165,7 +1215,8 @@ export class FfaMode implements GameMode {
     }
     if (h.rig.firstPerson && target === me) h.rig.eyeValid = !!h.crowd.eye(me.index, h.rig.eye);
     // (v6 max, 3.5: a swimmer lies along the water: framed low, as lying down is.)
-    h.rig.update(dt, { x: target.x, z: target.z, y: target.y, stance: target.swim && target.status === "alive" ? 2 : target.stance, ground: target.h });
+    this.dropFrame(m, me);
+    h.rig.update(dt, { x: target.x, z: target.z, y: target.y + this.dropLift(target.index), stance: target.swim && target.status === "alive" ? 2 : target.stance, ground: target.h });
     if (this.powerCam && target === me && rise >= 0) this.powerShot(rise, me);
     this.focus.set(target.x, target.h, target.z);
     this.world.update(dt, this.focus, cam);
