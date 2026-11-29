@@ -41,19 +41,11 @@ import { merge, part } from "./geo";
 import { cdnOn, modelFor } from "../assets/cdn";
 import { newHold, type Hold } from "./human/hold";
 import { BulletMarks } from "./bulletMarks";
+import { FINISH, realGunGeometry, realGunMaterial } from "./gunModels";
 
 /** Rarity colours, Common → Mythic (the HUD's too). */
 export const RARITY_HEX = [0xb9bcc2, 0x3ccf6e, 0x3a9bff, 0xb65cff, 0xffb020, 0xff3b30] as const;
 export const RARITY_CSS = ["#b9bcc2", "#3ccf6e", "#3a9bff", "#b65cff", "#ffb020", "#ff3b30"] as const;
-/** The tint each rarity gives a gun's body (× its grey). */
-const TINT: readonly [number, number, number][] = [
-  [0.62, 0.64, 0.68],
-  [0.42, 0.8, 0.48],
-  [0.36, 0.58, 1.15],
-  [0.78, 0.42, 1.15],
-  [1.7, 1.2, 0.45],
-  [1.35, 0.3, 0.26],
-];
 /** The muzzle in each gun's own space. */
 const MUZZLE: Record<GunKind, [number, number, number]> = {
   pistol: [0, 0.11, 0.21],
@@ -70,95 +62,11 @@ const MAX_TRACERS = 48;
 const MAX_FLASH = 24;
 const MAX_PUFFS = 64;
 
-const BODY = 0x5a5c60;
-const DARK = 0x141516;
-const GRIP = 0x1c1c1a;
 /** A glow strip: drawn bright (its colour goes over 1 and the material lifts it). */
 function glow(g: BufferGeometry): BufferGeometry {
   const c = g.attributes.color.array as Float32Array;
   for (let i = 0; i < c.length; i++) c[i] = 3;
   return g;
-}
-
-export function gunGeometry(k: GunKind): BufferGeometry {
-  const B = (w: number, h: number, d: number, color: number, p: [number, number, number], r: [number, number, number] = [0, 0, 0]) => part(new BoxGeometry(w, h, d), color, { p, r });
-  const C = (r: number, len: number, color: number, p: [number, number, number], seg = 6) => part(new CylinderGeometry(r, r, len, seg), color, { p, r: [Math.PI / 2, 0, 0] });
-  switch (k) {
-    case "rifle":
-      return merge([
-        B(0.04, 0.085, 0.16, GRIP, [0, 0, 0.08]),
-        C(0.014, 0.12, DARK, [0, 0.03, 0.2]),
-        B(0.032, 0.055, 0.2, BODY, [0, 0.012, 0.33]),
-        B(0.036, 0.05, 0.26, BODY, [0, 0.06, 0.36]),
-        B(0.026, 0.12, 0.06, DARK, [0, -0.07, 0.4], [-0.25, 0, 0]),
-        B(0.03, 0.11, 0.04, GRIP, [0, -0.045, 0.29], [0.32, 0, 0]),
-        B(0.045, 0.052, 0.34, BODY, [0, 0.058, 0.66]),
-        B(0.02, 0.008, 0.6, DARK, [0, 0.088, 0.55]),
-        C(0.009, 0.16, DARK, [0, 0.06, 0.9]),
-        C(0.013, 0.05, DARK, [0, 0.06, 0.97]),
-        B(0.026, 0.05, 0.06, GRIP, [0, 0.012, 0.6], [0.5, 0, 0]),
-        B(0.042, 0.05, 0.07, DARK, [0, 0.125, 0.325]),
-        glow(B(0.006, 0.006, 0.3, 0, [0.024, 0.06, 0.66])),
-        glow(B(0.006, 0.006, 0.3, 0, [-0.024, 0.06, 0.66])),
-      ]);
-    case "smg":
-      return merge([
-        B(0.012, 0.05, 0.16, DARK, [0, 0.02, 0.08]),
-        B(0.03, 0.06, 0.012, GRIP, [0, 0, 0.006]),
-        B(0.04, 0.07, 0.24, BODY, [0, 0.04, 0.27]),
-        B(0.026, 0.16, 0.034, DARK, [0, -0.07, 0.34]),
-        B(0.03, 0.1, 0.04, GRIP, [0, -0.035, 0.22], [0.3, 0, 0]),
-        C(0.02, 0.2, DARK, [0, 0.045, 0.49], 8),
-        B(0.034, 0.03, 0.05, DARK, [0, 0.088, 0.26]),
-        glow(B(0.005, 0.005, 0.18, 0, [0.021, 0.05, 0.27])),
-      ]);
-    case "shotgun":
-      return merge([
-        B(0.04, 0.09, 0.26, GRIP, [0, -0.012, 0.13], [0.08, 0, 0]),
-        B(0.044, 0.07, 0.2, BODY, [0, 0.03, 0.34]),
-        C(0.012, 0.5, DARK, [0, 0.055, 0.68]),
-        C(0.012, 0.42, BODY, [0, 0.022, 0.64]),
-        B(0.046, 0.046, 0.17, GRIP, [0, 0.026, 0.6]),
-        B(0.03, 0.06, 0.04, GRIP, [0, -0.01, 0.27], [0.2, 0, 0]),
-        glow(B(0.005, 0.005, 0.16, 0, [0.024, 0.03, 0.34])),
-      ]);
-    case "dmr":
-      return merge([
-        B(0.038, 0.09, 0.22, GRIP, [0, -0.01, 0.09]),
-        B(0.034, 0.065, 0.28, BODY, [0, 0.04, 0.34]),
-        B(0.022, 0.01, 0.45, DARK, [0, 0.08, 0.45]),
-        C(0.02, 0.22, DARK, [0, 0.115, 0.42]),
-        C(0.024, 0.05, GRIP, [0, 0.115, 0.52]),
-        C(0.018, 0.04, GRIP, [0, 0.115, 0.32]),
-        C(0.01, 0.52, DARK, [0, 0.045, 0.88]),
-        C(0.016, 0.08, DARK, [0, 0.045, 1.14]),
-        B(0.026, 0.12, 0.055, DARK, [0, -0.065, 0.38], [-0.2, 0, 0]),
-        B(0.03, 0.11, 0.04, GRIP, [0, -0.045, 0.28], [0.32, 0, 0]),
-        B(0.036, 0.045, 0.32, BODY, [0, 0.04, 0.65]),
-        glow(B(0.005, 0.005, 0.25, 0, [0.02, 0.04, 0.65])),
-        glow(B(0.005, 0.005, 0.25, 0, [-0.02, 0.04, 0.65])),
-      ]);
-    case "lmg":
-      return merge([
-        B(0.044, 0.11, 0.2, GRIP, [0, 0.01, 0.1]),
-        B(0.048, 0.09, 0.32, BODY, [0, 0.05, 0.36]),
-        B(0.034, 0.12, 0.044, GRIP, [0, -0.05, 0.26], [0.35, 0, 0]),
-        C(0.055, 0.09, DARK, [0, -0.07, 0.42], 10),
-        C(0.016, 0.46, DARK, [0, 0.055, 0.74]),
-        B(0.018, 0.06, 0.14, DARK, [0, 0.13, 0.44], [0.1, 0, 0]),
-        C(0.02, 0.06, DARK, [0, 0.055, 0.96]),
-        B(0.052, 0.055, 0.3, BODY, [0, 0.055, 0.62]),
-        glow(B(0.006, 0.006, 0.26, 0, [0.028, 0.06, 0.62])),
-        glow(B(0.006, 0.006, 0.26, 0, [-0.028, 0.06, 0.62])),
-      ]);
-    default:
-      return merge([
-        B(0.028, 0.032, 0.19, BODY, [0, 0.11, 0.1]),
-        B(0.026, 0.026, 0.15, GRIP, [0, 0.08, 0.1]),
-        B(0.026, 0.11, 0.045, GRIP, [0, 0.025, 0.03], [0.22, 0, 0]),
-        glow(B(0.004, 0.004, 0.003, 0, [0, 0.13, 0.19])),
-      ]);
-  }
 }
 
 function ammoGeometry(): BufferGeometry {
@@ -377,8 +285,9 @@ export class GunsView {
   myAiming = false;
 
   constructor(private readonly o: GunsViewOpts) {
-    const mat = gunMaterial(o.tier);
-    this.guns = GUN_KINDS.map((k) => this.inst(gunGeometry(k), mat, 40, true));
+    // v9: the modelled guns (gunModels.ts), in their rarity's finish.
+    const mat = realGunMaterial(o.tier);
+    this.guns = GUN_KINDS.map((k) => this.inst(realGunGeometry(k, o.tier), mat, 40, true));
     const lit = o.tier === 0 ? new MeshLambertMaterial({ vertexColors: true }) : new MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.8 });
     this.ammo = this.inst(ammoGeometry(), lit, 48);
     // Its own material: the guns' carries instance colours, and one material on both kinds of mesh makes three.js re-pick its program every draw.
@@ -581,7 +490,7 @@ export class GunsView {
     // (One per gun kind: four here once left the marksman rifle and the machine gun undrawn.)
     const counts = this.counts.fill(0);
     let pillars = 0;
-    const tintOf = (r: number) => _c.setRGB(...TINT[Math.max(0, Math.min(5, r))]);
+    const tintOf = (r: number) => _c.setRGB(...FINISH[Math.max(0, Math.min(5, r))]);
 
     // The guns in everyone's hands.
     this.myMuzzleOk = false;
