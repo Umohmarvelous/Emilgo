@@ -1,7 +1,7 @@
 // Dev only: the operator bake viewer (dev/operator/index.html). Orbit, views, poses, layer toggles,
 // wireframe, and the live triangle / bone / draw numbers. ?view=front|side|back|face|hands&pose=..&wire=1
 import {
-  ACESFilmicToneMapping, Bone, Euler, CanvasTexture, CircleGeometry, Color, DirectionalLight, HemisphereLight, Mesh, MeshPhysicalMaterial,
+  ACESFilmicToneMapping, Bone, BufferGeometry, Euler, CanvasTexture, CircleGeometry, Color, DirectionalLight, HemisphereLight, Mesh, MeshPhysicalMaterial,
   MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator, Quaternion, Scene, Skeleton, SkeletonHelper,
   SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, type Material,
 } from "three";
@@ -11,7 +11,7 @@ import { BONES, PARENT, type BoneName } from "../../src/world/human/skeleton";
 import { REST } from "./lib/sdf";
 import { MATS, buildForm, merge, type Mat } from "./lib/form";
 import { unpackForm } from "./lib/pack";
-import { makeMaterials } from "./lib/materials";
+import { UNI, makeMaterials } from "./lib/materials";
 
 const q = new URLSearchParams(location.search);
 const STEPS: [string, "done" | "now" | ""][] = [
@@ -19,9 +19,9 @@ const STEPS: [string, "done" | "now" | ""][] = [
   ["Outfit-as-body form (suit, gloves, boots, shaved head)", "done"],
   ["Suit materials: leather, stitching, chevron weave", "done"],
   ["Armour: neck rings, pauldrons, vambraces, belt, flaps", "done"],
-  ["Head detail, eyes, veil", "now"],
-  ["Spear and guard pose", ""],
-  ["Bake: glb, LODs, budgets", ""],
+  ["Head detail, eyes, veil", "done"],
+  ["Spear and guard pose", "done"],
+  ["Bake: glb, LODs, budgets", "done"],
 ];
 
 // ── Renderer, scene ──────────────────────────────────────────────────────────
@@ -83,18 +83,24 @@ const MAT: Record<Mat, Material> = makeMaterials();
 
 // ── Build ────────────────────────────────────────────────────────────────────
 const t0 = performance.now();
-let geometry, tris: Record<string, number>;
-const baked = q.get("live") === "1" ? null : await fetch(new URL("./out/form.json", import.meta.url).href)
-  .then((r) => (r.ok ? r.json() : null))
-  .then((j: { bin: string } | null) => (j ? Uint8Array.from(atob(j.bin), (c) => c.charCodeAt(0)).buffer : null))
-  .catch(() => null);
-if (baked) {
-  const u = unpackForm(baked);
-  geometry = u.geometry;
-  tris = u.meta.tris;
-} else {
-  ({ geometry, tris } = merge(await buildForm(Number(q.get("q") ?? 1))));
+let geometry: BufferGeometry, tris: Record<string, number>;
+const LOD_FILES: Record<string, string> = {
+  hero: new URL("./out/form-hero.json", import.meta.url).href,
+  lod0: new URL("./out/form-lod0.json", import.meta.url).href,
+  lod1: new URL("./out/form-lod1.json", import.meta.url).href,
+  lod2: new URL("./out/form-lod2.json", import.meta.url).href,
+};
+const LOD_NOTE: Record<string, string> = { hero: "lobby, MVP", lod0: "in game, near", lod1: "in game, 8–20 m", lod2: "in game, 20–45 m" };
+let lod = q.get("lod") ?? "hero";
+async function loadLod(name: string): Promise<{ geometry: BufferGeometry; tris: Record<string, number> } | null> {
+  const j = await fetch(LOD_FILES[name]).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!j) return null;
+  const u = unpackForm(Uint8Array.from(atob(j.bin), (c) => c.charCodeAt(0)).buffer);
+  return { geometry: u.geometry, tris: u.meta.tris };
 }
+const baked = q.get("live") === "1" ? null : await loadLod(lod);
+if (baked) ({ geometry, tris } = baked);
+else ({ geometry, tris } = merge(await buildForm(Number(q.get("q") ?? 0.72))));
 const buildMs = performance.now() - t0;
 const mesh = new SkinnedMesh(geometry, MATS.map((m) => MAT[m]));
 mesh.castShadow = mesh.receiveShadow = true;
@@ -108,21 +114,32 @@ scene.add(helper);
 // ── Poses (rotations about the game's conventions: −X swings a limb forward) ─
 // metal needs something to reflect: a brighter environment for the rigid pieces only is not possible
 // per material in three, so the room stays and the key/rim carry the highlights.
+// the right hand closed round the spear's grip (curl about Z toward the palm), the thumb over
+const GRIP_R: Partial<Record<BoneName, [number, number, number]>> = {
+  index1R: [0, 0, 1.35], index2R: [0, 0, 1.45], index3R: [0, 0, 0.9],
+  middle1R: [0, 0, 1.4], middle2R: [0, 0, 1.5], middle3R: [0, 0, 0.9],
+  ring1R: [0, 0, 1.45], ring2R: [0, 0, 1.5], ring3R: [0, 0, 0.85],
+  pinky1R: [0, 0, 1.5], pinky2R: [0, 0, 1.4], pinky3R: [0, 0, 0.8],
+  thumb1R: [0.2, -0.5, 0.7], thumb2R: [0, 0, 0.6], thumb3R: [0, 0, 0.4],
+};
 const POSES: Record<string, Partial<Record<BoneName, [number, number, number]>>> = {
-  stand: {},
+  // the spear stood upright, the forearm level, the fist's grip turned vertical
+  stand: { ...GRIP_R, upperArmR: [-0.12, 0, 0.06], foreArmR: [-1.42, 0, 0], handR: [-0.06, 0, 0], head: [0.02, -0.05, 0] },
   guard: {
-    upperArmR: [-0.35, 0, 0.12], foreArmR: [-1.25, 0, 0], handR: [0, 0, 0.1],
-    upperArmL: [-0.15, 0, -0.05], foreArmL: [-0.5, 0.0, 0],
-    thighL: [-0.15, 0, 0.04], shinL: [0.25, 0, 0], footL: [-0.1, 0, 0],
-    thighR: [0.12, 0, -0.06], shinR: [0.12, 0, 0],
-    spine: [0.04, -0.15, 0], chest: [0.02, -0.1, 0], head: [0.04, 0.22, 0],
+    ...GRIP_R,
+    upperArmR: [-0.55, -0.2, 0.25], foreArmR: [-0.5, 0, 0], handR: [0.55, 0, 0],
+    upperArmL: [-0.5, 0.2, -0.2], foreArmL: [-1.1, 0.0, 0],
+    thighL: [-0.35, 0, 0.06], shinL: [0.35, 0, 0], footL: [0.0, 0, 0],
+    thighR: [0.22, 0, -0.08], shinR: [0.2, 0, 0],
+    spine: [0.06, 0.25, 0], chest: [0.04, 0.15, 0], head: [0.04, -0.35, 0],
   },
   stride: {
+    ...GRIP_R,
     thighL: [-0.55, 0, 0], shinL: [0.6, 0, 0], thighR: [0.35, 0, 0], shinR: [0.25, 0, 0], footR: [-0.2, 0, 0],
-    upperArmL: [0.4, 0, -0.05], upperArmR: [-0.45, 0, 0.05], foreArmR: [-0.6, 0, 0], foreArmL: [-0.2, 0, 0],
+    upperArmL: [0.4, 0, -0.05], upperArmR: [-0.3, 0, 0.05], foreArmR: [-1.2, 0, 0], foreArmL: [-0.2, 0, 0],
     spine: [0.06, 0.1, 0], chest: [0, 0.08, 0],
   },
-  reach: { upperArmR: [-1.5, 0, 0.1], foreArmR: [-0.2, 0, 0], upperArmL: [0, 0, -1.2], foreArmL: [-0.3, 0, 0], head: [-0.1, 0, 0] },
+  bind: {},
 };
 let pose = q.get("pose") ?? "stand";
 function applyPose(name: string): void {
@@ -134,11 +151,14 @@ function applyPose(name: string): void {
 
 // ── Views ────────────────────────────────────────────────────────────────────
 const VIEWS: Record<string, [Vector3, Vector3, number]> = {
-  front: [new Vector3(0, 1.0, 4.2), new Vector3(0, 0.92, 0), 30],
-  three: [new Vector3(1.7, 1.3, 3.6), new Vector3(0, 0.92, 0), 30],
-  side: [new Vector3(4.2, 1.0, 0), new Vector3(0, 0.92, 0), 30],
-  back: [new Vector3(-0.8, 1.2, -4.0), new Vector3(0, 0.92, 0), 30],
+  front: [new Vector3(0, 1.15, 5.0), new Vector3(0, 1.08, 0), 30],
+  three: [new Vector3(2.1, 1.4, 4.4), new Vector3(0, 1.08, 0), 30],
+  side: [new Vector3(5.0, 1.15, 0), new Vector3(0, 1.08, 0), 30],
+  back: [new Vector3(-1.0, 1.3, -4.8), new Vector3(0, 1.08, 0), 30],
+  hero: [new Vector3(0.9, 0.55, 2.6), new Vector3(0, 1.2, 0), 38],
+  grip: [new Vector3(-0.55, 1.15, 0.75), new Vector3(-0.2, 1.0, 0.25), 30],
   face: [new Vector3(0.22, 1.62, 0.75), new Vector3(0, 1.56, 0), 28],
+  profile: [new Vector3(0.8, 1.6, 0.1), new Vector3(0, 1.56, 0), 28],
   torso: [new Vector3(0.5, 1.3, 1.6), new Vector3(0, 1.18, 0), 30],
   hands: [new Vector3(0.75, 0.85, 0.7), new Vector3(0.2, 0.8, 0), 30],
   feet: [new Vector3(0.6, 0.35, 0.9), new Vector3(0, 0.12, 0.05), 30],
@@ -167,12 +187,32 @@ for (const n of Object.keys(POSES)) {
   b.onclick = () => applyPose(n);
   el("poses").append(b);
 }
+for (const n of Object.keys(LOD_FILES)) {
+  const b = document.createElement("button");
+  b.textContent = n;
+  b.title = LOD_NOTE[n];
+  b.onclick = async () => {
+    const r = await loadLod(n);
+    if (!r) return;
+    lod = n;
+    mesh.geometry.dispose();
+    mesh.geometry = r.geometry;
+    geometry = r.geometry;
+    tris = r.tris;
+    document.querySelectorAll("#lods button").forEach((x) => x.classList.toggle("on", x.textContent === n));
+    stats();
+  };
+  b.classList.toggle("on", n === lod);
+  el("lods").append(b);
+}
 let turn = q.get("turn") === "1";
 const toggles: [string, boolean, (on: boolean) => void][] = [
   ["Turntable", turn, (on) => (turn = on)],
   ["Wireframe", q.get("wire") === "1", (on) => MATS.forEach((m) => ((MAT[m] as MeshStandardMaterial).wireframe = on))],
   ["Skeleton (57 game bones)", q.get("bones") === "1", (on) => (helper.visible = on)],
-  ...MATS.map((m) => [`Layer: ${m}`, true, (on: boolean) => (MAT[m].visible = on)] as [string, boolean, (on: boolean) => void]),
+  ["Uli face paint", true, (on) => (UNI.uPaint.value = on ? 1 : 0)],
+  ["Paint glows (mythic)", q.get("glow") === "1", (on) => (UNI.uGlow.value = on ? 2.5 : 0)],
+  ...MATS.map((m) => [`Layer: ${m}`, q.get(`hide`)?.split(",").includes(m) ? false : true, (on: boolean) => (MAT[m].visible = on)] as [string, boolean, (on: boolean) => void]),
 ];
 for (const [label, on, fn] of toggles) {
   const l = document.createElement("label");
@@ -186,10 +226,11 @@ for (const [label, on, fn] of toggles) {
 }
 el("toggle").onclick = () => el("ui").classList.toggle("min");
 
-const total = Object.values(tris).reduce((a, b) => a + b, 0);
-const byMat = MATS.map((m, i) => [m, geometry.groups.filter((g) => g.materialIndex === i).reduce((a, g) => a + g.count / 3, 0)] as const);
 function stats(): void {
+  const total = geometry.index!.count / 3;
+  const byMat = MATS.map((m, i) => [m, geometry.groups.filter((g) => g.materialIndex === i).reduce((a, g) => a + g.count / 3, 0)] as const).filter(([, n]) => n > 0);
   el("stats").innerHTML = [
+    ["Detail level", `${lod} (${LOD_NOTE[lod] ?? "live"})`],
     ["Triangles", total.toLocaleString()],
     ...byMat.map(([m, n]) => [`· ${m}`, n.toLocaleString()]),
     ["Vertices", (geometry.attributes.position.count).toLocaleString()],

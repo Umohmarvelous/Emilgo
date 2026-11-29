@@ -171,7 +171,36 @@ export const head: Field = (x, y, z) => {
   d = smin(d, ell(x, y, z, [0, hy - 0.061, 0.08], [0.019, 0.0075, 0.01]), 0.007);
   // neck into the rings
   d = smin(d, cone(x, y, z, [0, hy - 0.05, -0.018], [0, P.neckBaseY - 0.02, -0.012], 0.047, 0.052), 0.03);
+  // the ears
+  d = smin(d, ear(ax, y, z), 0.005);
   return d;
+};
+
+/** An ear (the left; mirror x): a thin shell flaring back from the skull, a rolled helix rim round
+ *  its edge, the bowl of the concha carved in, a soft lobe. */
+function ear(x: number, y: number, z: number): number {
+  const hy = P.headY;
+  const c: Vec = [0.071, hy - 0.006, -0.014];
+  // the ear's frame: turned ~22° out at the back, tilted ~12° back at the top
+  const a = 0.38, t = 0.21;
+  let px = x - c[0], py = y - c[1], pz = z - c[2];
+  [px, pz] = [px * Math.cos(a) - pz * Math.sin(a), px * Math.sin(a) + pz * Math.cos(a)];
+  [py, pz] = [py * Math.cos(t) - pz * Math.sin(t), py * Math.sin(t) + pz * Math.cos(t)];
+  // in-plane: py up, pz back; px out of the plane
+  const A = 0.029, B = 0.0175;
+  const q = Math.hypot(py / A, (pz + 0.002) / B);
+  const plate = Math.max(Math.abs(px - 0.002) - 0.0035, (q - 1) * Math.min(A, B));
+  const ringD = (q - 0.93) * Math.min(A, B);
+  const helix = Math.hypot(ringD, px - 0.0045) - 0.0032 * (0.75 + 0.25 * smooth01((py + A) / (2 * A)));
+  let d = smin(plate, helix, 0.003);
+  d = smin(d, ell(px, py, pz, [0.002, -A * 0.92, 0.003], [0.0055, 0.009, 0.0075]), 0.004); // lobe
+  d = ssub(d, ell(px, py, pz, [0.008, -0.004, -0.001], [0.0065, 0.012, 0.0085]), 0.003); // concha
+  d = smin(d, ell(px, py, pz, [-0.004, -0.004, -0.006], [0.006, 0.012, 0.006]), 0.004); // root into the skull
+  return d;
+}
+const smooth01 = (t: number) => {
+  const k = Math.min(1, Math.max(0, t));
+  return k * k * (3 - 2 * k);
 };
 
 export const EYES: Vec[] = [

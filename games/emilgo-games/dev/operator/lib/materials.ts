@@ -3,13 +3,14 @@
 // MeshPhysicalMaterial with a surface function injected: colour, roughness, metalness, and a
 // height whose screen derivatives bend the normal (no texture seams, sharp in close-ups). For the
 // game these get baked to maps (step 7).
-import { CanvasTexture, Color, MeshPhysicalMaterial, SRGBColorSpace, Vector3, type Material } from "three";
+import { CanvasTexture, Color, DoubleSide, MeshPhysicalMaterial, SRGBColorSpace, Vector3, type Material } from "three";
 import { EYES, P, REST } from "./sdf";
 import type { Mat } from "./form";
 
 const COMMON = /* glsl */ `
 varying vec3 vBind; varying float vZone; varying vec2 vUvM;
-float gH; vec3 gCol; float gRough; float gMetal;
+float gH; vec3 gCol; float gRough; float gMetal; float gEmit = 0.0; float gAlpha = 1.0;
+uniform float uPaint; uniform float uGlow; uniform vec3 uCore;
 float hash3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vnoise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash3(i), hash3(i+vec3(1,0,0)), f.x), mix(hash3(i+vec3(0,1,0)), hash3(i+vec3(1,1,0)), f.x), f.y),
@@ -142,12 +143,24 @@ const SURF: Record<string, string> = {
   float brow = (1.0 - smoothstep(browW*0.6, browW, abs(b.y - arch)))*smoothstep(0.011, 0.016, ax)*(1.0 - smoothstep(0.047, 0.053, ax))*step(0.05, b.z);
   float strand = smoothstep(0.35, 0.65, vnoise(vec3(b.x*420.0, b.y*2600.0, b.z*420.0)));
   gCol = mix(gCol, vec3(0.006, 0.0045, 0.004), brow*(0.55 + 0.45*strand));
+  // uli in white nzu chalk: a row of dots arching above each brow, three down the brow's centre,
+  // a fine line along each temple; matte. (uPaint scales it; the mythic levels make it glow.)
+  float above = b.y - (arch + 0.0105 - 0.004*smoothstep(0.03, 0.06, ax));
+  float dl = fract(ax/0.0058 + 0.5) - 0.5;
+  float dotRow = (1.0 - smoothstep(0.0012, 0.0018, length(vec2(dl*0.0058, above))))*smoothstep(0.008, 0.012, ax)*(1.0 - smoothstep(0.05, 0.054, ax))*step(0.05, b.z);
+  float mid = 0.0;
+  for (int k = 0; k < 3; k++) mid = max(mid, 1.0 - smoothstep(0.0011, 0.0017, length(vec2(b.x, b.y - (HY + 0.032 + float(k)*0.0055)))));
+  mid *= step(0.06, b.z);
+  float temple = line(length(vec2(ax - 0.058, (b.y - (HY + 0.01))*0.7)) - 0.012, 0.0006)*step(0.0, b.z)*step(HY - 0.004, b.y)*(1.0 - step(HY + 0.03, b.y));
+  float uli = max(dotRow, mid)*uPaint;
+  gCol = mix(gCol, vec3(0.62, 0.6, 0.56), uli*0.9);
+  gEmit = uli;
   // lips (under the veil)
   float lip = smoothstep(0.012, 0.004, length(vec2(b.x*0.45, b.y - (HY - 0.056))))*step(0.07, b.z);
   gCol = mix(gCol, gCol*vec3(0.75, 0.6, 0.6), lip);
   float pores = (vnoise(b*1500.0) - 0.5)*fade(b.x*1500.0);
   float tz = smoothstep(0.025, 0.0, ax)*smoothstep(HY - 0.04, HY + 0.02, b.y);
-  gRough = 0.5 - 0.1*tz + pores*0.12 - 0.05*brow + 0.06*scalp;
+  gRough = 0.5 - 0.1*tz + pores*0.12 - 0.05*brow + 0.06*scalp + 0.35*uli;
   gMetal = 0.0;
   gH = pores*0.25 + (fbm3(b*240.0) - 0.5)*0.25 + dotv*scalp*0.1 + brow*strand*0.15;
   `,
@@ -242,20 +255,73 @@ const SURF: Record<string, string> = {
   gMetal = 0.0;
   gH = g*0.4 - tool*0.6 - tool2*0.4 + hem*0.3;
   `,
+  // the veil: strands of seed beads (pearl white, gold every fifth) on fine threads, a gold bead
+  // band along the top, the hem beaded denser in gold chevrons; gaps cut out
+  veil: /* glsl */ `
+  float U = vUvM.x, V = vUvM.y;
+  float sp = 0.0027, bl = 0.0029;
+  float sU = U/sp;
+  float si = floor(sU);
+  float su = fract(sU) - 0.5;
+  float vv = V/bl + hash3(vec3(si, 1.0, 7.0))*0.6;
+  float bi = floor(vv);
+  float bv = fract(vv) - 0.5;
+  float bead = 1.0 - smoothstep(0.32, 0.42, length(vec2(su*1.1, bv)));
+  float thread = (1.0 - smoothstep(0.05, 0.1, abs(su)));
+  float band = 1.0 - step(0.007, V);
+  float far = smoothstep(0.35, 0.8, fwidth(sU));
+  float cov = max(max(bead, thread*0.6), band);
+  float hashv = hash3(vec3(gl_FragCoord.xy, 3.0));
+  gAlpha = mix(smoothstep(0.35, 0.65, cov), 0.55, far);
+  bool gold = mod(bi, 5.0) < 0.5 || band > 0.5;
+  float chev = step(abs(fract((V + abs(U - 0.13)*0.6)/0.012) - 0.5), 0.18)*smoothstep(0.075, 0.085, V);
+  gold = gold || chev > 0.5;
+  gCol = gold ? vec3(0.85, 0.56, 0.18) : vec3(0.8, 0.77, 0.72);
+  gCol *= 0.7 + 0.45*max(bead, band);
+  gMetal = gold ? 0.75 : 0.0;
+  gRough = gold ? 0.25 : 0.18;
+  gH = bead*0.8;
+  `,
+  // the spear's shaft: ebony, a long fine grain, oiled
+  wood: /* glsl */ `
+  vec3 b = vBind;
+  float gr = fbm3(vec3(b.x*900.0, b.y*900.0, b.z*14.0));
+  float rings = 0.5 + 0.5*sin(gr*18.0);
+  gCol = mix(vec3(0.018, 0.009, 0.005), vec3(0.06, 0.03, 0.014), rings*0.6 + gr*0.3);
+  gRough = 0.36 + 0.12*gr;
+  gMetal = 0.0;
+  gH = rings*0.25;
+  `,
+  // the blade: dark forged iron, hammer marks, the edges ground bright
+  iron: /* glsl */ `
+  vec3 b = vBind;
+  float across = abs(vUvM.x - 0.04);
+  float hw = 0.034*pow(sin(3.14159*pow(clamp(vUvM.y/0.4, 0.0, 1.0), 0.72)), 0.9) + 0.0015;
+  float edge = smoothstep(hw - 0.009, hw - 0.004, across);
+  float hm = vnoise(b*380.0) + 0.5*vnoise(b*900.0);
+  gCol = mix(vec3(0.05, 0.048, 0.046)*(0.7 + 0.5*hm), vec3(0.62, 0.62, 0.6), edge);
+  gRough = mix(0.45 + 0.1*hm, 0.16, edge);
+  gMetal = 1.0;
+  gH = hm*0.35*(1.0 - edge);
+  `,
 };
 
 function inject(m: MeshPhysicalMaterial, body: string): MeshPhysicalMaterial {
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPaint = UNI.uPaint;
+    sh.uniforms.uGlow = UNI.uGlow;
+    sh.uniforms.uCore = UNI.uCore;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float zone; varying vec3 vBind; varying float vZone; varying vec2 vUvM;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = position; vZone = zone; vUvM = uv;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", "#include <common>\n" + COMMON)
-      .replace("#include <color_fragment>", "#include <color_fragment>\n{" + body + "}\ndiffuseColor.rgb = gCol;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\n{" + body + "}\ndiffuseColor.rgb = gCol;\n#ifdef A2C\ndiffuseColor.a = gAlpha;\n#else\nif (gAlpha < 0.5) discard;\n#endif")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += uCore * gEmit * uGlow;")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = clamp(gRough, 0.04, 1.0);")
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = gMetal;")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = perturbH(-vViewPosition, normal, vec2(dFdx(gH), dFdy(gH))*BUMP, faceDirection);");
-    sh.fragmentShader = "#define BUMP " + (m.userData.bump ?? 1).toFixed(2) + "\n" + sh.fragmentShader;
+    sh.fragmentShader = "#define BUMP " + (m.userData.bump ?? 1).toFixed(2) + "\n" + (m.alphaToCoverage ? "#define A2C\n" : "") + sh.fragmentShader;
   };
   m.customProgramCacheKey = () => body.length + ":" + m.userData.bump;
   return m;
@@ -303,6 +369,9 @@ function eyeTex(): CanvasTexture {
   return t;
 }
 
+/** Shared knobs: uli paint on/off, glow strength (the mythic levels), the core's colour. */
+export const UNI = { uPaint: { value: 1 }, uGlow: { value: 0 }, uCore: { value: new Color(0xffd27a) } };
+
 export function makeMaterials(): Record<Mat, Material> {
   const suit = inject(new MeshPhysicalMaterial({ sheen: 0.12, sheenColor: new Color(0x3a1410), sheenRoughness: 0.5, clearcoat: 0.05, clearcoatRoughness: 0.55, specularIntensity: 0.6 }), SURF.suit);
   const skin = inject(new MeshPhysicalMaterial({ sheen: 0.18, sheenColor: new Color(0x6a4030), sheenRoughness: 0.6, specularIntensity: 0.5, clearcoat: 0.06, clearcoatRoughness: 0.45 }), SURF.skin);
@@ -316,7 +385,11 @@ export function makeMaterials(): Record<Mat, Material> {
   const beads = inject(new MeshPhysicalMaterial({ clearcoat: 0.6, clearcoatRoughness: 0.15 }), SURF.beads);
   beads.userData.bump = 1.6;
   const flap = inject(new MeshPhysicalMaterial({ sheen: 0.1, sheenColor: new Color(0x4a2a14), specularIntensity: 0.55 }), SURF.flap);
-  return { suit, skin, glove, boot, eye, gold, bronze, strap, beads, flap };
+  const veil = inject(new MeshPhysicalMaterial({ side: DoubleSide, clearcoat: 0.5, clearcoatRoughness: 0.1, alphaToCoverage: true }), SURF.veil);
+  veil.userData.bump = 1.2;
+  const wood = inject(new MeshPhysicalMaterial({ clearcoat: 0.15, clearcoatRoughness: 0.4, specularIntensity: 0.5 }), SURF.wood);
+  const iron = inject(new MeshPhysicalMaterial({ metalness: 1 }), SURF.iron);
+  return { suit, skin, glove, boot, eye, gold, bronze, strap, beads, flap, veil, wood, iron };
 }
 
 export const _v = new Vector3();

@@ -9,8 +9,8 @@ import { BufferGeometry, Float32BufferAttribute, Uint16BufferAttribute, Uint32Bu
 import { BONE_INDEX, BONES, type BoneName } from "../../../src/world/human/skeleton";
 import { EYES, EYE_R, HEAD_C, P, REST, armField, cone, ell, footField, grad, head, legField, lerp3, shaftField, smin, torso, v, type Field, type Vec } from "./sdf";
 
-export type Mat = "suit" | "skin" | "glove" | "boot" | "eye" | "gold" | "bronze" | "strap" | "beads" | "flap";
-export const MATS: Mat[] = ["suit", "skin", "glove", "boot", "eye", "gold", "bronze", "strap", "beads", "flap"];
+export type Mat = "suit" | "skin" | "glove" | "boot" | "eye" | "gold" | "bronze" | "strap" | "beads" | "flap" | "veil" | "wood" | "iron";
+export const MATS: Mat[] = ["suit", "skin", "glove", "boot", "eye", "gold", "bronze", "strap", "beads", "flap", "veil", "wood", "iron"];
 
 export type W = [BoneName, number][];
 
@@ -337,7 +337,7 @@ export async function buildForm(q = 1): Promise<Part[]> {
     parts.push(await bootFoot(s, q));
     parts.push(...hand(s, q));
   }
-  parts.push(await headPart(q), ...eyes(q));
+  parts.push(await headPart(q), ...eyes(q), veil(q));
   parts.push(...buildArmour(q));
   return parts;
 }
@@ -349,7 +349,7 @@ async function bootFoot(s: 1 | -1, q: number): Promise<Part> {
   const foot = footField(s), shaft = shaftField(s);
   const top = 0.15;
   const f: Field = (x, y, z) => Math.max(Math.min(foot(x, y, z), Math.max(shaft(x, y, z) + 0.003, y - top)), -y, y - top);
-  const net = await surfaceNet(f, [A[0] - 0.07, -0.004, A[2] - 0.1], [A[0] + 0.07, top + 0.004, A[2] + 0.24], 0.0016 / Math.sqrt(q), Math.round(5000 * q));
+  const net = await surfaceNet(f, [A[0] - 0.07, -0.004, A[2] - 0.1], [A[0] + 0.07, top + 0.004, A[2] + 0.24], 0.0016 / Math.sqrt(Math.min(1, q * 1.4)), Math.round(4200 * Math.pow(q, 1.6)), Math.min(0.03, 0.0003 / (q * q)));
   const pt = newPart(`boot${L}`, "boot");
   for (let i = 0; i < net.pos.length / 3; i++) {
     const p: Vec = [net.pos[i * 3], net.pos[i * 3 + 1], net.pos[i * 3 + 2]];
@@ -429,7 +429,7 @@ async function headPart(q: number): Promise<Part> {
   const pt = newPart("head", "skin");
   const cut = P.neckBaseY - 0.03;
   const f: Field = (x, y, z) => Math.max(head(x, y, z), cut - y);
-  const net = await surfaceNet(f, [-0.09, cut - 0.006, -0.125], [0.09, P.headY + 0.125, 0.125], 0.0013 / Math.sqrt(q), Math.round(30000 * q));
+  const net = await surfaceNet(f, [-0.09, cut - 0.006, -0.125], [0.09, P.headY + 0.125, 0.125], 0.0013 / Math.sqrt(Math.min(1, q * 1.4)), Math.round(32000 * Math.pow(q, 1.6)), Math.min(0.03, 0.0003 / (q * q)));
   for (let i = 0; i < net.pos.length / 3; i++) {
     const p: Vec = [net.pos[i * 3], net.pos[i * 3 + 1], net.pos[i * 3 + 2]];
     const d = nrm(sub(p, HEAD_C));
@@ -459,6 +459,58 @@ function eyes(q: number): Part[] {
       }
     return pt;
   });
+}
+
+/** The veil: strands of seed beads hung from a beaded band just under the eyes, ear to ear,
+ *  falling over the nose and chin to the neck rings (a single sheet; the strands are cut in the
+ *  shader). Each column hangs from the face's most forward point above it. */
+function veil(q: number): Part {
+  const pt = newPart("veil", "veil");
+  pt.zone = 13;
+  const hy = P.headY;
+  const nu = Math.round(72 * q), nv = Math.round(40 * q);
+  const half = 1.42;
+  const cols: Vec[][] = [];
+  for (let i = 0; i <= nu; i++) {
+    const ph = (i / nu - 0.5) * 2 * half;
+    const d: Vec = [Math.sin(ph), 0, Math.cos(ph)];
+    const e = Math.abs(ph) / half;
+    const yTop = hy - 0.006 + 0.004 * e * e;
+    const yBot = hy - 0.135 + 0.06 * Math.pow(e, 1.5);
+    let r = 0;
+    const col: Vec[] = [];
+    for (let j = 0; j <= nv; j++) {
+      const y = yTop + (yBot - yTop) * (j / nv);
+      const c: Vec = [0, y, -0.006];
+      const surf = cast(head, c, d, 0.25) + 0.0035;
+      r = j === 0 ? surf : Math.max(surf, r - 0.0006);
+      col.push(mad(c, d, r));
+    }
+    cols.push(col);
+  }
+  // UVs in metres: across along the top band, down along each column
+  const across: number[] = [0];
+  for (let i = 1; i <= nu; i++) across.push(across[i - 1] + len(sub(cols[i][0], cols[i - 1][0])));
+  for (let i = 0; i <= nu; i++) {
+    let down = 0;
+    for (let j = 0; j <= nv; j++) {
+      if (j) down += len(sub(cols[i][j], cols[i][j - 1]));
+      const p = cols[i][j];
+      const tU = sub(cols[Math.min(nu, i + 1)][j], cols[Math.max(0, i - 1)][j]);
+      const tV = sub(cols[i][Math.min(nv, j + 1)], cols[i][Math.max(0, j - 1)]);
+      let n = nrm(cross(tV, tU));
+      if (dot(n, sub(p, [0, p[1], 0])) < 0) n = [-n[0], -n[1], -n[2]];
+      const w: W = [["head", 1 - 0.5 * smooth(0.0, 1.0, j / nv)], ["neck", 0.5 * smooth(0.0, 1.0, j / nv)]];
+      pushV(pt, p, n, [across[i], down], w);
+    }
+  }
+  const stride = nv + 1;
+  for (let i = 0; i < nu; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * stride + j, b = a + stride, c = a + 1, d = b + 1;
+      pt.idx.push(a, b, c, b, d, c);
+    }
+  return pt;
 }
 
 /** Merge parts into one geometry, a group per material (MATS order). */

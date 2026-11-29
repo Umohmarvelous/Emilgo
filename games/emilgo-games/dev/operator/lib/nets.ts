@@ -10,7 +10,7 @@ export interface NetMesh {
   idx: Uint32Array;
 }
 
-export async function surfaceNet(f: Field, lo: Vec, hi: Vec, cell: number, targetTris: number): Promise<NetMesh> {
+export async function surfaceNet(f: Field, lo: Vec, hi: Vec, cell: number, targetTris: number, maxError = 0.0004): Promise<NetMesh> {
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
   const val = new Float32Array(nx * ny * nz);
   const id = (i: number, j: number, k: number) => i + nx * (j + ny * k);
@@ -78,7 +78,7 @@ export async function surfaceNet(f: Field, lo: Vec, hi: Vec, cell: number, targe
   const P32 = new Float32Array(pos);
   let I32 = new Uint32Array(idx);
   if (I32.length / 3 > targetTris) {
-    const [out] = MeshoptSimplifier.simplify(I32, P32, 3, targetTris * 3, 0.0004, ["LockBorder"]);
+    const [out] = MeshoptSimplifier.simplify(I32, P32, 3, targetTris * 3, maxError, ["LockBorder"]);
     I32 = out;
   }
   // compact
