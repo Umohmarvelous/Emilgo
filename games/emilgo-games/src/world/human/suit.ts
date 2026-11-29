@@ -127,6 +127,9 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
     eyeHalf: { value: new Vector2(Math.abs(eyeL.x - eyeR.x) * 0.5 + 0.024, 0.0145) },
     // v5 (3.2): growth, 0 … 3: the eyes burn red, then red veins open in a darker suit.
     fierce: { value: 0 },
+    // v9: the mythic operator's veins through the suit (stage 2 and up), in the core's colour.
+    veinOn: { value: 0 },
+    veinC: { value: new Color(0.2, 0.7, 1) },
     // v6 max: the solo Squad Disguise's camouflage (0 … 1), and the effects' clock (set only while one runs).
     camo: { value: 0 },
     fxTime: { value: 0 },
@@ -157,7 +160,7 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
         "#include <common>",
         `#include <common>
         flat varying int vReg; varying float vRS, vRS2; varying vec3 vBind; varying vec3 vBindN; varying vec4 vPal; varying float vAcc; varying vec2 vLimb;
-        uniform sampler2D weaveMap; uniform vec3 skinCol, bandCol, eyeC, suitA, suitB; uniform vec2 eyeHalf; uniform int design; uniform float fierce; uniform float faceOpen;
+        uniform sampler2D weaveMap; uniform vec3 skinCol, bandCol, eyeC, suitA, suitB; uniform vec2 eyeHalf; uniform int design; uniform float fierce; uniform float faceOpen; uniform float veinOn; uniform vec3 veinC;
         uniform float camo, fxTime; uniform vec4 power; uniform int powerKind;
         uniform float hemY, bootY; uniform vec3 wristP, armD, kneeP, elbowP; uniform vec2 pocketY, bandY;
         float fglow = 0.0;
@@ -268,12 +271,15 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
               c *= 1.0 - 0.45 * (1.0 - smoothstep(0.002, 0.005, min(e, flap)));
               rough = 0.84;
             }
-            if (fierce > 0.5) {
-              // Grown: darker, and from level 2 red veins that glow through it.
-              c *= 1.0 - 0.12 * fierce;
+            if (fierce > 0.5 || veinOn > 0.0) {
+              // Grown: darker, and from level 2 red veins that glow through it. v9: the mythic operator's veins, in
+              // its core's colour, branching up through the suit (the brighter of the two shows).
+              c *= 1.0 - 0.12 * max(fierce, veinOn * 1.5);
               vec2 vq = abs(vBindN.x) > 0.6 ? vBind.zy : vBind.xy;
               float vein = 1.0 - smoothstep(0.0, 0.035, abs(vnoise(vq * 7.0 + vBind.y * 3.0) - 0.5));
-              fglow = vein * step(1.5, fierce) * (0.35 + 0.3 * (fierce - 2.0));
+              float fv = vein * step(1.5, fierce) * (0.35 + 0.3 * (fierce - 2.0));
+              float mv = vein * veinOn * (0.5 + 0.18 * sin(fxTime * 2.2 - vBind.y * 5.0));
+              if (mv > fv) { fglow = mv; fglowC = veinC; } else fglow = fv;
             }
             // Ripstop, worn a little grey at the knees, the seat, the elbows.
             c *= 0.82 + 0.36 * wv.r;
@@ -435,6 +441,9 @@ export function suitMaterial(look: Look, tier: Tier, rest: Record<BoneName, V3>)
   mat.customProgramCacheKey = () => `suit5:${lit ? "l" : "s"}`;
   // The growth level, set per body (Human.setFierce).
   mat.userData.fierce = u.fierce;
+  // v9: the mythic veins (Human.showArmour).
+  mat.userData.veinOn = u.veinOn;
+  mat.userData.veinC = u.veinC;
   // v6 max: camouflage, the booster's power, the effects' clock.
   mat.userData.camo = u.camo;
   mat.userData.fxTime = u.fxTime;

@@ -170,7 +170,7 @@ export class Game {
   private playError: string | null = null;
 
 
-  private customizeTab = "hoodie";
+  private customizeTab = "mythic";
   private emoteSel: EmoteId | null = null;
   private wheelSlot = -1;
   private settingsTab = "graphics";
@@ -869,7 +869,7 @@ export class Game {
 
   private showCustomize(): void {
     this.frame("left-panel");
-    this.screens.customize(this.tryOn ?? this.settings.look, this.customizeTab, this.owned(), !!this.shop, rankOf(this.rankXp).k);
+    this.screens.customize(this.tryOn ?? this.settings.look, this.customizeTab, this.owned(), !!this.shop, rankOf(this.rankXp).k, levelOf(this.settings.xp).level);
   }
 
   private showEmotes(): void {
@@ -1864,7 +1864,7 @@ export class Game {
         this.showCustomize();
         break;
       case "ctab":
-        this.customizeTab = d.tab ?? "hoodie";
+        this.customizeTab = d.tab ?? "mythic";
         this.showCustomize();
         break;
       case "look":
@@ -1885,13 +1885,25 @@ export class Game {
           if (val === "closed") next.mask = "closed";
           else delete next.mask;
         }
+        // v9: the mythic operator's stage, core, and the switches (a bit each: veins, cape, flames).
+        else if (key === "myth") next.myth = Number(val);
+        else if (key === "core") next.core = Number(val) || undefined;
+        else if (key === "mythOff") {
+          const bits = (base.mythOff ?? 0) ^ Number(val);
+          if (bits) next.mythOff = bits;
+          else delete next.mythOff;
+        }
         else if (key === "extra") {
           const id = val as ExtraId;
           next = { ...base, extras: base.extras.includes(id) ? base.extras.filter((e) => e !== id) : [...base.extras.filter((e) => !conflicts(e, id)), id] };
         }
         // Locked (paid, not owned; or a rank reward above your rank): try it on, don't keep it.
         const locked = d.locked && !this.owned().has(d.locked);
-        if (d.rank && rankOf(this.rankXp).k < divisionIndex(d.rank)) {
+        if (d.level && levelOf(this.settings.xp).level < Number(d.level)) {
+          // v9: a mythic stage or core your level hasn't opened: try it on.
+          this.setLook(next, true);
+          this.screens.toast(`${t("Opens at level")} ${d.level}`);
+        } else if (d.rank && rankOf(this.rankXp).k < divisionIndex(d.rank)) {
           this.setLook(next, true);
           this.screens.toast(`${t("Unlocks at")} ${rankOf(divisionStart(divisionIndex(d.rank))).name}`);
         } else if (locked) {

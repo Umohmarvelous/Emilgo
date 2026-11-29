@@ -29,6 +29,7 @@ import { BOOSTS, BOOST_BY_ID, BOOST_ROUNDS, BOOST_SLOTS, type Boost, type BoostI
 import { PRODUCTS, PRODUCT_BY_ID } from "../shop/catalog";
 import type { FriendState } from "../social/friends";
 import { HOODIE_COLORS, HOODIE_DESIGNS, type HoodieDesign, type Look } from "../world/human/wardrobe";
+import { MYTHIC_CORES, MYTHIC_STAGES, mythicUnlocked } from "../world/human";
 import { awardTitle, awardsBody, emblem } from "./awards";
 import { FIGURINES, type FigurineDef } from "../shop/figurines";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
@@ -717,8 +718,9 @@ export class Screens {
   }
 
   /** Character editor: the hoodie (colour and design: the only clothes there are) and the body. Paid ones show their price and a lock. */
-  customize(look: Look, tab: string, owned: ReadonlySet<string>, canBuy: boolean, rankK = 0): void {
+  customize(look: Look, tab: string, owned: ReadonlySet<string>, canBuy: boolean, rankK = 0, level = 1): void {
     const tabs = [
+      ["mythic", "Mythic"],
       ["hoodie", "Suit"],
       ["body", "Body"],
     ]
@@ -727,7 +729,42 @@ export class Screens {
     let body = "";
     const lock = (product: string | undefined) => !!product && !owned.has(product);
     const price = (product: string | undefined, locked: boolean) => (product && locked ? `<span class="price num">${naira(PRODUCT_BY_ID[product].price)}</span>` : "");
-    if (tab === "body") {
+    if (tab === "mythic") {
+      // v9 (the owner: "Skins are not static; they are upgradable ... Multi-stage appearance evolution ... Toggleable
+      // animated details and unlockable color palettes"): the stages your level opens, the cores, the switches.
+      const top = mythicUnlocked(level);
+      const stage = Math.min(look.myth ?? top, top);
+      const stages = MYTHIC_STAGES.map((st) => {
+        const locked = level < st.level;
+        const on = !locked && (look.myth ?? top) === st.stage;
+        return `<button class="tile ${on || (!locked && stage === st.stage && look.myth === undefined) ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="myth" data-val="${st.stage}" ${locked ? `data-level="${st.level}"` : ""}>
+          ${locked ? `<span class="lock">${icon("lock", "", 14)}</span>` : ""}<span class="t">${esc(t(`Stage ${st.stage}`))}</span><span class="s">${esc(t(st.name))}</span>${locked ? `<span class="s">${esc(t("Level"))} ${st.level}</span>` : ""}
+        </button>`;
+      }).join("");
+      const cores = MYTHIC_CORES.map((c, i) => {
+        const locked = level < c.level;
+        return `<button class="chip-col ${(look.core ?? 0) === i ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="core" data-val="${i}" ${locked ? `data-level="${c.level}"` : ""} aria-label="${esc(t(c.name))}" style="background:radial-gradient(circle at 50% 45%, #fff 0 8%, ${c.hex} 30%, #111 78%)">${locked ? icon("lock", "", 12) : ""}</button>`;
+      }).join("");
+      const coreName = MYTHIC_CORES[look.core ?? 0]?.name ?? MYTHIC_CORES[0].name;
+      const switches = [
+        [1, "Energy veins", 2],
+        [2, "Cape", 3],
+        [4, "Dark flames", 3],
+      ] as const;
+      const sw = switches
+        .map(([bit, name, need]) => {
+          const locked = stage < need;
+          const off = ((look.mythOff ?? 0) & bit) !== 0;
+          return `<button class="tile ${!off && !locked ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="mythOff" data-val="${bit}" ${locked ? `data-level="${MYTHIC_STAGES[need - 1].level}"` : ""}>
+            ${locked ? `<span class="lock">${icon("lock", "", 14)}</span>` : ""}<span class="t">${esc(t(name))}</span><span class="s">${esc(t(locked ? `Stage ${need}` : off ? "Off" : "On"))}</span>
+          </button>`;
+        })
+        .join("");
+      body = `<div class="label" style="margin-bottom:8px">${t("Evolution")} · ${t("Level")} ${level}</div><div class="grid" style="grid-template-columns:1fr 1fr 1fr">${stages}</div>
+        <div class="label" style="margin:14px 0 8px">${t("Core")} · ${esc(t(coreName))}</div><div class="col-row">${cores}</div>
+        <div class="label" style="margin:14px 0 8px">${t("Details")}</div><div class="grid" style="grid-template-columns:1fr 1fr 1fr">${sw}</div>
+        <p class="note" style="margin-top:10px">${t("Your operator evolves as you level up. Locked stages and cores can be tried on.")}</p>`;
+    } else if (tab === "body") {
       body = `<div class="row-set" style="margin-top:12px"><span class="lbl"><b>Height</b><small>A little taller or shorter</small></span>
           <input class="slider" type="range" min="95" max="105" step="1" value="${Math.round(look.height * 100)}" data-act="look-range" data-key="height" aria-label="Height" /></div>`;
     } else {
@@ -747,12 +784,8 @@ export class Screens {
         </button>`;
       }).join("");
       const current = HOODIE_COLORS[look.hoodie]?.name ?? "";
-      // v5 (3.5): the face cover: open round the eyes and the nose (the default), or closed but for the eyes.
-      const masks = [["open", "Open face", "Eyes, nose and round them"], ["closed", "Closed mask", "The eyes alone"]]
-        .map(([id, name, sub]) => `<button class="tile ${(look.mask === "closed") === (id === "closed") ? "on" : ""}" data-act="look" data-key="mask" data-val="${id}"><span class="t">${esc(t(name))}</span><span class="s">${esc(t(sub))}</span></button>`)
-        .join("");
-      body = `<div class="label" style="margin-bottom:8px">${t("Face cover")}</div><div class="grid" style="grid-template-columns:1fr 1fr">${masks}</div>
-        <div class="label" style="margin:14px 0 8px">${t("Suit colour")} · ${esc(current)}</div><div class="col-row">${colours}</div>
+      // (v9: no face cover any more: the mythic operator's face is its faceplate, under the hood.)
+      body = `<div class="label" style="margin-bottom:8px">${t("Suit colour")} · ${esc(current)}</div><div class="col-row">${colours}</div>
         <div class="label" style="margin:14px 0 8px">${t("Suit design")}</div><div class="grid wide">${designs}</div>
         ${canBuy ? "" : `<p class="note" style="margin-top:10px">${t("Locked colours and designs can be tried on. Tap one to see it.")}</p>`}`;
     }

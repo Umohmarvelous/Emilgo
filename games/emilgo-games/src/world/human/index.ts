@@ -1005,6 +1005,12 @@ export class Human {
       this.armour!.material = mat;
       this.armour!.visible = true;
       if (this.pack) this.pack.visible = false;
+      // The veins through the suit too (stage 2 and up, unless switched off), in the core's colour.
+      const u = this.opMat?.userData as { veinOn?: { value: number }; veinC?: { value: Color } } | undefined;
+      if (u?.veinOn && u.veinC) {
+        u.veinOn.value = myth >= 2 && !this.mythicOff(1) ? (myth >= 3 ? 1 : 0.75) : 0;
+        u.veinC.value.set(MYTHIC_CORES[Math.max(0, Math.min(3, this.look.core ?? 0))].hex);
+      }
       return;
     }
     const lv = this.armourLv;
