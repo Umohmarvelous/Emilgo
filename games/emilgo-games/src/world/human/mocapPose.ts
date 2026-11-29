@@ -36,6 +36,30 @@ const _q2 = new Quaternion();
 const _y = new Quaternion();
 const _e = new Euler(0, 0, 0, "ZYX");
 const UP = new Vector3(0, 1, 0);
+const QR = new Float32Array(NB * 4);
+const HIPS_ONLY = new Uint8Array(NB);
+HIPS_ONLY[BONE_INDEX.hips] = 1;
+const _fwd = new Vector3();
+
+/**
+ * v9: a whole-body clip facing where the body stands: the turn its hips have made since its first frame (the sword
+ * combo swings round) taken off, so the lobby's idles and the MVP's moves play facing the camera.
+ */
+function faceFront(c: MocapClip, q: Float32Array): void {
+  QR.fill(0);
+  sampleClip(c, 0, 1, QR, null, HIPS_ONLY);
+  const o = BONE_INDEX.hips * 4;
+  _q.set(QR[o], QR[o + 1], QR[o + 2], QR[o + 3]).normalize().invert();
+  _q2.set(q[o], q[o + 1], q[o + 2], q[o + 3]).normalize();
+  _q.premultiply(_q2);
+  _fwd.set(0, 0, 1).applyQuaternion(_q);
+  _y.setFromAxisAngle(UP, -Math.atan2(_fwd.x, _fwd.z));
+  _q2.premultiply(_y);
+  q[o] = _q2.x;
+  q[o + 1] = _q2.y;
+  q[o + 2] = _q2.z;
+  q[o + 3] = _q2.w;
+}
 
 /** Each bone's other side (L ↔ R), for a mirrored clip. */
 const MIRROR = BONES.map((b, i) => {
@@ -429,6 +453,7 @@ export function mocapPose(a: AnimState, out: Pose): boolean {
     HX.set(0, 0, 0);
     sampleClip(c, a.clipT, 1, QX, HX);
     normalise(QX);
+    faceFront(c, QX);
     mix(QB, QX, cw, null);
     // In place: the clip's own travel (a combo steps forward) left out; its rise and fall kept.
     HX.x = HB.x;

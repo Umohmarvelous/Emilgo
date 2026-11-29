@@ -1197,6 +1197,28 @@ export class Screens {
    * grid; award cards flip in by rarity (a gold glint on Legendary). The daily chest, the streak, CP, and the match
    * report (the table and its commends, the play of the game, the heat map, the rewards line by line) are all kept.
    */
+  /**
+   * v9 (the owner: "a cinematic MVP screen that triggers after a match win, showcasing the operator's full mythic
+   * upgrades"): the titles over the winner's cinematic (lobbyStage.mvp): letterbox bars, MVP in the core's light, the
+   * name slammed in, their numbers and mythic form. A tap anywhere skips to the results.
+   */
+  mvp(v: { name: string; me: boolean; line: string; tag: string; core: string }): void {
+    const U = (s: string) => esc(t(s)).toUpperCase();
+    this.mount(
+      "mvp",
+      `<div class="mvp" style="--c:${esc(v.core)}" data-act="mvp-skip">
+        <div class="mvp-big" aria-hidden="true">MVP</div>
+        <div class="mvp-card">
+          <small>${U("Match MVP")}</small>
+          <h1>${esc(v.name.toUpperCase())}${v.me && v.name !== "You" ? `<i> · ${U("You")}</i>` : ""}</h1>
+          ${v.line ? `<p class="num">${esc(v.line.toUpperCase())}</p>` : ""}
+          <span class="tag">${esc(v.tag.toUpperCase())}</span>
+        </div>
+        <button class="ek-btn mvp-skip" data-act="mvp-skip" autofocus>${U("Skip")}</button>
+      </div>`,
+    );
+  }
+
   ffaResults(r: FfaResultView, plates: { name: string; line: string; me: boolean }[], returnIn: number): void {
     const U = (s: string) => esc(t(s)).toUpperCase();
     const again =

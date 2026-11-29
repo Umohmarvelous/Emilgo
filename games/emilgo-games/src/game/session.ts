@@ -77,7 +77,7 @@ import { Bubbles, ChatPanel, EmoteWheel } from "../ui/social";
 import { CameraRig } from "../world/camera";
 import { Crowd } from "../world/crowd";
 import { Effects } from "../world/fx";
-import { earnedMythic, ensureScanLevels, setMaxAnisotropy, warmLook } from "../world/human";
+import { MYTHIC_CORES, earnedMythic, ensureScanLevels, setMaxAnisotropy, warmLook } from "../world/human";
 import { cleanLook, ownedOnly, randomLook, wearProduct, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import type { PoseId } from "../world/human/animator";
 import { LobbyStage, type Framing } from "../world/lobbyStage";
@@ -1542,6 +1542,7 @@ export class Game {
         this.screens.tickRoom(this.net.serverNow());
         this.screens.placeTags(this.stage.squadTags(w, h, this.seatId ?? this.net.id));
       }
+      if (this.mvpResults && performance.now() >= this.mvpUntil) this.endMvp();
       if (this.screens.name === "results") {
         const left = this.returnAt ? Math.max(0, Math.ceil((this.returnAt - performance.now()) / 1000)) : 0;
         this.screens.placePlates(this.stage.podiumPlates(w, h), left);
@@ -2386,6 +2387,9 @@ export class Game {
         for (const b of this.screens.root.querySelectorAll<HTMLButtonElement>("[data-act=commend]")) b.disabled = true;
         break;
       }
+      case "mvp-skip":
+        if (this.mvpResults) this.endMvp();
+        break;
       case "ffa-again":
         this.ffaRes = null;
         if (this.mode === "online") {
@@ -3082,21 +3086,55 @@ export class Game {
     this.hud.show(false);
     this.view = "lobby";
     this.stage.setMode("podium");
-    this.stage.setPodium(top.map((x) => x.look), top.map((x) => KITS[x.look.hoodie % KITS.length]), top.findIndex((x) => x.me));
+    // v9: on a win the winner on the top step is shown in their full mythic form (the cape and flames, unless
+    // they switched them off) for the MVP cinematic.
+    const mvpWin = r.won && !!top[0];
+    this.stage.setPodium(
+      top.map((x, i) => (i === 0 && mvpWin ? { ...x.look, myth: 3 } : x.look)),
+      top.map((x) => KITS[x.look.hoodie % KITS.length]),
+      top.findIndex((x) => x.me),
+    );
     this.stage.interactive = false;
     this.flow.reset("post");
-    this.returnAt = online === null || online === "quick" ? performance.now() + RETURN_AFTER * 1000 : 0;
+    const mvpLen = mvpWin ? this.stage.mvp() : 0;
+    this.returnAt = online === null || online === "quick" ? performance.now() + (RETURN_AFTER + mvpLen) * 1000 : 0;
     // v4: the cinematic's sting (the win/lose cue at the match's end was the short one).
     if (this.ffaRes.won) this.sound.victory();
     else this.sound.defeat();
-    this.screens.ffaResults(
-      this.ffaRes,
-      top.map((x) => ({ name: x.name, line: r.measure ? `${fmt(x.objective)}` : x.won ? "Won" : "", me: x.me })),
-      this.returnAt ? RETURN_AFTER : 0,
-    );
+    const res = this.ffaRes;
+    const results = () =>
+      this.screens.ffaResults(
+        res,
+        top.map((x) => ({ name: x.name, line: r.measure ? `${fmt(x.objective)}` : x.won ? "Won" : "", me: x.me })),
+        this.returnAt ? Math.max(1, Math.ceil((this.returnAt - performance.now()) / 1000)) : 0,
+      );
+    if (mvpLen > 0) {
+      const w = top[0];
+      const core = MYTHIC_CORES[w.look.core ?? 0] ?? MYTHIC_CORES[0];
+      const line = w.me
+        ? [`${r.kills ?? 0} ${t(r.kills === 1 ? "Kill" : "Kills")}`, `${(r.stats?.damage ?? 0).toLocaleString("en-US")} ${t("Damage")}`, `1st ${t("of")} ${res.sides}`].join(" · ")
+        : r.measure
+          ? `${r.measure} ${fmt(w.objective)}`
+          : "";
+      this.screens.mvp({ name: w.name, me: w.me, line, tag: `${t("Mythic operator")} · ${t(core.name)}`, core: core.hex });
+      this.mvpResults = results;
+      this.mvpUntil = performance.now() + mvpLen * 1000;
+    } else results();
     this.loop.setFpsCap(30);
     saveSettings(this.host, this.settings);
-    this.maybeGetApp(r.seconds);
+    this.maybeGetApp(r.seconds, mvpLen);
+  }
+
+  /** v9: the MVP cinematic's end (its time, or a tap): the camera lets go and the results come up. */
+  private mvpResults: (() => void) | null = null;
+  private mvpUntil = 0;
+
+  private endMvp(): void {
+    const show = this.mvpResults;
+    this.mvpResults = null;
+    this.stage.mvpEnd();
+    // Only over the MVP's own screen (something else took the screen meanwhile: leave it).
+    if (show && this.screens.name === "mvp") show();
   }
 
   /**
@@ -3127,7 +3165,7 @@ export class Game {
   }
 
   /** Between matches in a browser, after a few minutes of play: the app is the full game (once a day at most). */
-  private maybeGetApp(seconds: number): void {
+  private maybeGetApp(seconds: number, after = 0): void {
     if (this.host.kind !== "web") return;
     this.settings.webSeconds += Math.max(0, Math.round(seconds));
     saveSettings(this.host, this.settings);
@@ -3135,7 +3173,7 @@ export class Game {
     setTimeout(() => {
       if (this.gm || !["results", "lobby"].includes(this.screens.name)) return;
       showGetApp(this.uiRoot, this.settings, () => saveSettings(this.host, this.settings));
-    }, 4200);
+    }, 4200 + after * 1000);
   }
 
   /** START on the play screen. */

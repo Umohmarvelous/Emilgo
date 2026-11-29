@@ -63,12 +63,44 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 
 import type { TierSpec } from "../graphics/tiers";
 import type { FigurineDef } from "../shop/figurines";
-import { Human, operatorsReady, type Look, type PoseId } from "./human";
+import { Human, MYTHIC_CORES, operatorsReady, type Look, type PoseId } from "./human";
 import type { EmoteId } from "../social/emotes";
 import { circleRadius, circleSpots } from "../flow/waitingRoom";
 import { bark, canvasTexture, danfoSkin, flagNg, foliage, frond, glow, mural, paving, plaster, tiled, wood, zinc } from "./tex";
 
 export type StageMode = "lobby" | "squad" | "podium" | "lineup";
+
+/**
+ * v9 (the owner: "a cinematic MVP screen that triggers after a match win, showcasing the operator's full mythic
+ * upgrades"): the MVP's camera, keys of (seconds, angle round the winner (0: in front), distance, height, the height
+ * it looks at): low and close under the landing, round to the sword side at eye level as the katana cuts, then back
+ * and out to the winner's circle.
+ */
+const MVP_KEYS: readonly (readonly [number, number, number, number, number])[] = [
+  [0, 0.55, 3.4, 0.9, 1.95],
+  [1.5, 0.38, 2.9, 1.05, 1.7],
+  [4.3, -0.75, 3.0, 1.9, 1.8],
+  [6.2, 0, 6.4, 0.72, 1.25],
+];
+/** v9: how long the MVP's camera flies (s). */
+export const MVP_SECONDS = MVP_KEYS[MVP_KEYS.length - 1][0];
+/** v9: when second and third land on their steps (the camera's pull-out). */
+const MVP_REVEAL = 4.5;
+
+/** One channel of the MVP's camera at time t: Catmull-Rom through the keys, eased into the last. */
+function mvpKey(t: number, ch: number): number {
+  const K = MVP_KEYS;
+  let i = 0;
+  while (i < K.length - 2 && t > K[i + 1][0]) i++;
+  const span = K[i + 1][0] - K[i][0];
+  let u = Math.max(0, Math.min(1, (t - K[i][0]) / span));
+  if (i === K.length - 2) u = u * u * (3 - 2 * u);
+  const p0 = K[Math.max(0, i - 1)][ch];
+  const p1 = K[i][ch];
+  const p2 = K[i + 1][ch];
+  const p3 = K[Math.min(K.length - 1, i + 2)][ch];
+  return 0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+}
 /** Where a panel covers the screen, so the character can step aside. */
 export type Framing = "center" | "left-panel" | "right-panel" | "bottom-panel" | "full";
 
@@ -406,6 +438,69 @@ export class LobbyStage {
   }
 
   private podiumMe = -1;
+  /** v9: the MVP: the camera's clock (-1: not flying), the winner's moves (-1 none, 0 landing, 1 the combo, 2 the idle, 3 done), and the core's light behind them. */
+  private mvpT = -1;
+  private mvpStep = -1;
+  private mvpGlow = 0;
+  private readonly mvpLight = new PointLight(0x38b8ff, 0, 7, 1.6);
+
+  /**
+   * v9: the MVP cinematic for the winner on the top step (an operator: the clips need the body): they land, draw the
+   * katana and cut, and stand with it; the camera flies round them; their core's light glows behind. Returns how long
+   * the camera flies (0: no MVP for this winner).
+   */
+  mvp(): number {
+    const h = this.podium[0];
+    if (!h || h.mythicStage === 0 || !h.playClip("heroLand")) return 0;
+    this.mvpT = 0;
+    this.mvpStep = 0;
+    this.mvpLight.color.set(MYTHIC_CORES[h.look.core ?? 0]?.hex ?? MYTHIC_CORES[0].hex);
+    return MVP_SECONDS;
+  }
+
+  /** v9: the camera lets go (the MVP is over or skipped): it glides to the winner's circle; the winner plays on. */
+  mvpEnd(): void {
+    this.mvpT = -1;
+  }
+
+  private mvpUpdate(dt: number): void {
+    const h = this.podium[0];
+    if (this.mvpT >= 0) {
+      this.mvpT += dt;
+      if (this.mvpT > MVP_SECONDS) this.mvpT = -1;
+    }
+    if (h && this.mvpStep >= 0 && this.mvpStep < 3 && !h.clipNow) {
+      this.mvpStep++;
+      if (this.mvpStep === 1) h.playClip("swordCombo");
+      else if (this.mvpStep === 2) h.playClip("swordIdle", 7);
+    }
+    const c = h?.clipNow;
+    // The katana in the hand from the combo's start through the idle, back over the idle's last half second.
+    if (h && this.mvpStep >= 1) this.katanaFollow(h, dt, this.mvpStep === 1 || (this.mvpStep === 2 && !!c && c.len - c.t > 0.5));
+    const want = this.mvpT >= 0 || (this.mvpStep >= 0 && this.mvpStep < 3) ? 1 : 0;
+    this.mvpGlow += (want - this.mvpGlow) * Math.min(1, dt * (want ? 1.6 : 0.8));
+    this.mvpLight.intensity = 10 * this.mvpGlow;
+    // The winner alone in the close shots; second and third land on their steps as the camera pulls out.
+    const alone = this.mvpT >= 0 && this.mvpT < MVP_REVEAL;
+    for (let i = 1; i < this.podium.length; i++) {
+      const p = this.podium[i];
+      if (!alone && !p.mesh.visible) p.playClip("heroLand");
+      p.mesh.visible = !alone;
+    }
+    // The other two steps in the shade while the camera flies.
+    const side = this.mvpT >= 0 ? 0.3 : 1;
+    for (let i = 1; i < this.spots.length; i++) this.spots[i].intensity += (24 * side - this.spots[i].intensity) * Math.min(1, dt * 3);
+  }
+
+  /** The katana in the hand: held (the MVP), or while a sword clip plays, drawn over its first 0.45 s and back in over its last 0.5. */
+  private katanaFollow(h: Human, dt: number, hold?: boolean): void {
+    const c = h.clipNow;
+    let want = 0;
+    if (hold !== undefined) want = hold ? 1 : 0;
+    else if (c && c.name.startsWith("sword")) want = Math.max(0, Math.min(1, c.t / 0.45, (c.len - c.t) / 0.5));
+    h.katanaDraw += (want - h.katanaDraw) * Math.min(1, dt * 14);
+    if (h.katanaDraw < 0.002) h.katanaDraw = 0;
+  }
 
   setSquad(list: { id: string; name: string; look: Look }[]): void {
     const keep = new Map(this.members.map((m) => [m.id, m]));
@@ -474,6 +569,8 @@ export class LobbyStage {
   
   setPodium(looks: Look[], kits: (Kit | null)[] = [], meAt = -1): void {
     this.podiumMe = meAt;
+    this.mvpT = -1;
+    this.mvpStep = -1;
     for (const h of this.podium) h.dispose();
     this.podium = looks.slice(0, 3).map((l, i) => {
       const h = new Human(l, i === 0 ? this.spec.tier : (Math.max(0, this.spec.tier - 1) as 0 | 1), { featured: i === 0, seed: 11 + i, lit: this.spec.pbr ? "standard" : "lambert" });
@@ -594,6 +691,7 @@ export class LobbyStage {
     }
     for (const m of this.members) m.human.update(dt, 0, m.human.anim.stance, 0);
     this.dummyUpdate(dt);
+    if (this.mode === "podium") this.mvpUpdate(dt);
     for (const h of this.podium) h.update(dt, 0, 0, 0);
     if (this.life.group.visible) this.life.update(dt);
     const fp = this.mfxPeople;
@@ -622,11 +720,7 @@ export class LobbyStage {
       else me.playClip("hood");
       this.idleNext = 7 + Math.random() * 6;
     }
-    // The katana in the hand while a sword clip plays: drawn over its first 0.45 s, back in over its last 0.5.
-    const c = me.clipNow;
-    const want = c && c.name.startsWith("sword") ? Math.max(0, Math.min(1, c.t / 0.45, (c.len - c.t) / 0.5)) : 0;
-    me.katanaDraw += (want - me.katanaDraw) * Math.min(1, dt * 14);
-    if (me.katanaDraw < 0.002) me.katanaDraw = 0;
+    this.katanaFollow(me, dt);
   }
   private idleNext = 4;
 
@@ -684,8 +778,16 @@ export class LobbyStage {
       this.camPos.copy(this.wantPos);
       this.camLook.copy(this.wantLook);
     }
-    this.camPos.lerp(this.wantPos, k);
-    this.camLook.lerp(this.wantLook, k);
+    if (this.mode === "podium" && this.mvpT >= 0) {
+      // The MVP flies its own path (wider in portrait, where the frame is narrow).
+      const t = this.mvpT;
+      const a = mvpKey(t, 1);
+      const d = mvpKey(t, 2) * (portrait ? 1.3 : 1);
+      this.camPos.set(Math.sin(a) * d, mvpKey(t, 3), Math.cos(a) * d);
+      this.camLook.set(0, mvpKey(t, 4), 0);
+    }
+    this.camPos.lerp(this.wantPos, this.mode === "podium" && this.mvpT >= 0 ? 0 : k);
+    this.camLook.lerp(this.wantLook, this.mode === "podium" && this.mvpT >= 0 ? 0 : k);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
     
@@ -1246,6 +1348,9 @@ export class LobbyStage {
       P.add(strip);
     }
     P.add(new HemisphereLight(0x9fb0c8, 0x101014, 0.6));
+    // v9: the MVP's light in the winner's core colour, behind and above them (dark until the MVP).
+    this.mvpLight.position.set(0, 2.4, -1.2);
+    P.add(this.mvpLight);
     for (let i = 0; i < 3; i++) {
       const s = new SpotLight(0xfff2dc, 24, 14, 0.42, 0.6, 1.6);
       s.position.set(xs[i], 7, 2.5);
