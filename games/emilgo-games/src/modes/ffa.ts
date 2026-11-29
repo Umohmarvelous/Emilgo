@@ -399,7 +399,7 @@ export class FfaMode implements GameMode {
     this.worldSound = new WorldSound(h.sound, h.spec.tier === 0 ? 6 : 12);
     this.worldSound.theme = "ffa";
     this.worldSound.setEmitters(emittersOf(world.layout));
-    this.scenery = new Scenery(world.layout);
+    this.scenery = new Scenery(world.layout, h.spec.tier);
     h.scene.add(this.scenery.group);
 
     // The billboards: house boards at once, the booked ads when the feed comes (never asked in Lagos Life).
@@ -1382,7 +1382,7 @@ export class FfaMode implements GameMode {
   /** The places' sounds where the camera is, and the score's state: low health, the final circle, a fight, or exploring. */
   private soundFrame(dt: number, m: Match, me: Contestant): void {
     const h = this.host;
-    this.scenery.update(dt);
+    this.scenery.update(dt, h.camera, this.world.fog.color, this.world.view);
     const cam = h.camera;
     cam.getWorldDirection(_fwd);
     this.worldSound.update(dt, cam.position, _fwd);

@@ -25,7 +25,7 @@ import type { Solid } from "../../game/core/space";
 import { placeBoards, type BoardWish } from "./billboards";
 import { buildNaijaWorld, DROPPED_PREFABS, EDGE, inPond, NAIJA_LANDMARKS, type Area, type GroundKind, type Landmark, type OpenLayout, type Pond, type River, type Road } from "./naija";
 import { footprint, propPlaced, solidsOf, type Placement, type PrefabId } from "./prefabs";
-import { inPatch } from "./patches";
+import { inPatch, patchField } from "./patches";
 import { PROPS } from "./propTable";
 import { buildTerrain, type TerrainPlace } from "./terrain";
 
@@ -95,6 +95,21 @@ interface Place {
   r: number;
   ground: GroundKind;
 }
+/**
+ * v9 (row 17, the owner: "dirt/broken roads"): the roads out of the city wear the further they run from it: the
+ * tarmac's edges crumble into the verge and potholes open in it (bare earth showing); a laterite road grows grass
+ * down its crown between the wheel ruts.
+ */
+function brokenRoad(r: Road, x: number, z: number, across: number): GroundKind {
+  const out = Math.max(Math.abs(x), Math.abs(z)) - CITY;
+  const wear = Math.max(0, Math.min(1, out / 380));
+  if (r.kind === "laterite") return across < 0.18 && patchField(x, z, 6, 61) > 0.42 ? "grass" : "laterite";
+  if (across > 0.8 - wear * 0.22 && patchField(x, z, 4, 62) > 0.58 - wear * 0.12) return "earth";
+  if (patchField(x, z, 3, 63) > 0.8 - wear * 0.1) return "earth";
+  if (wear > 0.4 && patchField(x, z, 7, 64) > 0.76) return "laterite";
+  return r.kind;
+}
+
 /** v9 (row 17): each place's ground: the built ones level, the wild ones their own (terrain.ts). */
 const TERRAIN_STYLE: Record<string, TerrainPlace["style"]> = { ironwood: "forest", windmere: "ridge", frostline: "peaks", dunes: "dunes" };
 
@@ -539,7 +554,8 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
       const dx = r.x1 - r.x0;
       const dz = r.z1 - r.z0;
       const t = Math.max(0, Math.min(1, ((x - r.x0) * dx + (z - r.z0) * dz) / (dx * dx + dz * dz)));
-      if (Math.hypot(r.x0 + dx * t - x, r.z0 + dz * t - z) <= r.w / 2) return r.kind;
+      const d = Math.hypot(r.x0 + dx * t - x, r.z0 + dz * t - z);
+      if (d <= r.w / 2) return brokenRoad(r, x, z, d / (r.w / 2));
     }
     // The runway.
     const lx = (x - RUNWAY.x) * Math.cos(RUNWAY.rot) - (z - RUNWAY.z) * Math.sin(RUNWAY.rot);
