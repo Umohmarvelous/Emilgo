@@ -38,7 +38,8 @@ interface Voice {
   pan: PannerNode;
 }
 
-export type MusicState = "off" | "explore" | "combat" | "final" | "low";
+/** v9: "out" is knocked out for good (no comeback): the lament while you watch the rest. */
+export type MusicState = "off" | "explore" | "combat" | "final" | "low" | "out";
 
 const LOOP_S: Record<EmitterKind, number> = { turbine: 3.3, club: 1.935, generator: 1, flare: 2, water: 4, gulls: 7, birds: 6, frogs: 5, crowd: 4 };
 const GAIN: Record<EmitterKind, number> = { turbine: 0.5, club: 0.7, generator: 0.25, flare: 0.45, water: 0.3, gulls: 0.35, birds: 0.3, frogs: 0.3, crowd: 0.45 };
@@ -274,7 +275,7 @@ export class WorldSound {
     if (s === "off") {
       // The car radio has the score in a car; otherwise silence until the next state.
       if (!this.sound.radioPlaying) sc.play(null);
-    } else sc.play(s === "final" && !dead ? "final" : calm);
+    } else sc.play(s === "out" ? "dead" : s === "final" && !dead ? "final" : calm);
     sc.setLow(s === "low");
   }
 

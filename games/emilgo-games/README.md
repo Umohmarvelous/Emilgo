@@ -287,7 +287,7 @@ Drop a file into `custom-assets/<kind>/`, named after what it replaces, and it w
 
 | Folder | Names | Formats |
 |---|---|---|
-| `music/` | `lobby`, `menu`, `explore`, `explore2`, `rush`, `final`, `ending`, `victory`, `defeat` | mp3 m4a ogg wav aac |
+| `music/` | `lobby`, `menu`, `explore`, `explore2`, `rush`, `final`, `dead` (knocked out for good), `ending`, `victory`, `defeat` | mp3 m4a ogg wav aac |
 | `sfx/` | any sample name: `gun-pistol`, `gun-rifle`, `gun-smg`, `gun-shotgun`, `reload`, `pump`, `explosion`, `loop-birds`, `loop-water`, footsteps… (the list: `assets-site/lib/sfx/manifest.json`) | mp3 m4a ogg opus wav |
 | `voice/` | an announcer line id (`enemy_down`, `victory`, `start_treasure`… see `src/audio/voice.ts`) | mp3 m4a ogg wav |
 | `pictures/` | `lobby-bg` (lobby and boot screen), `welcome` (boot screen), `harbour` `forest` `dunes` `city` `glass` `frostline` (map cards) | png jpg webp svg |

@@ -1339,7 +1339,9 @@ export class FfaMode implements GameMode {
     const fight = m.elapsed - this.actionAt < 8;
     const final = !!this.play.state?.zone?.final;
     // v5: the score carries on while you wait to respawn (it stopped and restarted: part of "the music keeps skipping").
-    this.worldSound.setMusic(this.over || m.phase !== "play" || this.inCar >= 0 ? "off" : hp < 0.3 ? "low" : final ? "final" : fight ? "combat" : "explore");
+    // v9: out for good (no comeback in this match): the lament while you watch.
+    const out = me.status !== "alive" && !m.settings.respawn.on;
+    this.worldSound.setMusic(this.over || m.phase !== "play" || this.inCar >= 0 ? "off" : out ? "out" : hp < 0.3 ? "low" : final ? "final" : fight ? "combat" : "explore");
   }
 
   /**

@@ -1,4 +1,5 @@
-// The score (v5): CC0 8-bit tracks (tools/audio/music.mjs, assets-site/music/).
+// The score: v9, ten CC0 cinematic tracks, orchestral and trailer pieces (tools/audio/music.mjs, assets-site/music/;
+// CREDITS.txt there). Mono 32 kHz: decoded whole, a track stays under about 30 MB.
 //
 // The owner's "the music keeps skipping" had two causes, both gone:
 //   1. It streamed through <audio> elements, so a slow network or a busy main
@@ -11,7 +12,7 @@
 //
 //   lobby    the menus and the lobby           menu   the room and loading
 //   explore / explore2 / rush   a match (one picked per match)
-//   final    the final circle                  dead   Dead Streets
+//   final    the final circle                  dead   knocked out for good, watching the rest
 //   ending   the results after a win
 //   victory / defeat   one-shot jingles
 //
@@ -33,7 +34,7 @@ const FADE = 1.2;
 const OVERLAP = 0.09;
 /** Keep the next pass of a loop scheduled this far ahead (a hidden tab's timers run about once a second). */
 const AHEAD = 4;
-/** Decoded tracks kept (a decoded track is 10–20 MB). */
+/** Decoded tracks kept (a decoded track is up to about 30 MB; the stings are small). */
 const KEEP = 3;
 
 interface Playing {

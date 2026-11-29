@@ -1,14 +1,17 @@
-// The game's music (v5; the owner: "download non-copyrighted interesting 8bit
-// background musics for the lobby, the game environment screen, the victory
-// screen"). Every track is CC0 chiptune from OpenGameArt. This fetches each,
-// decodes it (WASM), evens the loudness, folds it to mono 22 kHz (fine for 8-bit,
-// and a phone decodes the whole track up front so it can never skip) and encodes
-// MP3 into assets-site/music/, which the site serves (and the EMILGO app's copy
-// streams from it).
+// The game's music. v9 (the owner: "the background music to sound like an epic Marvel action movie and COD Mobile.
+// Heavy epic drums, high-class orchestral instruments, and intense cinematic energy ... 10 new, completely
+// royalty-free (CC0) cinematic tracks ... based on game state"): ten CC0 orchestral and trailer pieces from
+// OpenGameArt, one per state. This fetches each (cached in tools/audio/in/cine/), decodes it (WASM; WAV of any
+// depth), evens the loudness, cuts a long one to its loop length with soft ends, folds it to mono 32 kHz (a phone
+// decodes the whole track up front so it can never skip: mono keeps that under 30 MB) and encodes MP3 into
+// assets-site/music/, which the site serves (the EMILGO app's copy streams from it).
 //
-//   node tools/audio/music.mjs            (downloads into tools/audio/in/, cached)
+//   node tools/audio/music.mjs
 //
-// The jingles come from NES Shooter Music's WAV.zip: unzip it into tools/audio/in/nes/ first.
+//   lobby     the lobby and menus                   menu      the room, loading
+//   explore / explore2 / rush   a match, one picked per match
+//   final     the final circle                      dead      knocked out for good, watching the rest
+//   ending    the results after a win               victory / defeat   the stings at the end
 
 import { MPEGDecoder } from "mpg123-decoder";
 import { OggVorbisDecoder } from "@wasm-audio-decoders/ogg-vorbis";
@@ -18,29 +21,29 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const IN = join(here, "in");
+const IN = join(here, "in/cine");
 const OUT = join(here, "../../assets-site/music");
 mkdirSync(IN, { recursive: true });
 mkdirSync(OUT, { recursive: true });
 
-const ACTION = "https://opengameart.org/content/5-chiptunes-action";
-const ADV = "https://opengameart.org/content/4-chiptunes-adventure";
-const NES = "https://opengameart.org/content/nes-shooter-music-5-tracks-3-jingles";
-const F = "https://opengameart.org/sites/default/files";
-const JJ = "Juhani Junkala";
+const OGA = "https://opengameart.org/content/";
+const F = "https://opengameart.org/sites/default/files/";
 const CC0 = "CC0";
-/** [game name, file URL or nes/ file, page, artist, title, licence, seconds to keep (0: all), start offset s] */
+/**
+ * [game name, file URL, page, artist, title, licence, seconds to keep (0: all), start offset s, fade in s, fade out s]
+ * A loop made to loop ("loop" in its title) keeps hard ends (the player overlaps them); the rest fade.
+ */
 export const TRACKS = [
-  ["lobby", `${F}/level3.mp3`, ACTION, JJ, "Level 3", CC0, 0, 0],
-  ["menu", `${F}/Juhani%20Junkala%20%5BChiptune%20Adventures%5D%204.%20Stage%20Select.ogg`, ADV, JJ, "Stage Select", CC0, 0, 0],
-  ["explore", `${F}/level1.mp3`, ACTION, JJ, "Level 1", CC0, 0, 0],
-  ["explore2", `${F}/level2.mp3`, ACTION, JJ, "Level 2", CC0, 0, 0],
-  ["rush", `${F}/Juhani%20Junkala%20%5BChiptune%20Adventures%5D%201.%20Stage%201.ogg`, ADV, JJ, "Stage 1", CC0, 0, 0],
-  ["final", `${F}/Juhani%20Junkala%20%5BChiptune%20Adventures%5D%203.%20Boss%20Fight.ogg`, ADV, JJ, "Boss Fight", CC0, 0, 0],
-  ["dead", `${F}/Juhani%20Junkala%20%5BChiptune%20Adventures%5D%202.%20Stage%202.ogg`, ADV, JJ, "Stage 2", CC0, 0, 0],
-  ["ending", `${F}/ending.mp3`, ACTION, JJ, "Ending", CC0, 0, 0],
-  ["victory", "nes/Win Jingle.wav", NES, "SketchyLogic", "Win Jingle", CC0, 0, 0],
-  ["defeat", "nes/BossIntro.wav", NES, "SketchyLogic", "Boss Intro", CC0, 0, 0],
+  ["lobby", `${F}Generic%20Trailer%20Music_0.mp3`, `${OGA}generic-trailer-music`, "Emma_MA", "Generic Trailer Music", CC0, 0, 0, 0.3, 2.5],
+  ["menu", `${F}Juhani%20Junkala%20-%20JRPG%20Theme%20%5BLoop%20Ready%5D_0.ogg`, `${OGA}jrpg-trailer-theme`, "Juhani Junkala", "JRPG Trailer / Theme [Loop Ready]", CC0, 0, 0, 0.01, 0.02],
+  ["explore", `${F}determined_pursuit_loop.wav`, `${OGA}determined-pursuit-epic-orchestra-loop`, "Emma_MA", "Determined Pursuit (epic orchestra loop)", CC0, 0, 0, 0.01, 0.02],
+  ["explore2", `${F}Unsolicited%20trailer%20music%20loop%20edit.wav`, `${OGA}unsolicited-trailer-music`, "Emma_MA", "Unsolicited trailer music (loop edit)", CC0, 0, 0, 0.01, 0.02],
+  ["rush", `${F}12_0.ogg`, `${OGA}agressive-action`, "Centurion_of_war", "Agressive Action", CC0, 0, 0, 0.05, 1.5],
+  ["final", `${F}Juhani%20Junkala%20-%20Epic%20Boss%20Battle%20%5BSeamlessly%20Looping%5D.wav`, `${OGA}boss-battle-music`, "Juhani Junkala", "Epic Boss Battle [Seamlessly Looping]", CC0, 0, 0, 0.01, 0.02],
+  ["dead", `${F}Lament%20of%20the%20War%20-%20MP3%20Preview_0.mp3`, `${OGA}laments-of-the-war`, "Cethiel", "Laments of the War", CC0, 150, 0, 0.5, 4],
+  ["ending", `${F}ChoirChordsBassMaster.wav`, `${OGA}epic-endgame-cinematic`, "cynicmusic", "Epic Endgame Cinematic", CC0, 0, 0, 0.2, 2.5],
+  ["victory", `${F}Heavy_ConceptB.wav`, `${OGA}victory-fanfare-short`, "cynicmusic", "Victory Fanfare Short", CC0, 0, 0, 0.01, 0.6],
+  ["defeat", `${F}Sinister%20Boss%20Appears.wav`, `${OGA}sinister-boss-appears`, "cynicmusic", "Sinister Boss Appears! (its first 9 s)", CC0, 9, 0, 0.01, 2.5],
 ];
 
 async function fetchTo(url, file) {
@@ -60,28 +63,26 @@ async function fetchTo(url, file) {
 }
 
 function decodeWav(buf) {
-  // PCM only: find the fmt and data chunks.
+  // PCM (8/16/24/32-bit) or 32-bit float: find the fmt and data chunks.
   let o = 12;
-  let ch = 2, rate = 44100, bits = 16, data = null;
+  let ch = 2, rate = 44100, bits = 16, fmt = 1, data = null;
   while (o + 8 <= buf.length) {
     const id = buf.toString("latin1", o, o + 4);
     const len = buf.readUInt32LE(o + 4);
     if (id === "fmt ") {
+      fmt = buf.readUInt16LE(o + 8);
       ch = buf.readUInt16LE(o + 10);
       rate = buf.readUInt32LE(o + 12);
       bits = buf.readUInt16LE(o + 22);
-    } else if (id === "data") data = buf.subarray(o + 8, o + 8 + len);
+    } else if (id === "data") data = buf.subarray(o + 8, Math.min(buf.length, o + 8 + len));
     o += 8 + len + (len & 1);
   }
   const bytes = bits / 8;
   const n = Math.floor(data.length / (bytes * ch));
   const out = [new Float32Array(n), new Float32Array(n)];
-  for (let i = 0; i < n; i++) {
-    for (let c = 0; c < 2; c++) {
-      const at = i * ch * bytes + Math.min(c, ch - 1) * bytes;
-      out[c][i] = bits === 16 ? data.readInt16LE(at) / 32768 : bits === 8 ? (data[at] - 128) / 128 : data.readInt32LE(at) / 2147483648;
-    }
-  }
+  const read = (at) =>
+    fmt === 3 ? data.readFloatLE(at) : bits === 16 ? data.readInt16LE(at) / 32768 : bits === 24 ? data.readIntLE(at, 3) / 8388608 : bits === 32 ? data.readInt32LE(at) / 2147483648 : (data[at] - 128) / 128;
+  for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) out[c][i] = read(i * ch * bytes + Math.min(c, ch - 1) * bytes);
   return { rate, ch: out };
 }
 
@@ -128,18 +129,44 @@ function shape(a, from = 0, len = 0, fadeIn = 0.04, fadeOut = 1.5) {
   return { rate: a.rate, ch: [L, R] };
 }
 
-/** Fold to mono and bring down to 22,050 Hz (linear; chiptune's edge survives it well enough at this rate). */
-function mono22(a) {
-  const R = 22050;
+/** An RBJ low-pass, run in place. */
+function lowpass(x, rate, f, q = 0.707) {
+  const w = (2 * Math.PI * f) / rate;
+  const al = Math.sin(w) / (2 * q);
+  const cw = Math.cos(w);
+  const a0 = 1 + al;
+  const b0 = (1 - cw) / 2 / a0;
+  const b1 = (1 - cw) / a0;
+  const a1 = (-2 * cw) / a0;
+  const a2 = (1 - al) / a0;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const y = b0 * x[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x[i];
+    y2 = y1;
+    y1 = y;
+    x[i] = y;
+  }
+}
+
+/** Fold to mono and bring down to 32 kHz: low-passed at 14.5 kHz first (two passes: nothing folds back), then interpolated. */
+function mono32(a) {
+  const R = 32000;
+  const m = new Float32Array(a.ch[0].length);
+  for (let i = 0; i < m.length; i++) m[i] = (a.ch[0][i] + a.ch[1][i]) / 2;
+  if (a.rate > R) {
+    lowpass(m, a.rate, 14500);
+    lowpass(m, a.rate, 14500);
+  }
   const step = a.rate / R;
-  const n = Math.floor(a.ch[0].length / step);
+  const n = Math.floor(m.length / step);
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const f = i * step;
     const k = Math.floor(f);
     const u = f - k;
-    const m = (j) => (a.ch[0][j] + a.ch[1][j]) / 2;
-    out[i] = m(k) * (1 - u) + m(Math.min(a.ch[0].length - 1, k + 1)) * u;
+    out[i] = m[k] * (1 - u) + m[Math.min(m.length - 1, k + 1)] * u;
   }
   return { rate: R, data: out };
 }
@@ -159,21 +186,19 @@ function encode(a, kbps) {
   return Buffer.concat(parts);
 }
 
-const credits = ["EMILGO Games: the music. Every track is CC0 (public domain) from OpenGameArt.org; no credit is required, it is listed for the record.", ""];
+const credits = ["LOOTLINE: the music. Every track is CC0 (public domain) from OpenGameArt.org; no credit is required, it is listed for the record.", ""];
 const list = [];
-for (const [name, url, page, artist, title, lic, keep, from] of TRACKS) {
-  const local = url.startsWith("nes/");
-  const src = join(IN, local ? url : decodeURIComponent(url.split("/").pop()));
-  const buf = local ? readFileSync(src) : await fetchTo(url, src);
+for (const [name, url, page, artist, title, lic, keep, from, fadeIn, fadeOut] of TRACKS) {
+  const src = join(IN, decodeURIComponent(url.split("/").pop()));
+  const buf = await fetchTo(url, src);
   const a = await decode(buf, url);
-  // No fade at the ends: the player overlaps a loop's ends itself.
-  const s = mono22(shape(a, from, keep, 0.01, 0.02));
-  const mp3 = encode(s, 56);
+  const s = mono32(shape(a, from, keep, fadeIn, fadeOut));
+  const mp3 = encode(s, 80);
   writeFileSync(join(OUT, `${name}.mp3`), mp3);
   const secs = s.data.length / s.rate;
   list.push({ name, title, artist, page, licence: lic, seconds: Math.round(secs), bytes: mp3.length });
   credits.push(`${name}.mp3  "${title}" by ${artist}, ${lic}. ${page}`);
-  console.log(name.padEnd(10), title.padEnd(24), `${secs.toFixed(0)} s`, `${(mp3.length / 1024).toFixed(0)} KB`);
+  console.log(name.padEnd(10), title.slice(0, 40).padEnd(40), `${secs.toFixed(0)} s`, `${(mp3.length / 1024).toFixed(0)} KB`);
 }
 writeFileSync(join(OUT, "CREDITS.txt"), credits.join("\n") + "\n");
 writeFileSync(join(OUT, "music.json"), JSON.stringify({ tracks: list }, null, 1));
