@@ -899,6 +899,14 @@ const CLIPS = [
   ["ual2", "OverhandThrow", "throw", 24, false],
   ["ual2", "Melee_Hook", "hook", 30, false],
   ["ual2", "Idle_FoldArms_Loop", "foldArms", 10, true],
+  // v9 (the owner: "complex, randomized idle animations (checking weapons, shifting their weight, adjusting their
+  // hoods, or unsheathing the katana)" and the MVP screen): the lobby's idles and the MVP's moves.
+  ["ual1", "Sword_Idle", "swordIdle", 15, true],
+  ["ual2", "Sword_Regular_A", "swordA", 30, false],
+  ["ual2", "Sword_Regular_Combo", "swordCombo", 30, false],
+  ["ual1", "Idle_Talking_Loop", "talkIdle", 12, true],
+  ["ual2", "Consume", "hood", 24, false],
+  ["ual2", "NinjaJump_Land", "heroLand", 30, false],
 ];
 
 /** The bones a clip carries: all but the root and the face (the face rig moves those). */

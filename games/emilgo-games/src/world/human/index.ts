@@ -47,7 +47,7 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { onOperatorsReady, operatorBody, operatorsReady } from "./op";
+import { CLIPS as OP_CLIPS, onOperatorsReady, operatorBody, operatorsReady } from "./op";
 import { suitMaterial } from "./suit";
 import { danceReady } from "./mocapPose";
 import type { FigurineDef } from "../../shop/figurines";
@@ -411,6 +411,7 @@ const ARM = (["L", "R"] as const).map((s) => ({
 const Y = new Vector3(0, 1, 0);
 
 const PARENT_INDEX = BONES.map((b) => (PARENT[b] ? BONES.indexOf(PARENT[b]!) : -1));
+const opClip = (name: string) => OP_CLIPS[name];
 const CHEST = BONES.indexOf("chest");
 const HAND_R = BONES.indexOf("handR");
 const JAW = BONES.indexOf("jaw");
@@ -831,6 +832,11 @@ export class Human {
   update(dt: number, speed: number, stance = 0, air = 0, slide = 0, moveYaw = 0): void {
     const a = this.anim;
     mythicClock.value = performance.now() / 1000;
+    // v9: the whole-body clip runs its course.
+    if (a.clip) {
+      a.clipT += dt;
+      if (a.clipT >= a.clipLen) a.clip = null;
+    }
     // v6 max (3.8): a figurine's signature runs on its own clock (a booster's, while one lasts, on the booster's).
     if (this.fig?.fx.kind) {
       this.figTime += dt;
@@ -986,6 +992,26 @@ export class Human {
   get mythicStage(): number {
     if (!this.op || this.fig) return 0;
     return Math.max(1, Math.min(3, Math.max(this.look.myth ?? 1, this.growthLv)));
+  }
+
+  /**
+   * v9: play a motion clip over the whole body (op.ts CLIPS; a loop for `seconds`, a one-off once through). Returns
+   * how long it plays (0: no such clip, or not an operator's body).
+   */
+  playClip(name: string, seconds = 0): number {
+    const c = opClip(name);
+    if (!c || !this.op) return 0;
+    const a = this.anim;
+    a.clip = name;
+    a.clipT = 0;
+    a.clipLen = c.loop ? Math.max(1, seconds || c.dur * 2) : c.dur;
+    return a.clipLen;
+  }
+
+  /** v9: the clip playing now (or null) and how far into it. */
+  get clipNow(): { name: string; t: number; len: number } | null {
+    const a = this.anim;
+    return a.clip ? { name: a.clip, t: a.clipT, len: a.clipLen } : null;
   }
 
   /** v9: the body's rest joints and geometry (the cape and the flames fit to them). */

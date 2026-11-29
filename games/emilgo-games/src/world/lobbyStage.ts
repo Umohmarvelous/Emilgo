@@ -589,6 +589,7 @@ export class LobbyStage {
       this.opWait += dt;
       this.me.mesh.visible = operatorsReady() || this.opWait > 6;
       this.me.mesh.rotation.y = this.yaw;
+      this.idles(dt, this.me);
       this.me.update(dt, 0, 0, 0);
     }
     for (const m of this.members) m.human.update(dt, 0, m.human.anim.stance, 0);
@@ -604,6 +605,30 @@ export class LobbyStage {
 
     this.frame(dt);
   }
+
+  /**
+   * v9 (the owner: "Operators should have complex, randomized idle animations (checking weapons, shifting their
+   * weight, adjusting their hoods, or unsheathing the katana)"): every 7–13 s, one of them, as a motion clip over
+   * the lobby pose; the katana comes off the back into the hand for the sword ones and goes back after.
+   */
+  private idles(dt: number, me: Human): void {
+    this.idleNext -= dt;
+    const playing = me.clipNow;
+    if (!playing && this.idleNext <= 0 && !this.dragging && me.mythicStage > 0 && !me.anim.emote) {
+      const r = Math.random();
+      if (r < 0.32) me.playClip("swordIdle", 4.5);
+      else if (r < 0.5) me.playClip("swordCombo");
+      else if (r < 0.78) me.playClip("talkIdle", 5.5);
+      else me.playClip("hood");
+      this.idleNext = 7 + Math.random() * 6;
+    }
+    // The katana in the hand while a sword clip plays: drawn over its first 0.45 s, back in over its last 0.5.
+    const c = me.clipNow;
+    const want = c && c.name.startsWith("sword") ? Math.max(0, Math.min(1, c.t / 0.45, (c.len - c.t) / 0.5)) : 0;
+    me.katanaDraw += (want - me.katanaDraw) * Math.min(1, dt * 14);
+    if (me.katanaDraw < 0.002) me.katanaDraw = 0;
+  }
+  private idleNext = 4;
 
   private frame(dt: number): void {
     const z = this.zoom;

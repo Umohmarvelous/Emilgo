@@ -29,7 +29,7 @@ import { MOCAP_DANCES, type EmoteId } from "../../social/emotes";
 import { FALL_TIME, fallOf, fallProgress, ragdollPose, type FallKind } from "./ragdoll";
 import { clip, mirror, mirrorKey, play, playAdd, setScratch, type Clip, type Key, type V3 } from "./keys";
 import { BONES, BONE_INDEX, LID_CLOSE, type BoneName } from "./skeleton";
-import { danceReady, deathPose, emoteLength, mocapPose, stepMocap } from "./mocapPose";
+import { clipWeight, danceReady, deathPose, emoteLength, mocapPose, stepMocap } from "./mocapPose";
 
 export type { EmoteId } from "../../social/emotes";
 export type PoseId = "relaxed" | "hip" | "hair" | "hero" | "arms";
@@ -164,6 +164,14 @@ export interface AnimState {
   /** 0 … 1: sliding (sprint, then crouch). */
   slide: number;
   pose: PoseId | null;
+  /**
+   * v9: a motion clip played whole over the body, standing still (the lobby's idles, the MVP's moves): its name
+   * (op.ts CLIPS), its time, how long it plays (a loop goes round until then). It fades in and out, and the lobby
+   * pose steps back while it plays.
+   */
+  clip: string | null;
+  clipT: number;
+  clipLen: number;
   /** Where to look, relative to the body (radians). */
   lookYaw: number;
   lookPitch: number;
@@ -263,6 +271,9 @@ export function newAnimState(seed: number): AnimState {
     hitSide: 0,
     slide: 0,
     pose: null,
+    clip: null,
+    clipT: 0,
+    clipLen: 0,
     lookYaw: 0,
     lookPitch: 0,
     narrow: false,
@@ -526,10 +537,10 @@ export function computePose(a: AnimState, out: Pose): void {
   }
 
   // ── Lobby pose over idle ──
-  if (a.pose && a.amp < 0.3) {
+  if (a.pose && a.amp < 0.3 && (!mocap || clipWeight(a) < 0.999)) {
     _base.clear();
     posePose(a.pose, t, a.seed, _base);
-    const w = 1 - a.amp / 0.3;
+    const w = (1 - a.amp / 0.3) * (mocap ? 1 - clipWeight(a) : 1);
     out.blendUpper(_base, w);
     // Poses with a cocked hip move the legs too.
     if (a.pose === "hip" || a.pose === "hair") {

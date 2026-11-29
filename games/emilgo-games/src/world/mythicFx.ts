@@ -78,7 +78,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
   float s = length(instanceMatrix[0].xyz);
   // Facing the camera, standing up: a tongue of fire is taller than it is wide.
-  mv.xy += vec2(position.x * s * 0.5, position.y * s * 1.25);
+  mv.xy += vec2(position.x * s * 0.55, position.y * s * 1.1);
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -101,14 +101,14 @@ void main() {
   float n = vn(vec2(x * 2.2 + vSeed * 7.0, y * 3.2 - t));
   float n2 = vn(vec2(x * 5.0 - vSeed * 3.0, y * 6.0 - t * 1.6));
   float sway = (n - 0.5) * 0.5 * y;
-  float width = (0.5 * (1.0 - y * 0.9) + 0.05) * (0.8 + 0.4 * n2);
+  float width = (0.55 * (1.0 - y * 0.78) + 0.08) * (0.8 + 0.4 * n2);
   float body = 1.0 - smoothstep(0.0, 1.0, abs(x - sway) / width);
   body *= smoothstep(0.0, 0.12, y) * (1.0 - smoothstep(0.55, 1.0, y + (n2 - 0.5) * 0.35));
   if (body < 0.02) discard;
   // Black at the heart, the core's colour along the edges, brightest low down.
   float edge = 1.0 - smoothstep(0.15, 0.7, body);
   vec3 col = mix(vec3(0.02, 0.01, 0.035), vC * (2.4 + 1.6 * (1.0 - y)), edge);
-  gl_FragColor = vec4(col, min(1.0, body * 1.4) * 0.9);
+  gl_FragColor = vec4(col, min(1.0, body * 1.4) * 0.85 * (1.0 - 0.6 * y));
 }`;
 
 // ── The cape ────────────────────────────────────────────────────────────────

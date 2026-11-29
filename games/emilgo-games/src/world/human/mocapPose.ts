@@ -334,6 +334,13 @@ export function danceReady(id: EmoteId | null): boolean {
   return !!name && !!CLIPS[name] && operatorsReady();
 }
 
+/** v9: how much of its whole-body clip the body takes now: in over 0.35 s, out over the last 0.45 s (0: none). */
+export function clipWeight(a: AnimState): number {
+  if (!a.clip || !CLIPS[a.clip] || !operatorsReady() || a.sit > 0.1 || a.slide > 0.1 || a.dead >= 0) return 0;
+  const t = a.clipT;
+  return Math.max(0, Math.min(1, t / 0.35, (a.clipLen - t) / 0.45));
+}
+
 /** v6 max (3.9): how much of a dance's clip the body takes now (0 when there's none to play). */
 export function danceWeight(a: AnimState, speed: number, air = 0, crouch = 0): number {
   const name = a.emote ? MOCAP_DANCES[a.emote] : undefined;
@@ -413,6 +420,20 @@ export function mocapPose(a: AnimState, out: Pose): boolean {
     normalise(QX);
     mix(QB, QX, dw, null);
     HB.lerp(HX, dw);
+  }
+  // v9: a whole-body clip (the lobby's idles, the MVP's moves), standing still.
+  const cw = clipWeight(a) * (1 - Math.min(1, speed / 1.2)) * (1 - air) * (1 - crouch);
+  if (cw > 0) {
+    const c = CLIPS[a.clip!]!;
+    QX.fill(0);
+    HX.set(0, 0, 0);
+    sampleClip(c, a.clipT, 1, QX, HX);
+    normalise(QX);
+    mix(QB, QX, cw, null);
+    // In place: the clip's own travel (a combo steps forward) left out; its rise and fall kept.
+    HX.x = HB.x;
+    HX.z = HB.z;
+    HB.lerp(HX, cw);
   }
 
   // The upper body with a weapon (or a torch); a dance has the arms.
