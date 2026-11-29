@@ -104,6 +104,17 @@ export interface CamBox {
 
 const GRID = 8;
 
+/**
+ * v9 (row 17): the open ground's own shape, where the world has one (the big world's heightfield,
+ * maps/open/terrain.ts): its height under a point, where a ray first goes into it, its slope.
+ */
+export interface GroundField {
+  at(x: number, z: number): number;
+  ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number;
+  slope(x: number, z: number, out: { x: number; z: number }): { x: number; z: number };
+}
+const _gs = { x: 0, z: 0 };
+
 export class Space {
   private readonly cos: Float64Array;
   private readonly sin: Float64Array;
@@ -122,6 +133,8 @@ export class Space {
     readonly baseSurface: (x: number, z: number) => Surface = () => "concrete",
     /** v9: standing water with no pit under it (the swamp's ponds): nobody walks in. */
     readonly sheet: (x: number, z: number) => boolean = () => false,
+    /** v9 (row 17): the ground's shape (null: level at 0, as every world was). */
+    readonly ground: GroundField | null = null,
   ) {
     const n = solids.length;
     this.cos = new Float64Array(n);
@@ -190,6 +203,8 @@ export class Space {
       const u = k / steps;
       const x = ax + (bx - ax) * u;
       const z = az + (bz - az) * u;
+      // v9 (row 17): a hill in between.
+      if (this.ground && this.ground.at(x, z) > y) return false;
       for (const i of this.near(x, z, 0.05, _ids)) {
         const so = this.solids[i];
         if (so.kind === "pit" || so.y0 > y) continue;
@@ -214,8 +229,9 @@ export class Space {
     let bi = -1;
     let ba = 1;
     let bs = 1;
-    // The ground plane (everything stands on y ≥ 0; pits are a few cm down at most to a bullet).
-    if (dy < -1e-6) best = Math.min(best, Math.max(0, -oy / dy));
+    // The ground plane (everything stands on y ≥ 0; pits are a few cm down at most to a bullet); a shaped ground is
+    // tested once the solids have had their say (below).
+    if (!this.ground && dy < -1e-6) best = Math.min(best, Math.max(0, -oy / dy));
     const t = ++this.tick;
     const b = this.bounds;
     let q = Math.floor((ox - b.x0) / GRID);
@@ -253,9 +269,26 @@ export class Space {
         r += sr;
       }
     }
+    // v9 (row 17): the hills: the ground's shape, up to whatever solid it met first.
+    let hill = false;
+    if (this.ground) {
+      const tg = this.ground.ray(ox, oy, oz, dx, dy, dz, best);
+      if (tg < best) {
+        best = tg;
+        bi = -1;
+        hill = true;
+      }
+    }
     if (hit) {
       hit.solid = bi;
-      if (bi < 0 || ba === 1) {
+      if (hill) {
+        // The slope's normal where it went in.
+        const g = this.ground!.slope(ox + dx * best, oz + dz * best, _gs);
+        const l = Math.hypot(g.x, 1, g.z);
+        hit.nx = -g.x / l;
+        hit.ny = 1 / l;
+        hit.nz = -g.z / l;
+      } else if (bi < 0 || ba === 1) {
         hit.nx = 0;
         hit.ny = bi < 0 ? 1 : bs;
         hit.nz = 0;
@@ -348,7 +381,8 @@ export class Space {
 
   /** The highest floor under (x, z) a body with its feet at `feet` can stand on. */
   floorAt(x: number, z: number, feet: number): Floor {
-    let base = 0;
+    // v9 (row 17): the open ground at its own height (the hills), or level at 0.
+    let base = this.ground ? this.ground.at(x, z) : 0;
     let baseSurface: Surface | null = null;
     let water = -Infinity;
     let best = -Infinity;

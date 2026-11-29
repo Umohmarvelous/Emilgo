@@ -27,6 +27,7 @@ import { buildNaijaWorld, DROPPED_PREFABS, EDGE, inPond, NAIJA_LANDMARKS, type A
 import { footprint, propPlaced, solidsOf, type Placement, type PrefabId } from "./prefabs";
 import { inPatch } from "./patches";
 import { PROPS } from "./propTable";
+import { buildTerrain, type TerrainPlace } from "./terrain";
 
 const CITY = 200;
 /**
@@ -94,6 +95,9 @@ interface Place {
   r: number;
   ground: GroundKind;
 }
+/** v9 (row 17): each place's ground: the built ones level, the wild ones their own (terrain.ts). */
+const TERRAIN_STYLE: Record<string, TerrainPlace["style"]> = { ironwood: "forest", windmere: "ridge", frostline: "peaks", dunes: "dunes" };
+
 const PLACES: Place[] = [
   { id: "ironwood", name: "Ironwood Forest", x: 0, z: -740, r: 230, ground: "grass" },
   { id: "windmere", name: "Windmere Ridge", x: 700, z: -700, r: 240, ground: "grass" },
@@ -438,6 +442,26 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     place(pick < 0.45 ? "tree" : pick < 0.8 ? "bush" : pick < 0.92 ? "rock" : "baobab", x, z, rng.range(0, 6.28));
   }
 
+  // ── v9 (row 17): the ground's shape: hills over the savanna, each place its own, every building on a pad ──
+  const waterPits: Solid[] = [];
+  for (const w of WATERS) {
+    for (let i = 0; i + 1 < w.pts.length; i++) {
+      const [ax, az] = w.pts[i];
+      const [bx, bz] = w.pts[i + 1];
+      waterPits.push({ x: (ax + bx) / 2, z: (az + bz) / 2, hx: w.w / 2, hz: Math.hypot(bx - ax, bz - az) / 2 + 1, rot: Math.atan2(bx - ax, bz - az), y0: 0, y1: 0, kind: "pit", surface: "sand" });
+    }
+  }
+  const terrain = buildTerrain({
+    half: H,
+    seed,
+    city: CITY,
+    places: PLACES.map((p) => ({ x: p.x, z: p.z, r: p.r, style: TERRAIN_STYLE[p.id] ?? "flat" })),
+    roads: OUT_ROADS,
+    waters: waterPits,
+    ponds,
+    placements,
+  });
+
   // ── Solids: the city's (without its wall), the places', the waters', the world's edge ──
   const solids: Solid[] = city.solids.filter(
     (s) => !(s.kind === "box" && s.y0 === 0 && s.y1 === EDGE.h && (Math.abs(Math.abs(s.x) - (CITY - EDGE.t / 2)) < 0.01 || Math.abs(Math.abs(s.z) - (CITY - EDGE.t / 2)) < 0.01) && Math.max(s.hx, s.hz) >= CITY - 1),
@@ -462,7 +486,10 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     }
   }
   for (const [x, z, hx, hz] of [[0, -H + EDGE.t / 2, H, EDGE.t / 2], [0, H - EDGE.t / 2, H, EDGE.t / 2], [-H + EDGE.t / 2, 0, EDGE.t / 2, H], [H - EDGE.t / 2, 0, EDGE.t / 2, H]]) {
-    solids.push({ x, z, hx, hz, rot: 0, y0: 0, y1: EDGE.h, kind: "box", surface: "concrete" });
+    // v9 (row 17): as high over the bank at the edge as it ever stood over the flat.
+    let top = 0;
+    for (let k = -H; k <= H; k += 4) top = Math.max(top, hx > hz ? terrain.at(k, z) : terrain.at(x, k));
+    solids.push({ x, z, hx, hz, rot: 0, y0: 0, y1: top + EDGE.h, kind: "box", surface: "concrete" });
   }
 
   // ── Starts: the city's, and three in every place (24-player rooms spread wide) ──
@@ -483,7 +510,7 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   }
 
   // ── More billboards: the city's (their ids kept), then the big world's on the end ──
-  const boards = [...(city.boards ?? []), ...placeBoards("mx", MAX_BOARDS, 1, H, taken, placements, solids, spawns)];
+  const boards = [...(city.boards ?? []), ...placeBoards("mx", MAX_BOARDS, 1, H, taken, placements, solids, spawns, (x, z) => terrain.at(x, z))];
 
   const landmarks: Landmark[] = [...city.landmarks, ...PLACES.map((p) => ({ id: `mx-${p.id}`, name: p.name, x: p.x, z: p.z }))];
   const areas: Area[] = [...city.areas, ...PLACES.map((p) => ({ id: `mx-${p.id}-area`, name: p.name, x: p.x, z: p.z, r: p.r }))];
@@ -545,5 +572,6 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     spawns,
     boards,
     groundAt,
+    terrain,
   };
 }

@@ -365,7 +365,8 @@ export class GrassField {
       for (let k = 0; k < c; k++) {
         const o = k * 7;
         _q.setFromAxisAngle(_up, P[o + 5]);
-        fine.setMatrixAt(k, _m.compose(_p.set(P[o], 0, P[o + 1]), _q, _s.set(P[o + 3], P[o + 4], P[o + 3])));
+        // v9 (row 17): on the ground where it is (the hills), a hair into it.
+        fine.setMatrixAt(k, _m.compose(_p.set(P[o], (L.terrain?.at(P[o], P[o + 1]) ?? 0.03) - 0.03, P[o + 1]), _q, _s.set(P[o + 3], P[o + 4], P[o + 3])));
         fine.setColorAt(k, patchTint(P[o + 2], P[o + 6], _c));
       }
       // The plain mesh draws the same instances (one buffer, uploaded once).

@@ -7,11 +7,11 @@
 import { BUILTIN_MANIFEST } from "../../src/content/modes";
 import { Match, settingsOf } from "../../src/game/core/match";
 import { reachOf } from "../../src/game/core/reach";
-import { Space } from "../../src/game/core/space";
 import type { GunsModule } from "../../src/game/modules/guns";
 import { buildMaxWorld, MAX_HALF } from "../../src/maps/open/max";
 import { matchWorldOf } from "../../src/maps/open/matchWorld";
-import { buildNaijaWorld, SURFACE_OF } from "../../src/maps/open/naija";
+import { buildNaijaWorld, layoutSpace } from "../../src/maps/open/naija";
+import { footprint } from "../../src/maps/open/prefabs";
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -32,7 +32,7 @@ for (const k of ["pine", "turbine", "containers", "crane", "tank", "flarestack",
 check(L.landmarks.filter((l) => l.id.startsWith("mx-")).length === 11, "eleven new places on the compass");
 check((L.boards ?? []).length > (city.boards ?? []).length + 8 && (city.boards ?? []).every((b, i) => L.boards![i].id === b.id), `more billboards: ${(L.boards ?? []).length} (the city's ${(city.boards ?? []).length} kept first, ids unchanged)`);
 check(L.spawns.length >= 40, `starts spread for 24 players: ${L.spawns.length}`);
-const space = new Space(L.solids, { x0: -L.half, z0: -L.half, x1: L.half, z1: L.half }, (x, z) => SURFACE_OF[L.groundAt(x, z)]);
+const space = layoutSpace(L);
 t0 = performance.now();
 const reach = reachOf(space, L.spawns[0]);
 const rt = performance.now() - t0;
@@ -45,6 +45,58 @@ for (const l of L.landmarks.filter((l) => l.id.startsWith("mx-"))) check(ok(l.x,
 let open = 0;
 for (const v of reach.ground) open += v;
 check(open > 100000, `open ground to place things on: ${open} cells`);
+
+console.log("the ground's shape (v9, row 17):");
+{
+  const T = L.terrain!;
+  const T2 = L2.terrain!;
+  check(!!T && T.h.length === T2.h.length && T.h.every((v, i) => v === T2.h[i]), "the same hills on every build (server and phones agree)");
+  check(T.at(0, 0) === 0 && T.at(150, -120) === 0 && T.at(-180, 170) === 0, "the city is level");
+  let hills = 0;
+  for (let i = 0; i < T.h.length; i++) if (T.h[i] > 8) hills++;
+  check(hills > T.h.length * 0.08 && T.top > 20, `hills and peaks: ${((hills / T.h.length) * 100).toFixed(0)}% of the world over 8 m, the top ${T.top.toFixed(0)} m`);
+  // Every building level on its pad: the ground under its middle and its corners at its height.
+  const NAT = new Set(["tree", "palm", "bush", "baobab", "pine", "snowpine", "rock", "deadtree", "mangrove", "billboard"]);
+  let worst = 0;
+  let where = "";
+  let n = 0;
+  let off10 = 0;
+  for (const p of L.placements) {
+    if (NAT.has(p.prefab) || (p.y ?? 0) <= 0.01) continue;
+    const [w, d] = footprint(p.prefab, p.v);
+    const c = Math.cos(p.rot);
+    const sn = Math.sin(p.rot);
+    let mine = 0;
+    for (const [lx, lz] of [[0, 0], [w / 2, d / 2], [-w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]]) {
+      const off = Math.abs(T.at(p.x + lx * c + lz * sn, p.z - lx * sn + lz * c) - (p.y ?? 0));
+      mine = Math.max(mine, off);
+      if (off > worst) {
+        worst = off;
+        where = `${p.prefab} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`;
+      }
+    }
+    if (mine > 0.1) off10++;
+    n++;
+  }
+  // Where two pads' margins meet at different heights, a small thing between them may sit a hand off at a corner.
+  check(n > 50 && worst < 0.45 && off10 <= n * 0.02, `${n} buildings on the hills, each level on its pad (${off10} a corner over 10 cm off; worst ${worst.toFixed(2)} m: ${where})`);
+  // Up a hill on foot: the body's floor follows the ground.
+  let hx = 0;
+  let hz = 0;
+  let best = 0;
+  for (let x = -560; x <= -300; x += 8) for (let z = -460; z <= -260; z += 8) if (T.at(x, z) > best && !space.floorAt(x, z, 0).deep) [hx, hz, best] = [x, z, T.at(x, z)];
+  check(best > 6, `a savanna hill ${best.toFixed(1)} m high at ${hx}, ${hz}`);
+  const f = space.floorAt(hx, hz, best);
+  check(Math.abs(f.h - best) < 0.05 || f.h > best, `standing on its top: the floor at ${f.h.toFixed(2)} m`);
+  // A shot across the hill from low ground either side meets the hill.
+  const lowA = [hx - 60, hz] as const;
+  const ya = T.at(lowA[0], lowA[1]) + 1.5;
+  const tb = space.ray(lowA[0], ya, lowA[1], 1, 0, 0, 120);
+  check(tb < 60, `a level shot into the hillside stops in it (${tb.toFixed(1)} m of 60)`);
+  const hit = { solid: 0, nx: 0, ny: 0, nz: 0 };
+  space.ray(hx, best + 30, hz, 0, -1, 0, 100, hit);
+  check(hit.solid === -1 && hit.ny > 0.5, "a shot down into the ground meets the ground, its face up the slope");
+}
 
 console.log("the Royale:");
 {

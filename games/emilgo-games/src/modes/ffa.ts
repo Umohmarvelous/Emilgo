@@ -327,6 +327,9 @@ export class FfaMode implements GameMode {
     h.rig.dollZ = -1e6;
     h.rig.colliders = [];
     h.rig.near = (x, z, r) => world.space.camBoxes(x, z, r);
+    // v9 (row 17): and above the hills.
+    const terrain = world.layout?.terrain;
+    h.rig.ground = terrain ? (x, z) => terrain.at(x, z) : null;
 
     this.ms = new MatchScene({
       tier: h.spec.tier,
@@ -1940,6 +1943,7 @@ export class FfaMode implements GameMode {
     h.hud.map.hints = [];
     h.hud.setCountdown(0, 0);
     h.rig.near = null;
+    h.rig.ground = null;
   }
 }
 

@@ -246,7 +246,8 @@ export class PlantField {
       for (let k = 0; k < c; k++) {
         const o = k * 4;
         _q.setFromAxisAngle(_up, P[o + 3]);
-        im.setMatrixAt(k, _m.compose(_p.set(P[o], 0, P[o + 1]), _q, _s.setScalar(P[o + 2])));
+        // v9 (row 17): on the ground where it is (the hills).
+        im.setMatrixAt(k, _m.compose(_p.set(P[o], (this.L.terrain?.at(P[o], P[o + 1]) ?? 0.05) - 0.05, P[o + 1]), _q, _s.setScalar(P[o + 2])));
       }
       im.computeBoundingSphere();
       im.receiveShadow = true;

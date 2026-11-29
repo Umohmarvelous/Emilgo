@@ -85,6 +85,8 @@ export class CameraRig {
   colliders: Collider[] = [];
   /** Open worlds: the boxes near a point (a grid lookup), instead of walking every collider. */
   near: ((x: number, z: number, r: number) => readonly Collider[]) | null = null;
+  /** v9 (row 17): the ground's height (the big world's hills): the camera keeps above it. */
+  ground: ((x: number, z: number) => number) | null = null;
   /** The floor under the followed body (the arm never dips below it). */
   private floor = 0;
   /** Where the finish is this round, and the side walls the camera mustn't pass (Infinity: open ground). */
@@ -409,6 +411,8 @@ export class CameraRig {
     this.centreK += (this.centre - this.centreK) * (1 - Math.exp(-dt * 5));
     const sh = SHOULDER * (1 - this.centreK) + 0.12 * this.adsK;
     this.wantPos.set(this.pivot.x - d.x * dist + rx * sh, Math.max(this.floor + 0.25, this.pivot.y - d.y * dist), this.pivot.z - d.z * dist + rz * sh);
+    // v9 (row 17): never under a hill behind you.
+    if (this.ground) this.wantPos.y = Math.max(this.wantPos.y, this.ground(this.wantPos.x, this.wantPos.z) + 0.35);
     // Aim straight ahead from the shoulder, so the player sits left of centre.
     this.wantLook.set(this.wantPos.x + d.x * 10, this.wantPos.y + d.y * 10, this.wantPos.z + d.z * 10);
   }
@@ -433,6 +437,16 @@ export class CameraRig {
     if (ey < 0) {
       const t = (this.floor + 0.2 - p.y) / ey;
       if (t >= 0 && t < 1) best = Math.min(best, Math.max(0.6, t * DIST));
+    }
+    // v9 (row 17): a hill between you and the camera: in front of it.
+    if (this.ground) {
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 6;
+        if (p.y + ey * t < this.ground(p.x + ex * t, p.z + ez * t) + 0.3) {
+          best = Math.min(best, Math.max(0.6, (t - 1 / 6) * DIST));
+          break;
+        }
+      }
     }
     // Boxes (slab test in x/z): the open worlds hand over only the ones nearby.
     for (const c of this.near ? this.near(p.x, p.z, DIST + SHOULDER + 1) : this.colliders) {

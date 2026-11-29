@@ -46,6 +46,8 @@ export interface Placement {
   rot: number;
   /** Variant seed. */
   v: number;
+  /** v9 (row 17): the height it stands at (its pad on the hills; absent: 0, level ground). */
+  y?: number;
 }
 
 /** A solid in the prefab's own axes. */
@@ -749,9 +751,9 @@ export function solidsOf(p: Placement, out: Solid[], sandy?: (x: number, z: numb
       hx: q.hx,
       hz: q.hz,
       rot: p.rot + (q.rot ?? 0),
-      y0: q.y0,
-      y1: q.y1,
-      y2: q.y2,
+      y0: q.y0 + (p.y ?? 0),
+      y1: q.y1 + (p.y ?? 0),
+      y2: q.y2 === undefined ? undefined : q.y2 + (p.y ?? 0),
       kind: q.kind ?? "box",
       surface: q.surface ?? "concrete",
     });

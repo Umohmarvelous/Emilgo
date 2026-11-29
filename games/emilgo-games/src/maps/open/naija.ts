@@ -16,6 +16,7 @@ import { placeBoards, type BoardSlot, type BoardWish } from "./billboards";
 import { inPatch } from "./patches";
 import { footprint, propPlaced, solidsOf, type Placement, type PrefabId } from "./prefabs";
 import { PROPS } from "./propTable";
+import type { Terrain } from "./terrain";
 
 export type GroundKind = "asphalt" | "laterite" | "paving" | "grass" | "earth" | "sand" | "snow";
 
@@ -60,7 +61,7 @@ export function pondRadius(p: Pond, a: number): number {
 
 /** v9: the open world's Space: its solids, its edge, its ground's surfaces, and its ponds' water (nobody walks in). */
 export function layoutSpace(L: OpenLayout): Space {
-  return new Space(L.solids, { x0: -L.half, z0: -L.half, x1: L.half, z1: L.half }, (x, z) => SURFACE_OF[L.groundAt(x, z)], L.ponds?.length ? (x, z) => inPond(L.ponds, x, z, 0.6) : undefined);
+  return new Space(L.solids, { x0: -L.half, z0: -L.half, x1: L.half, z1: L.half }, (x, z) => SURFACE_OF[L.groundAt(x, z)], L.ponds?.length ? (x, z) => inPond(L.ponds, x, z, 0.6) : undefined, L.terrain ?? null);
 }
 
 /** Is x, z in any of the ponds (`margin` m in from the shore)? */
@@ -126,6 +127,8 @@ export interface OpenLayout {
   boards?: BoardSlot[];
   /** The open ground underfoot where nothing stands. */
   groundAt(x: number, z: number): GroundKind;
+  /** v9 (row 17): the ground's shape (the big world's hills); absent: level at 0. */
+  terrain?: Terrain;
 }
 
 export const SURFACE_OF: Record<GroundKind, Surface> = {

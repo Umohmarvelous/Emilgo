@@ -11,6 +11,7 @@
 import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
+import { terrainGroup } from "./terrainMesh";
 import { patchField } from "./patches";
 import { PlantField } from "./plants";
 import { impostorMesh, loadImpostors, speciesOf, type ImpostorSet, type Species } from "./impostors";
@@ -785,19 +786,30 @@ function groundAtlas(lib: WorldLibrary, tile: number): { a: CanvasTexture; n: Ca
  * between neighbouring kinds over the kind map's four nearest texels (one on
  * Low), the neutral picture over it for the road lines and the wear.
  */
-function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTexture, atlas: { a: Texture; n: Texture | null }, half: number, kpx: number): Material {
+function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTexture, atlas: { a: Texture; n: Texture | null }, half: number, kpx: number, shaped = false): Material {
   const m = spec.pbr ? new MeshStandardMaterial({ map: macro, roughness: 0.93, alphaTest: 0.5 }) : new MeshLambertMaterial({ map: macro, alphaTest: 0.5 });
   const taps = spec.tier === 0 ? 1 : 4;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uKind: { value: kinds }, uGA: { value: atlas.a }, uGN: { value: atlas.n }, uHalf: { value: half }, uKN: { value: kpx }, uRep: { value: GROUND_REP }, uSat: { value: GROUND_SAT } });
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;");
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGround;\nvarying vec3 vTN;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvTN = normal;");
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
         uniform sampler2D uKind; uniform sampler2D uGA; uniform sampler2D uGN; uniform float uHalf; uniform float uKN; uniform float uRep[8]; uniform float uSat[8];
         varying vec2 vGround;
+        varying vec3 vTN;
         vec3 gN = vec3(0.0, 0.0, 1.0);
+        // v9 (row 17): a tile of the atlas at a repeat of its own (the rock's coarser grain).
+        vec3 tileAt(int k, float rep) {
+          vec2 w = vGround / rep;
+          vec2 dx = dFdx(w) / vec2(4.0, 2.0); vec2 dy = dFdy(w) / vec2(4.0, 2.0);
+          vec2 f = clamp(fract(w), 0.004, 0.996);
+          float col = mod(float(k), 4.0); float row = floor(float(k) / 4.0);
+          return textureGrad(uGA, vec2((col + f.x) / 4.0, (1.0 - row + f.y) / 2.0), dx, dy).rgb;
+        }
         vec3 desat(vec3 c, int k) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return mix(vec3(l), c, uSat[k]); }
         vec2 tileUv(int k, out vec2 dx, out vec2 dy) {
           vec2 w = vGround / uRep[k];
@@ -826,6 +838,22 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
                    ${atlas.n ? "nacc += textureGrad(uGN, uv, dx, dy).xyz * w;" : ""}
                  }`
           }
+          ${
+            shaped
+              ? `// v9 (row 17): where the hills are steep, the earth shows (cut banks), then grey rock (the pictures' faces).
+          {
+            float steep = 1.0 - normalize(vTN).y;
+            float earthW = smoothstep(0.045, 0.11, steep);
+            float rockW = smoothstep(0.12, 0.25, steep);
+            vec3 earthC = tileAt(4, 6.0) * vec3(0.62, 0.52, 0.42);
+            vec3 g = tileAt(1, 11.0);
+            float l = dot(g, vec3(0.3, 0.59, 0.11));
+            vec3 rockC = vec3(l) * vec3(0.92, 0.93, 0.97) * (0.62 + 0.55 * dot(tileAt(1, 53.0), vec3(0.33)));
+            acc = mix(acc, earthC, earthW * (1.0 - rockW));
+            acc = mix(acc, rockC, rockW);
+          }`
+              : ""
+          }
           // The neutral picture (0.5 = as is) lightens and darkens: lines, wear, patches.
           diffuseColor.rgb = acc * clamp(diffuseColor.rgb * 2.0, 0.0, 1.6);
           gN = nacc * 2.0 - 1.0;
@@ -835,11 +863,21 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
       sh.fragmentShader = sh.fragmentShader.replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
-        // A flat ground: tangent along +x, bitangent along −z (the texture's v), the normal up.
-        normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z, -gN.y) * vec3(0.8, 1.0, 0.8)), 0.0)).xyz);`,
+        ${
+          shaped
+            ? `// v9 (row 17): on the hills' own slope: tangent along +x, bitangent along −z, both bent over the ground.
+        {
+          vec3 Nw = normalize(vTN);
+          vec3 Tw = normalize(vec3(Nw.y, -Nw.x, 0.0));
+          vec3 Bw = cross(Nw, Tw);
+          normal = normalize((viewMatrix * vec4(normalize(Tw * gN.x * 0.8 + Nw * gN.z + Bw * gN.y * 0.8), 0.0)).xyz);
+        }`
+            : `// A flat ground: tangent along +x, bitangent along −z (the texture's v), the normal up.
+        normal = normalize((viewMatrix * vec4(normalize(vec3(gN.x, gN.z, -gN.y) * vec3(0.8, 1.0, 0.8)), 0.0)).xyz);`
+        }`,
       );
   };
-  m.customProgramCacheKey = () => `open-ground-tex-${taps}-${!!atlas.n}`;
+  m.customProgramCacheKey = () => `open-ground-tex-${taps}-${!!atlas.n}-${shaped}`;
   return m;
 }
 
@@ -914,10 +952,23 @@ function groundMaterial(spec: TierSpec, map: CanvasTexture, grain: CanvasTexture
   const m = spec.pbr ? new MeshStandardMaterial({ map, roughness: 0.95, alphaTest: 0.5 }) : new MeshLambertMaterial({ map, alphaTest: 0.5 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uGrain = { value: grain };
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;");
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGround;\nvarying vec3 vTN;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvTN = normal;");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vGround;")
-      .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= 0.55 + 0.9 * texture2D(uGrain, vGround * 0.25).rgb;");
+      .replace("#include <common>", "#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vGround;\nvarying vec3 vTN;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        diffuseColor.rgb *= 0.55 + 0.9 * texture2D(uGrain, vGround * 0.25).rgb;
+        // v9 (row 17): steep ground goes to earth, then grey rock (the hills; level ground has no slope).
+        {
+          float steep = 1.0 - normalize(vTN).y;
+          float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.64, 0.5), smoothstep(0.045, 0.11, steep));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(0.8, 0.82, 0.86), smoothstep(0.12, 0.25, steep));
+        }`,
+      );
   };
   m.customProgramCacheKey = () => "open-ground";
   return m;
@@ -1081,8 +1132,15 @@ function* bakePvs(L: OpenLayout, n: number, tops: Float32Array, reach: number): 
       let seen = false;
       for (const [pu, pv] of pts) {
         for (const [qu, qv] of pts) {
-          for (const qy of [1.5, Math.max(1.5, tops[b] - 0.3)]) {
-            if (!blocked(ax + pu * CELL, PVS_EYE, az + pv * CELL, bx + qu * CELL, qy, bz + qv * CELL)) {
+          // v9 (row 17): eyes and targets on the ground where they are (a hill sees over the city's roofs).
+          const ex = ax + pu * CELL;
+          const ez = az + pv * CELL;
+          const tx = bx + qu * CELL;
+          const tz = bz + qv * CELL;
+          const ey = (L.terrain?.at(ex, ez) ?? 0) + PVS_EYE;
+          const ty = (L.terrain?.at(tx, tz) ?? 0) + 1.5;
+          for (const qy of [ty, Math.max(ty, tops[b] - 0.3)]) {
+            if (!blocked(ex, ey, ez, tx, qy, tz)) {
               seen = true;
               break;
             }
@@ -1245,8 +1303,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   gtex.colorSpace = SRGBColorSpace;
   gtex.minFilter = LinearMipmapLinearFilter;
   gtex.anisotropy = 4;
-  const gg = new PlaneGeometry(L.half * 2, L.half * 2, 1, 1);
-  gg.rotateX(-Math.PI / 2);
   let gmat: Material;
   if (textured) {
     // About 0.4 m a texel in a city, 1 m on the big world.
@@ -1255,15 +1311,21 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     const kt = new CanvasTexture(kc);
     kt.magFilter = kt.minFilter = NearestFilter;
     kt.generateMipmaps = false;
-    gmat = texturedGround(spec, gtex, kt, lib!.atlases?.ground ?? groundAtlas(lib!, texSize(spec.tier)), L.half, kpx);
+    gmat = texturedGround(spec, gtex, kt, lib!.atlases?.ground ?? groundAtlas(lib!, texSize(spec.tier)), L.half, kpx, !!L.terrain);
   } else {
     const grain = canvasTexture("sand", 128, sand);
     grain.wrapS = grain.wrapT = RepeatWrapping;
     gmat = groundMaterial(spec, gtex, grain);
   }
-  const ground = new Mesh(gg, gmat);
-  ground.receiveShadow = spec.shadows;
-  group.add(ground);
+  // v9 (row 17): the big world's hills (terrainMesh.ts), or the one flat ground.
+  if (L.terrain) group.add(terrainGroup(L.terrain, gmat, spec.shadows));
+  else {
+    const gg = new PlaneGeometry(L.half * 2, L.half * 2, 1, 1);
+    gg.rotateX(-Math.PI / 2);
+    const ground = new Mesh(gg, gmat);
+    ground.receiveShadow = spec.shadows;
+    group.add(ground);
+  }
   yield;
   const mapCan = yield* paintGround(L, 512, true);
   yield;
@@ -1579,7 +1641,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
           const k = (s * 2.1) / bw;
           _sc.set(k, k * (0.8 + ((p.v >> 3) % 5) * 0.1), k);
           _q.setFromAxisAngle(_up, ((p.v >> 6) % 628) / 100 + p.rot);
-          _at.set(p.x, bb.min.y * -_sc.y - 0.1 * s, p.z);
+          _at.set(p.x, (p.y ?? 0) + bb.min.y * -_sc.y - 0.1 * s, p.z);
           im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
         });
         im.computeBoundingSphere();
@@ -1607,7 +1669,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
           const bz = q.fence ? -1.5 : 0;
           _q.setFromAxisAngle(_up, p.rot);
           // The house sits where the prefab's body is (forward of the garden wall's gate side).
-          _at.set(p.x + Math.sin(p.rot) * bz, 0, p.z + Math.cos(p.rot) * bz);
+          _at.set(p.x + Math.sin(p.rot) * bz, p.y ?? 0, p.z + Math.cos(p.rot) * bz);
           _sc.setScalar(q.k);
           im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
           skins[j] = q.skin;
@@ -1648,7 +1710,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
             const lx = q.x + (along ? t : 0);
             const lz = q.z + (along ? 0 : t);
             _q.setFromAxisAngle(_up, p.rot + (along ? 0 : Math.PI / 2));
-            _at.set(p.x + lx * c + lz * s, 0, p.z - lx * s + lz * c);
+            _at.set(p.x + lx * c + lz * s, p.y ?? 0, p.z - lx * s + lz * c);
             _sc.set(len / n, q.y1 - q.y0, 1);
             mats.push(new Matrix4().compose(_at, _q, _sc));
           }
@@ -1677,7 +1739,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
           _sc.set(1, 1, 1);
           ps.forEach((p, j) => {
             _q.setFromAxisAngle(_up, p.rot);
-            _at.set(p.x, 0, p.z);
+            _at.set(p.x, p.y ?? 0, p.z);
             im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
           });
           im.computeBoundingSphere();

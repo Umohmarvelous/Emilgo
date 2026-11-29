@@ -145,13 +145,15 @@ export class PrefabKit extends Kit {
       ch.far.push(stand);
       b.dispose();
     }
-    const m = new Matrix4().makeRotationY(p.rot).setPosition(p.x, 0, p.z);
+    // v9 (row 17): at its height (its pad on the hills).
+    const py = p.y ?? 0;
+    const m = new Matrix4().makeRotationY(p.rot).setPosition(p.x, py, p.z);
     const ch = this.scratch;
     for (const list of [ch.mass, ch.main, ch.detail, ch.foliage, ch.glow, ch.atlas, ch.far, ch.leaves]) for (const g of list) g.applyMatrix4(m);
     const c = Math.cos(p.rot);
     const s = Math.sin(p.rot);
-    const lamps = this.lamps.map(([x, y, z]): V3 => [p.x + x * c + z * s, y, p.z - x * s + z * c]);
-    const trees = this.trees.map((t): TreeAt => ({ ...t, x: p.x + t.x * c + t.z * s, z: p.z - t.x * s + t.z * c }));
+    const lamps = this.lamps.map(([x, y, z]): V3 => [p.x + x * c + z * s, y + py, p.z - x * s + z * c]);
+    const trees = this.trees.map((t): TreeAt => ({ ...t, x: p.x + t.x * c + t.z * s, y: t.y + py, z: p.z - t.x * s + t.z * c }));
     return { chunk: ch, lamps, trees };
   }
 }

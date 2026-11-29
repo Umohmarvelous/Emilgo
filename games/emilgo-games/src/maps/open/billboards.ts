@@ -113,6 +113,8 @@ export function placeBoards(
   placements: Placement[],
   solids: Solid[],
   avoid: readonly (readonly [number, number])[],
+  /** v9 (row 17): the ground's height (the big world's hills): a board stands on it. */
+  ground: (x: number, z: number) => number = () => 0,
 ): BoardSlot[] {
   const out: BoardSlot[] = [];
   // What was solid before the boards (each board checks against these and the boards before it).
@@ -151,11 +153,13 @@ export function placeBoards(
     if (!got) continue;
     const [x, z, rot] = got;
     const p: Placement = { prefab: "billboard", x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, rot: Math.round(rot * 1000) / 1000, v: variant | (back ? 2 : 0) | (w.portrait ? 4 : 0) };
+    const gy = ground(p.x, p.z);
+    if (gy > 0) p.y = Math.max(0, gy - 0.1);
     placements.push(p);
     solidsOf(p, solids);
     taken.add(rectOf(p.x, p.z, size.w + 0.8, 1.6, p.rot));
     // The id is the wish's place in the list (bookings use it): a wish with no room leaves a gap, and moves nothing.
-    out.push({ id: `${prefix}-${String(k + 1).padStart(2, "0")}`, x: p.x, z: p.z, rot: p.rot, w: size.w, h: size.h, y: size.y, kind: w.kind, premium: !!w.premium, back, portrait: !!w.portrait });
+    out.push({ id: `${prefix}-${String(k + 1).padStart(2, "0")}`, x: p.x, z: p.z, rot: p.rot, w: size.w, h: size.h, y: size.y + (p.y ?? 0), kind: w.kind, premium: !!w.premium, back, portrait: !!w.portrait });
   }
   return out;
 }
