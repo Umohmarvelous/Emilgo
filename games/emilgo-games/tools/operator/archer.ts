@@ -69,8 +69,9 @@ const segD = (p: V3, a: V3, b: V3) => {
   return Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t);
 };
 const near = (p: V3, c: V3, r: number) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) < r;
-const MASK = JSON.parse(process.env.MASK ?? "{}") as { caps?: [V3, V3, number][]; boxes?: [V3, V3][]; keep?: [V3, number][]; thin?: [V3, V3, number][]; screen?: [[number, number], [number, number], number][] };
+const MASK = JSON.parse(process.env.MASK ?? "{}") as { caps?: [V3, V3, number][]; boxes?: [V3, V3][]; keep?: [V3, number][]; thin?: [V3, V3, number][]; screen?: [[number, number], [number, number], number][]; ortho?: [[number, number], [number, number], number, string?, number?][]; force?: [V3, V3, number][] };
 const cut = (p: V3) => {
+  if (MASK.force?.some(([a, b, r]) => segD(p, a, b) < r)) return true;
   if (MASK.keep?.some(([c, r]) => near(p, c, r))) return false;
   if (MASK.boxes?.some(([lo, hi]) => p[0] >= lo[0] && p[0] <= hi[0] && p[1] >= lo[1] && p[1] <= hi[1] && p[2] >= lo[2] && p[2] <= hi[2])) return true;
   if (MASK.caps?.some(([a, b, r]) => segD(p, a, b) < r)) return true;
@@ -105,6 +106,39 @@ if (MASK.screen?.length) {
       if (sd[i] < m + 0.006) { gone[i] = 1; n++; }
     }
   console.log(`screen: ${n} cut`);
+}
+// ortho front lines (the string over the body): within the 2D line's width, the front-most surface
+if (MASK.ortho?.length) {
+  // per line its view: front (u=x, depth=z), side (u=-z, depth=x), back (u=-x, depth=-z)
+  const nv = wp.length / 3, cell = 0.006;
+  let n = 0;
+  for (const [a, b, w, view = "front", depthTol] of MASK.ortho) {
+    const proj = (i: number): [number, number, number] => {
+      const x = wp[i * 3], y = wp[i * 3 + 1], z = wp[i * 3 + 2];
+      return view === "side" ? [-z, y, x] : view === "back" ? [-x, y, -z] : [x, y, z];
+    };
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const dist = (u: number, v: number) => {
+      const t = Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(u - a[0] - dx * t, v - a[1] - dy * t);
+    };
+    const grid = new Map<string, number>();
+    const P = new Map<number, [number, number, number]>();
+    for (let i = 0; i < nv; i++) {
+      const [u, v, d] = proj(i);
+      if (dist(u, v) > w + 0.01) continue;
+      P.set(i, [u, v, d]);
+      const k = `${Math.floor(u / cell)},${Math.floor(v / cell)}`;
+      grid.set(k, Math.max(grid.get(k) ?? -9, d));
+    }
+    for (const [i, [u, v, d]] of P) {
+      if (dist(u, v) > w) continue;
+      let m = -9;
+      for (let p2 = -1; p2 <= 1; p2++) for (let q2 = -1; q2 <= 1; q2++) m = Math.max(m, grid.get(`${Math.floor(u / cell) + p2},${Math.floor(v / cell) + q2}`) ?? -9);
+      if (d > m - (depthTol ?? Number(process.env.ORTHO_DEPTH ?? 0.012))) { gone[i] = 1; n++; }
+    }
+  }
+  console.log(`ortho: ${n} cut`);
 }
 // thin parts (the string): inside the thin tubes, a vertex with an opposite-facing surface within 4 mm
 if (MASK.thin?.length) {
@@ -143,10 +177,22 @@ if (MASK.thin?.length) {
   console.log(`thin: ${cand.length} in tubes, ${thinN} cut`);
 }
 const keepT: number[] = [], cutT: number[] = [];
+// slivers: long thin triangles (the bowstring is a long cylinder with vertices only at its ends)
+let slivers = 0;
+const P3 = (v: number): V3 => [wp[v * 3], wp[v * 3 + 1], wp[v * 3 + 2]];
 for (let t = 0; t < tri.length; t += 3) {
-  const g = gone[tri[t]] + gone[tri[t + 1]] + gone[tri[t + 2]];
+  let g = gone[tri[t]] + gone[tri[t + 1]] + gone[tri[t + 2]];
+  const a = P3(tri[t]), b = P3(tri[t + 1]), c = P3(tri[t + 2]);
+  const e = [Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]), Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2])];
+  const L = Math.max(...e);
+  if (L > Number(process.env.SLIVER ?? 0.05)) {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const area2 = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+    if (area2 / L < 0.006) { g = 3; slivers++; }
+  }
   (g >= 2 ? cutT : keepT).push(tri[t], tri[t + 1], tri[t + 2]);
 }
+console.log(`slivers cut: ${slivers}`);
 // drop what the cut leaves floating (stubs smaller than 1% of the body)
 {
   const par2 = new Int32Array(wp.length / 3).map((_, i) => i);
@@ -158,6 +204,50 @@ for (let t = 0; t < tri.length; t += 3) {
   const k2: number[] = [];
   for (let t = 0; t < keepT.length; t += 3) (cnt.get(f2(keepT[t]))! > big * 0.01 ? k2 : cutT).push(keepT[t], keepT[t + 1], keepT[t + 2]);
   keepT.length = 0; for (const x of k2) keepT.push(x);
+}
+// fill the holes the cut opened (the fist the bow went through, the skirt the arrows pierced):
+// boundary loops that touch a cut triangle, closed with a fan round their centroid
+{
+  const touched = new Uint8Array(wp.length / 3);
+  for (const v of cutT) touched[v] = 1;
+  const edges = new Map<string, number>();
+  const ek = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  for (let t = 0; t < keepT.length; t += 3) for (let k = 0; k < 3; k++) { const key = ek(keepT[t + k], keepT[t + ((k + 1) % 3)]); edges.set(key, (edges.get(key) ?? 0) + 1); }
+  // directed boundary edges (keep the triangle's winding so the cap faces out)
+  const next = new Map<number, number[]>();
+  for (let t = 0; t < keepT.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = keepT[t + k], b = keepT[t + ((k + 1) % 3)];
+    if (edges.get(ek(a, b)) === 1) (next.get(b) ?? next.set(b, []).get(b)!).push(a);
+  }
+  const seen = new Set<number>();
+  let filled = 0, added = 0;
+  for (const start of next.keys()) {
+    if (seen.has(start)) continue;
+    const loop: number[] = [];
+    let v = start, ok = true;
+    while (true) {
+      if (seen.has(v)) { ok = v === start; break; }
+      seen.add(v); loop.push(v);
+      const n = next.get(v);
+      if (!n?.length) { ok = false; break; }
+      v = n[0];
+      if (loop.length > 2000) { ok = false; break; }
+    }
+    if (!ok || loop.length < 3 || !loop.some((x) => touched[x])) continue;
+    let per = 0;
+    const c = [0, 0, 0];
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], b = loop[(i + 1) % loop.length];
+      per += Math.hypot(wp[a * 3] - wp[b * 3], wp[a * 3 + 1] - wp[b * 3 + 1], wp[a * 3 + 2] - wp[b * 3 + 2]);
+      for (let k = 0; k < 3; k++) c[k] += wp[a * 3 + k] / loop.length;
+    }
+    if (per > Number(process.env.FILL_MAX ?? 0.3)) continue;
+    const ci = wp.length / 3;
+    wp.push(c[0], c[1], c[2]);
+    for (let i = 0; i < loop.length; i++) keepT.push(loop[i], loop[(i + 1) % loop.length], ci);
+    filled++; added += loop.length;
+  }
+  console.log(`holes filled: ${filled} (${added} triangles)`);
 }
 console.log(`kept ${keepT.length / 3}, cut ${cutT.length / 3}`);
 
