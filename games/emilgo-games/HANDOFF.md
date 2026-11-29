@@ -1,7 +1,8 @@
 # EMILGO Games: session handoff
 
-> **28 Nov 2026 (later): v9 in progress. Rows and status: [docs/SPEC-V9.md](../../docs/SPEC-V9.md)** (the owner's
-> brief, 18 rows lighter → heavier, built without waiting). Done: the Vatar sandbox fix, drop-in assets
+> **29 Nov 2026: v9 is built: every row of [docs/SPEC-V9.md](../../docs/SPEC-V9.md) is done** (the owner's brief, 23
+> rows lighter → heavier, built without waiting; the launch check, row 18, last). Protocol 25, still unreleased: the
+> server and the site go out together (steps below). Done: the Vatar sandbox fix, drop-in assets
 > (`custom-assets/`, README "Replacing music, sounds and pictures"), items without glow, money pickups, the mix
 > (no ducking, EQ buses), the ambience bed, the owner's layout restored + the profile plate, combat juice,
 > sprint-again slide + bunny-hop, the runner and Dead Streets deleted, realistic grass + scanned plants (rows 11, 20),
@@ -18,7 +19,27 @@
 > off; `stalkertest`, `dev/stalkers.html`; four rule tests switch them off as they test other rules), the terrain and
 > the living world (17, to the owner's seven reference pictures: `maps/open/terrain.ts` is a shared heightfield the
 > server and phones build alike, so the big world's hills are physics too (Space takes it as `ground`; maxtest checks
-> it); `world/mountains.ts`, smoke, flags and litter in `world/scenery.ts`). **Next: row 18, the launch check.**
+> it); `world/mountains.ts`, smoke, flags and litter in `world/scenery.ts`), and the launch check (18, below).
+>
+> **The launch check (18):** per-frame CPU work at 4× CPU throttle in a Treasure Hunt practice on the big world,
+> measured from the game's own quality sampler (frame rates by `requestAnimationFrame` were useless that day: the
+> editor's extension host held 130–225% CPU, load average 15–100): **Low 10.7–12.8 ms** a frame (its 30 fps cap held
+> exactly, 180 frames in 6 s) and **Medium 21–22 ms** (p90 ≤ 25.5 ms; 33–35 fps), in the city, on Ironwood's hills,
+> and with stalkers latched on. Against the build from before row 13 (0479407, same script, same conditions)
+> Medium's city ran 34–35 fps now vs 17–31 then: no regression. The new systems' own costs: the stalkers +5 draws
+> while any are up; the scenery (mountains, smoke, flags, litter) about 0.5 ms a frame; the capes and flames capped
+> by tier (2/4/8 capes, 6/10/14 flaming bodies); bullet holes in ring pools (160/400/800). All offline tests pass:
+> maxtest, stalkertest, gunstest, spacetest, worldtest, cartest, ffatest, sharedtest, treasuretest, extrastest,
+> contenttest, adstest, solidaudit; the typecheck is clean. The EMILGO app's copy was rebuilt from a clean
+> `git archive HEAD` (49efb10: 5.6 MB, 2.8 MB gzipped).
+>
+> **The owner's deploy steps for v9, in order** (nothing here was run: each one bills, publishes or needs your keys):
+> 1. **Game server first** (protocol 25: the stalkers, the hills and the new events must match on both ends):
+>    `fly deploy` from `games/emilgo-games`.
+> 2. **The site, straight after:** `scripts/deploy-site.sh` (and `BUILD=lagoslife scripts/deploy-site.sh` for the copy
+>    Lagos Life frames). It ships this checkout's `assets-site/` (step 5 below if you deploy from another checkout).
+> 3. **The EMILGO app:** its copy is committed (49efb10); it goes out with the app's next web deploy (EAS Hosting).
+> 4. The steps that follow (Vatar, your own assets, the library assets, the boat scan) are as before.
 >
 > **The owner's steps for v9 so far:**
 > 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
