@@ -208,8 +208,12 @@ export class Space {
    * the solid's own axes; a ramp as a box up to its mean top). Pits and the
    * open ground stop it at the floor (y 0 outside solids).
    */
-  ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
+  ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, hit?: RayHit): number {
     let best = max;
+    // v9: what it struck (for the phone's bullet holes): the solid (−1: the ground) and the face it entered.
+    let bi = -1;
+    let ba = 1;
+    let bs = 1;
     // The ground plane (everything stands on y ≥ 0; pits are a few cm down at most to a bullet).
     if (dy < -1e-6) best = Math.min(best, Math.max(0, -oy / dy));
     const t = ++this.tick;
@@ -230,8 +234,13 @@ export class Space {
           this.stamp[i] = t;
           const so = this.solids[i];
           if (so.kind === "pit") continue;
-          const hit = this.slab(i, ox, oy, oz, dx, dy, dz, best);
-          if (hit < best) best = hit;
+          const at = this.slab(i, ox, oy, oz, dx, dy, dz, best);
+          if (at < best) {
+            best = at;
+            bi = i;
+            ba = _slab[0];
+            bs = _slab[1];
+          }
         }
       } else if ((q < 0 && sq < 0) || (r < 0 && sr < 0) || (q >= this.cols && sq > 0) || (r >= this.rows && sr > 0)) break;
       if (tq < tr) {
@@ -242,6 +251,23 @@ export class Space {
         tc = tr;
         tr += tdr;
         r += sr;
+      }
+    }
+    if (hit) {
+      hit.solid = bi;
+      if (bi < 0 || ba === 1) {
+        hit.nx = 0;
+        hit.ny = bi < 0 ? 1 : bs;
+        hit.nz = 0;
+      } else {
+        // The face's normal in the solid's own axes, turned back into the world's.
+        const lx = ba === 0 ? bs : 0;
+        const lz = ba === 2 ? bs : 0;
+        const c = this.cos[bi];
+        const sn = this.sin[bi];
+        hit.nx = lx * c + lz * sn;
+        hit.ny = 0;
+        hit.nz = -lx * sn + lz * c;
       }
     }
     return best;
@@ -261,6 +287,9 @@ export class Space {
     const maxs = [so.hx, top, so.hz];
     let t0 = 0;
     let t1 = max;
+    // The face it came in by: the axis whose slab it entered last, and which side (+1 the max side).
+    _slab[0] = 1;
+    _slab[1] = 1;
     for (let a = 0; a < 3; a++) {
       if (Math.abs(ld[a]) < 1e-9) {
         if (lo[a] < mins[a] || lo[a] > maxs[a]) return max;
@@ -269,7 +298,11 @@ export class Space {
       let u = (mins[a] - lo[a]) / ld[a];
       let v = (maxs[a] - lo[a]) / ld[a];
       if (u > v) [u, v] = [v, u];
-      if (u > t0) t0 = u;
+      if (u > t0) {
+        t0 = u;
+        _slab[0] = a;
+        _slab[1] = ld[a] > 0 ? -1 : 1;
+      }
       if (v < t1) t1 = v;
       if (t0 > t1) return max;
     }
@@ -492,6 +525,17 @@ export class Space {
     const f = this.floorAt(x, z, feet);
     return f.swim ? "water" : f.water > 0.05 ? "puddle" : f.surface;
   }
+}
+
+/** The last slab test's entry face: axis (0 x, 1 y, 2 z) and side. */
+const _slab = new Int8Array(2);
+
+/** v9: what a ray struck: the solid (−1: the open ground) and the outward normal of the face it met. */
+export interface RayHit {
+  solid: number;
+  nx: number;
+  ny: number;
+  nz: number;
 }
 
 const _ids: number[] = [];

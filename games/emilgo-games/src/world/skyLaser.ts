@@ -272,7 +272,8 @@ export class SkyLaser {
       this.group.add(s);
     }
 
-    this.scorch = new DecalPool(canvasTexture("scorch", 128, scorch, false), 12, new Color(1, 1, 1), 60, 20);
+    // v9: the burn stays (the owner: "scorch marks ... should not fade away"); the 12 newest.
+    this.scorch = new DecalPool(canvasTexture("scorch", 128, scorch, false), 12, new Color(1, 1, 1), Infinity, 20);
     this.group.add(this.scorch.mesh);
   }
 

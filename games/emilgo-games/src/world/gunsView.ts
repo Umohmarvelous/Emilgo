@@ -40,6 +40,7 @@ import type { Crowd } from "./crowd";
 import { merge, part } from "./geo";
 import { cdnOn, modelFor } from "../assets/cdn";
 import { newHold, type Hold } from "./human/hold";
+import { BulletMarks } from "./bulletMarks";
 
 /** Rarity colours, Common → Mythic (the HUD's too). */
 export const RARITY_HEX = [0xb9bcc2, 0x3ccf6e, 0x3a9bff, 0xb65cff, 0xffb020, 0xff3b30] as const;
@@ -359,6 +360,10 @@ export class GunsView {
   private readonly puffs: InstancedMesh;
   private readonly light: PointLight | null;
   private lightT = 0;
+  /** v9: the holes rounds leave and the drums' burns, for good. */
+  private readonly marks: BulletMarks;
+  /** Per gun kind, how many drawn this frame. */
+  private readonly counts = new Array<number>(GUN_KINDS.length).fill(0);
   private readonly holds: (Hold | null)[] = [];
   private readonly tr: Tracer[] = [];
   private readonly fl: Spark[] = [];
@@ -410,6 +415,7 @@ export class GunsView {
         });
       }
     }
+    this.marks = new BulletMarks(o.tier, this.group);
     // One muzzle light, always there (switching lights on and off rebuilds every shader).
     this.light = o.tier >= 1 ? new PointLight(0xffc477, 0, 9, 2) : null;
     if (this.light) this.group.add(this.light);
@@ -494,6 +500,15 @@ export class GunsView {
           } else if (hit === "car" || hit === "drum") {
             this.puff(e.x, e.y, e.z, 0.18, 0.18, 1.6, 1.1, 0.4);
             this.o.sound.impact(pv, true);
+          } else if (hit === "wall") {
+            // v9: a hole for good where it struck, and the dust, sparks or clods of what it struck.
+            _z.set(e.x - from.x, e.y - from.y, e.z - from.z).normalize();
+            const mark = this.marks.strike(m.world.space, e.x, e.y, e.z, _z.x, _z.y, _z.z, kind === "shotgun" ? 3 : 0);
+            if (mark === "metal") this.puff(e.x, e.y, e.z, 0.12, 0.16, 1.7, 1.2, 0.5);
+            else if (mark === "wood") this.puff(e.x, e.y, e.z, 0.28, 0.5, 0.5, 0.38, 0.24);
+            else if (mark === "soil") this.puff(e.x, e.y, e.z, 0.34, 0.7, 0.42, 0.34, 0.24);
+            else this.puff(e.x, e.y, e.z, 0.32, 0.6, 0.5, 0.45, 0.38);
+            this.o.sound.impact(pv, mark === "metal");
           } else {
             this.puff(e.x, e.y, e.z, 0.32, 0.6, 0.5, 0.45, 0.38);
             this.o.sound.impact(pv, false);
@@ -506,6 +521,7 @@ export class GunsView {
         const near = Math.max(0, 1 - Math.hypot(b.x - cam.x, b.z - cam.z) / 120);
         if (b.kind === "drum") {
           this.flash(b.x, b.h + 0.8, b.z, 4.5);
+          this.marks.burn(b.x, b.h, b.z, 1.4);
           for (let k = 0; k < 10; k++) this.puff(b.x + (Math.random() - 0.5) * 2, b.h + 0.4 + Math.random() * 2, b.z + (Math.random() - 0.5) * 2, 1 + Math.random(), 1.6, 1.4, 0.5 + Math.random() * 0.3, 0.12);
           this.o.sound.explosion(near);
           this.lightT = 0.25;
@@ -562,7 +578,8 @@ export class GunsView {
     const cam = camera.position;
     const tier = this.o.tier;
     const crowd = this.o.crowd;
-    const counts = [0, 0, 0, 0];
+    // (One per gun kind: four here once left the marksman rifle and the machine gun undrawn.)
+    const counts = this.counts.fill(0);
     let pillars = 0;
     const tintOf = (r: number) => _c.setRGB(...TINT[Math.max(0, Math.min(5, r))]);
 
@@ -735,6 +752,7 @@ export class GunsView {
       this.puffs.setColorAt(n++, _c.setRGB(f.r * k2, f.g * k2, f.b * k2));
     }
     this.finish(this.puffs, n, true);
+    this.marks.update(dt);
     if (this.light) {
       this.lightT -= dt;
       this.light.intensity = this.lightT > 0 ? (this.lightT > 0.1 ? 60 : 14) : 0;
@@ -757,6 +775,7 @@ export class GunsView {
       const h = this.o.crowd.human(i);
       if (h) h.hold = null;
     }
+    this.marks.dispose();
     this.group.traverse((o) => {
       const mm = o as InstancedMesh;
       if (mm.isInstancedMesh) {
