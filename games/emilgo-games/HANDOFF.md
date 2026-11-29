@@ -7,8 +7,9 @@
 > sprint-again slide + bunny-hop, the runner and Dead Streets deleted, realistic grass + scanned plants (rows 11, 20),
 > the living lobby + its golden-hour backdrop (12, 23), nobody in the water (19), speedboats (22), realistic buildings
 > and zoning (21: family houses, apartment/factory facades, factory yards), weapons (13: any gun picked up, pistols
-> too; bullet holes and burns that never fade; six modelled guns in COD-style rarity finishes, `dev/guns.html`).
-> **Next: rows 14 → 18.**
+> too; bullet holes and burns that never fade; six modelled guns in COD-style rarity finishes, `dev/guns.html`),
+> the cinematic score and the sound remaster (14: ten CC0 orchestral/trailer tracks by state; real recorded guns
+> made cinematic, distant takes, impacts by surface, UI presses). **Next: rows 15 → 18.**
 >
 > **The owner's steps for v9 so far:**
 > 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
@@ -22,7 +23,9 @@
 >    from the OpenGameArt zip in its header), the apartment/factory facades and the chain-link panel
 >    (`dev/facades.html` + `tools/assets/facades.mjs`), the lush ground (`library.mjs`), then the atlases
 >    (`npx tsx tools/assets/atlases.ts`). Deploying from another checkout: run those first, or the world falls back
->    to its drawn look (no houses, no facades).
+>    to its drawn look (no houses, no facades). The v9 audio is there too: `node tools/audio/music.mjs` (the ten
+>    tracks into `assets-site/music/`) and `node tools/audio/sfx.mjs` (the effects into `assets-site/lib/sfx/`; it
+>    downloads about 260 MB of CC0 sources into `tools/audio/in/` the first time).
 > 4. **The real K1 boat scan** (optional): a Sketchfab API token in `SKETCHFAB_TOKEN`, then
 >    `node tools/assets/sketchfab.mjs ce4d6915e1d041459e08f2d8da521e86`; the built-in wooden speedboat works without it.
 
