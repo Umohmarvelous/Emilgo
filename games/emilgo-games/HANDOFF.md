@@ -15,9 +15,10 @@
 > Another session left an ÀṢẸ concept (`dev/concepts`, 183f046): the in-game operator can be restyled to it later;
 > messaging that session was refused by the sandbox, so it doesn't know. Stalker creatures (16: PvE wraiths that
 > rise in front of a player, spit bolts and latch on to drain health; `FEATURES.stalkers` in config.ts switches them
-> off; `stalkertest`, `dev/stalkers.html`; four rule tests switch them off as they test other rules). **Next: rows 17 → 18** (row 17: the owner's
-> seven terrain references, 29 Nov: snow-capped grey peaks over rolling grass, rock on the steep and snow up high,
-> a river in a valley with cut earth banks, conifer forests on slopes, a sandy lake shore with rocks, a desert edge).
+> off; `stalkertest`, `dev/stalkers.html`; four rule tests switch them off as they test other rules), the terrain and
+> the living world (17, to the owner's seven reference pictures: `maps/open/terrain.ts` is a shared heightfield the
+> server and phones build alike, so the big world's hills are physics too (Space takes it as `ground`; maxtest checks
+> it); `world/mountains.ts`, smoke, flags and litter in `world/scenery.ts`). **Next: row 18, the launch check.**
 >
 > **The owner's steps for v9 so far:**
 > 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
