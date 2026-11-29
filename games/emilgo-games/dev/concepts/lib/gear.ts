@@ -228,7 +228,7 @@ export function dressBody(h: Human, kit: Kit, opts: { camoScale?: number; grime?
   return m;
 }
 
-function hexv(s: string): Vector3 {
+export function hexv(s: string): Vector3 {
   const n = parseInt(s.replace("#", ""), 16);
   const lin = (c: number) => Math.pow(c / 255, 2.2);
   return new Vector3(lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255));
@@ -287,9 +287,9 @@ function patchTex(): Texture {
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
 
-const rbox = (w: number, h: number, d: number, r = 0.012, seg = 3) => new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
+export const rbox = (w: number, h: number, d: number, r = 0.012, seg = 3) => new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
 
-function mesh(g: BufferGeometry, m: Material, x = 0, y = 0, z = 0): Mesh {
+export function mesh(g: BufferGeometry, m: Material, x = 0, y = 0, z = 0): Mesh {
   const o = new Mesh(g, m);
   o.position.set(x, y, z);
   o.castShadow = true;
@@ -298,7 +298,7 @@ function mesh(g: BufferGeometry, m: Material, x = 0, y = 0, z = 0): Mesh {
 }
 
 /** The head's points (mesh space, rest pose): the cranium's centre and half-sizes, and the radial shell. */
-interface HeadInfo {
+export interface HeadInfo {
   c: Vector3;
   r: Vector3;
   /** Max radius per direction bin (normalised by r), for a face-hugging shell. */
@@ -308,8 +308,12 @@ const SB_U = 72;
 const SB_V = 36;
 const headCache = new WeakMap<Fit, HeadInfo>();
 let lastHuman: Human | null = null;
+/** Measure heads on this body (mythic.ts builds its own operator). */
+export function useHuman(h: Human): void {
+  lastHuman = h;
+}
 
-function headOf(fit: Fit): HeadInfo {
+export function headOf(fit: Fit): HeadInfo {
   const hit = headCache.get(fit);
   if (hit) return hit;
   const h = lastHuman!;
@@ -382,7 +386,7 @@ function headOf(fit: Fit): HeadInfo {
   return info;
 }
 
-function shellAt(info: HeadInfo, phi: number, th: number): number {
+export function shellAt(info: HeadInfo, phi: number, th: number): number {
   const fu = (phi / (Math.PI * 2)) * SB_U - 0.5;
   const fv = (th / Math.PI) * SB_V - 0.5;
   const u0 = Math.floor(fu);
@@ -398,7 +402,7 @@ function shellAt(info: HeadInfo, phi: number, th: number): number {
 }
 
 /** Direction (mesh space) from the head centre to the sphere's (u, v) param, and back. */
-function toUV(info: HeadInfo, p: Vector3): [number, number] {
+export function toUV(info: HeadInfo, p: Vector3): [number, number] {
   const d = p.clone().sub(info.c);
   const n = new Vector3(d.x / info.r.x, d.y / info.r.y, d.z / info.r.z).normalize();
   const phi = (Math.atan2(n.z, -n.x) + Math.PI * 2) % (Math.PI * 2);
@@ -532,7 +536,7 @@ function helmet(h: Human, fit: Fit, M: Mats, style: "operator" | "plated" | "jug
 }
 
 /** The torso's box between two heights (vertices of the spine bones, arms excluded). */
-function torsoBand(h: Human, y0: number, y1: number): Box3s {
+export function torsoBand(h: Human, y0: number, y1: number): Box3s {
   const g = h.mesh.geometry;
   const pos = g.attributes.position;
   const si = g.attributes.skinIndex;

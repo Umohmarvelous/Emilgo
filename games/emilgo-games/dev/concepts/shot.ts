@@ -7,6 +7,15 @@ import "@fontsource/inter/800.css";
 import { fail, q } from "./lib/stage";
 
 const SCENES: Record<string, () => Promise<{ default: (name: string) => Promise<void> }>> = {
+  mythic: () => import("./scenes/mythic"),
+  "mythic-levels": () => import("./scenes/mythic"),
+  "mythic-cores": () => import("./scenes/mythic"),
+  "mythic-mask": () => import("./scenes/mythic"),
+  "mythic-turn": () => import("./scenes/mythic"),
+  "mythic-ult": () => import("./scenes/mythic"),
+  "mythic-ward": () => import("./scenes/mythic"),
+  "mythic-dash": () => import("./scenes/mythic"),
+  "mythic-mvp": () => import("./scenes/mythic"),
   operator: () => import("./scenes/characters"),
   "operator-turn": () => import("./scenes/characters"),
   "operator-face": () => import("./scenes/characters"),

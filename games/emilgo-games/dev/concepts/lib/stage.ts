@@ -219,6 +219,8 @@ export function draw({ scene, cam, look: lk, raw }: Shot): void {
     ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
     fx.addPass(ao);
   }
+  // A stray NaN/Inf pixel (half-float overflow) would black out the bloom's mips: clamp it.
+  fx.addPass(new ShaderPass(new ShaderMaterial({ uniforms: { tDiffuse: { value: null } }, vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 60.0), c.a); }` })));
   if (L.rays && L.rays.strength > 0) {
     const p = L.rays.sun.clone().project(cam);
     const pass = new ShaderPass(new ShaderMaterial(GodRaysShader as never));
