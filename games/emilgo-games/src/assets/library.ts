@@ -23,7 +23,7 @@ export type TexName =
   // v9: baked from Poly Haven's modular facade kits (dev/facades.html, tools/assets/facades.mjs).
   | "aptFacade" | "facFacade";
 
-export type SkyName = "day" | "clear" | "afternoon" | "dusk" | "sunset" | "overcast" | "misty" | "wasteland" | "snowfield" | "high" | "moon" | "night";
+export type SkyName = "day" | "night";
 
 /** The texture size a tier loads: Low 256, Medium 512, High and Max 1024. */
 export function texSize(tier: Tier): 256 | 512 | 1024 {

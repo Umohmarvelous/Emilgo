@@ -75,17 +75,8 @@ export const TEXTURES = [
 
 /** [game name, Poly Haven HDRI id] */
 export const SKIES = [
+  // v10: only the two skies the world draws (the rest deleted with their files).
   ["day", "kloofendal_48d_partly_cloudy_puresky"],
-  ["clear", "syferfontein_6d_clear_puresky"],
-  ["afternoon", "qwantani_late_afternoon_puresky"],
-  ["dusk", "qwantani_dusk_2_puresky"],
-  ["sunset", "industrial_sunset_02_puresky"],
-  ["overcast", "kloofendal_overcast_puresky"],
-  ["misty", "kloofendal_misty_morning_puresky"],
-  ["wasteland", "wasteland_clouds_puresky"],
-  ["snowfield", "snow_field_2_puresky"],
-  ["high", "kloppenheim_02_puresky"],
-  ["moon", "qwantani_moonrise_puresky"],
   ["night", "qwantani_night_puresky"],
 ];
 
