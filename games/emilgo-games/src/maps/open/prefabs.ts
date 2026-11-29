@@ -7,7 +7,6 @@
 // is the middle of its footprint on the ground. A placement turns it by `rot`
 // (three's rotateY) and moves it to (x, z).
 
-import { PROPS, type PropDef } from "./propTable";
 import type { Surface } from "../registry";
 import type { Solid } from "../../game/core/space";
 
@@ -66,25 +65,6 @@ export interface Part {
 
 const box = (x: number, z: number, w: number, d: number, y0: number, y1: number, surface: Surface = "concrete"): Part => ({ x, z, hx: w / 2, hz: d / 2, y0, y1, surface });
 
-/**
- * v6 (the owner: "remove all old cars"; "I do not want players to be able to run into anything"): props the worlds
- * may place (built, and no cars), and which stop you: the table's solid ones, and anything else up past a step
- * (0.45 m) that isn't a plant, since a body passing through it looks wrong. Low things you step over.
- */
-const NO_PLACE: ReadonlySet<string> = new Set(["covered_car"]);
-const SOFT: ReadonlySet<string> = new Set(["fern_02", "shrub_03", "shrub_sorrel_01", "weed_plant_02", "dead_quiver_branch_01", "dry_branches_medium_01"]);
-export function propPlaced(q: PropDef): boolean {
-  return q.built && !NO_PLACE.has(q.id);
-}
-export function propSolid(q: PropDef): boolean {
-  return q.solid || (q.h >= 0.45 && !SOFT.has(q.id));
-}
-
-/** A prop placement's table row (its variant's low byte). */
-export function propOf(v: number): PropDef {
-  return PROPS[(v & 255) % PROPS.length];
-}
-
 // ── Each prefab's numbers ─────────────────────────────────────────────────────
 
 export interface HouseP { w: number; d: number; h: number; roof: "zinc" | "tiles"; wall: number; fence: boolean; model: number; skin: number; k: number; plotW: number; plotD: number }
@@ -120,13 +100,11 @@ export type PrefabId =
   | "mechanic" | "barber" | "carpenter" | "carriage" | "okada" | "genalley" | "plaza" | "wall" | "billboard"
   // v4 Phase 7: the big world's places (maps/open/max.ts).
   | "pine" | "rock" | "cabin" | "rangertower" | "turbine" | "containers" | "crane" | "warehouse" | "tank" | "flarestack"
-  | "pipes" | "hangar" | "ctower" | "planewreck" | "dune" | "mangrove" | "stilt" | "club" | "stand" | "glasstower"
+  | "pipes" | "hangar" | "ctower" | "dune" | "mangrove" | "stilt" | "club" | "stand" | "glasstower"
   // v5: Frostline's spruce, snow on every tier.
   | "snowpine"
   // v6 max (3.3): the swamp's drowned trees; the Dune Sea's canyon walls.
   | "deadtree" | "ridge" | "ruin"
-  // v4 rework R9: a CC0 model from the props' table (v & 255 is its index in PROPS).
-  | "prop"
   // v9: a factory hall in its chain-link yard (a gate to the front).
   | "factory";
 
@@ -226,7 +204,6 @@ export function footprint(id: PrefabId, v: number): [number, number] {
     case "snowpine":
       return [2.4, 2.4];
     case "rock": { const s = 1.2 + (v % 7) * 0.4; return [s * 2, s * 1.6]; }
-    case "prop": { const q = propOf(v); return [q.w, q.d]; }
     case "cabin": return [7, 6];
     case "rangertower": return [5, 5];
     case "turbine": return [6, 6];
@@ -239,7 +216,6 @@ export function footprint(id: PrefabId, v: number): [number, number] {
     case "pipes": return [3, 24];
     case "hangar": return [36, 30];
     case "ctower": return [7, 7];
-    case "planewreck": return [24, 22];
     case "dune": { const w = 18 + (v % 5) * 4; return [w, 10]; }
     case "mangrove": return [4, 4];
     case "deadtree": return [1.6, 1.6];
@@ -587,11 +563,6 @@ export function parts(id: PrefabId, v: number): Part[] {
       // v7 (2.6): the trunk, flared at the foot; the boughs start above head height (art.ts, impostors.ts).
       out.push(box(0, 0, 0.7, 0.7, 0, 8, "wood"));
       break;
-    case "prop": {
-      const q = propOf(v);
-      if (propSolid(q)) out.push(box(0, 0, q.w, q.d, 0, q.h, "metal"));
-      break;
-    }
     case "rock": {
       const s = 1.2 + (v % 7) * 0.4;
       out.push(box(0, 0, s * 1.7, s * 1.3, 0, s * 0.9, "concrete"));
@@ -650,18 +621,6 @@ export function parts(id: PrefabId, v: number): Part[] {
       out.push(box(0, 0, 4, 4, 0, 18, "concrete"));
       out.push(box(0, 0, 7, 7, 18, 21, "concrete"));
       break;
-    case "planewreck": {
-      // v7 (2.6): the fuselage as wide as drawn; the wing tilts (0.08 rad: its tip 1 m up on one side, near the
-      // ground on the other), so four boxes follow it; the scorched debris beside it.
-      out.push(box(0, 0, 5, 22, 0, 4.2, "metal"));
-      for (let j = 0; j < 4; j++) {
-        const xa = -11 + j * 5.5;
-        const xb = xa + 5.5;
-        out.push(box((xa + xb) / 2, -1, 5.5, 4.2, Math.max(0, 1.6 + Math.sin(0.08) * xa), 2.2 + Math.sin(0.08) * xb, "metal"));
-      }
-      out.push(box(5, 2, 3.8, 4.4, 0, 0.8, "metal"));
-      break;
-    }
     case "dune": {
       // A long sand ridge you run up and over: two slopes.
       const w = 18 + (v % 5) * 4;

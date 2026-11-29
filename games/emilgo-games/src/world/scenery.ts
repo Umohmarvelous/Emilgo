@@ -3,7 +3,7 @@
 //
 // v9 (row 17, the owner: "living props (smoke, flags, turbines, debris)", and the pictures' snow-capped ranges):
 //   - the mountains round the world (mountains.ts), hazed in the day's air;
-//   - smoke: black columns off the refinery's flare stacks and the plane wreck, thin smoke off some burnt-out cars,
+//   - smoke: black columns off the refinery's flare stacks, thin smoke off some burnt-out cars,
 //     pale wisps off cooking fires in the villages: billboards whose rise, spread and fade the GPU works out from the
 //     clock (one draw for every plume; nothing per frame on the CPU but the clock);
 //   - flags on poles by every place's heart and round the city, rippling in the shared wind;
@@ -164,7 +164,6 @@ export class Scenery {
     for (const p of layout.placements) {
       const y = p.y ?? 0;
       if (p.prefab === "flarestack") plumes.push({ x: p.x, y: y + 37.5, z: p.z, kind: "black" });
-      else if (p.prefab === "planewreck") plumes.push({ x: p.x, y: y + 2, z: p.z, kind: "black" });
       else if (p.prefab === "wreck" && k++ % 3 === 0) plumes.push({ x: p.x, y: y + 1, z: p.z, kind: "wreck" });
       else if ((p.prefab === "hut" || p.prefab === "mudhouse" || p.prefab === "cabin" || p.prefab === "stilt") && (p.v % 4 === 0)) {
         // A cooking fire beside the door.

@@ -24,9 +24,8 @@ import { Rng } from "../../core/rng";
 import type { Solid } from "../../game/core/space";
 import { placeBoards, type BoardWish } from "./billboards";
 import { buildNaijaWorld, DROPPED_PREFABS, EDGE, inPond, NAIJA_LANDMARKS, type Area, type GroundKind, type Landmark, type OpenLayout, type Pond, type River, type Road } from "./naija";
-import { footprint, propPlaced, solidsOf, type Placement, type PrefabId } from "./prefabs";
+import { footprint, solidsOf, type Placement, type PrefabId } from "./prefabs";
 import { inPatch, patchField } from "./patches";
-import { PROPS } from "./propTable";
 import { buildTerrain, type TerrainPlace } from "./terrain";
 
 const CITY = 200;
@@ -131,8 +130,6 @@ for (const p of PLACES) {
   p.z = pin(p.z);
   p.r = Math.round(p.r * PLACE_R);
 }
-/** The new places borrow the CC0 props already made for a place like them. */
-const PROPS_OF: Record<string, string> = { glass: "neon", frostline: "ironwood" };
 
 /** The roads out of the city to every place (laterite; the runway is tarred). */
 const OUT_ROADS: Road[] = [
@@ -361,7 +358,6 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     for (let z = P.dunes.z - 170; z <= P.dunes.z + 170; z += 46) place("ridge", RX + side * 52 + rng.range(-4, 4), z + rng.range(-5, 5), Math.PI / 2 + rng.range(-0.08, 0.08), nextV(), 1);
   for (let z = P.dunes.z - 110; z <= P.dunes.z + 110; z += 26) place("ruin", RX - 20 + rng.range(-2, 2), z, Math.PI / 2 + rng.range(-0.1, 0.1));
   for (let z = P.dunes.z - 60; z <= P.dunes.z + 60; z += 40) place("ruin", RX + 20 + rng.range(-2, 2), z + 13, -Math.PI / 2 + rng.range(-0.1, 0.1));
-  place("planewreck", P.dunes.x - 70, P.dunes.z + 40, 0.7);
   for (let k = 0; k < 24; k++) place("ridge", P.dunes.x + rng.range(-185, -90) * (k % 2 ? 1 : -1) + (k % 2 ? 0 : RX), P.dunes.z + rng.range(-170, 170), Math.PI / 2 + rng.range(-0.6, 0.6), nextV(), 3);
   for (let k = 0; k < 40; k++) place("dune", P.dunes.x + rng.range(-190, 190), P.dunes.z + rng.range(-190, 190), rng.range(-0.4, 0.4) + (k % 2) * 0.3, nextV(), 3);
   scatter({ x: P.dunes.x - 90, z: P.dunes.z - 60, r: 28 }, "palm", 14);
@@ -371,7 +367,6 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   const rs = Math.sin(RUNWAY.rot);
   for (const t of [-160, -60, 40, 140]) place("hangar", RUNWAY.x + rs * t - rc * 60, RUNWAY.z + rc * t + rs * 60, RUNWAY.rot + Math.PI / 2);
   place("ctower", RUNWAY.x - rc * 100 + rs * 200, RUNWAY.z + rs * 100 + rc * 200, 0);
-  for (const t of [-220, 210]) place("planewreck", RUNWAY.x + rs * t + rc * 70, RUNWAY.z + rc * t - rs * 70, rng.range(0, 6.28));
   scatter(P.airfield, "wreck", 16);
   scatter(P.airfield, "bush", 80, { inner: 0.4 });
   // ── Mangrove Sink (v6 max, 3.3, after the v4 picture): standing water with drowned trees in it and huts on
@@ -410,25 +405,6 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   scatter(P.frostline, "wreck", 3, { inner: 0.2 });
   scatter(P.frostline, "rock", 34, { inner: 0.04 });
   scatter(P.frostline, "snowpine", 170, { inner: 0.08, gap: 1.6 });
-  // ── Props (v4 rework R9): the CC0 models for each place (crates, drums and buoys on the quay,
-  // generators and racks in the refinery, ferns and camp tables in the forest...), room round each ──
-  for (const pl of PLACES) {
-    const mine = PROPS.flatMap((q, i) => (propPlaced(q) && q.at.includes(PROPS_OF[pl.id] ?? pl.id) ? [i] : []));
-    const want = Math.round(pl.r * 0.45);
-    for (let k = 0, put = 0; mine.length && k < want * 6 && put < want; k++) {
-      const a = rng.range(0, Math.PI * 2);
-      const d = pl.r * Math.sqrt(rng.range(0.02, 1));
-      const x = pl.x + Math.cos(a) * d;
-      const z = pl.z + Math.sin(a) * d;
-      const idx = mine[Math.floor(rng.next() * mine.length)];
-      const rot = rng.range(0, Math.PI * 2);
-      const q = PROPS[idx];
-      // (In the swamp's water only what floats: the buoys and the channel markers.)
-      if (inPond(ponds, x, z, -2) && q.id !== "ocean_buoy" && q.id !== "lateral_sea_marker") continue;
-      if (!taken.free(rectOf(x, z, q.w + 4, q.d + 4, rot))) continue;
-      if (place("prop", x, z, rot, ((nextV() << 8) | idx) >>> 0)) put++;
-    }
-  }
   // ── v9 (the owner: "individual buildings scattered everywhere in the map aside the central transit hub which will
   // have more buildings"): a belt of homes, flats and shop rows round the city, thickest on the Transit Hub's side and
   // thinning out; past it, a farmstead now and then over the savanna. Each faces the city (its road in). ──

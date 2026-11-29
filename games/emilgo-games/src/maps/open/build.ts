@@ -13,9 +13,7 @@ import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
 import { terrainGroup } from "./terrainMesh";
 import { patchField } from "./patches";
-import { PlantField } from "./plants";
 import { impostorMesh, loadImpostors, speciesOf, type ImpostorSet, type Species } from "./impostors";
-import { PROPS } from "./propTable";
 import {
   BufferGeometry,
   Color,
@@ -183,8 +181,6 @@ export interface WorldLibrary {
   houses?: HouseSet | null;
   /** v9 (B8): the chain-link panel's picture for the factory yards, when it came. */
   fence?: Texture | null;
-  /** The CC0 props this layout places (by table index), Medium and up: each drawn as its model, instanced per cell. */
-  props: Map<number, CdnModel>;
   /** The HDR sky (Poly Haven, CC0): its picture, its light, and the colour at its horizon (the haze matches it). */
   sky: { bg: Texture; env: DataTexture | null; horizon: Color; sun: Vector3 } | null;
 }
@@ -238,7 +234,7 @@ function horizonOf(tex: Texture): Color {
 }
 
 /** Fetch what a world of this tier draws with (null: the library isn't there). */
-export async function loadWorldLibrary(spec: TierSpec, night: boolean, L?: OpenLayout): Promise<WorldLibrary | null> {
+export async function loadWorldLibrary(spec: TierSpec, night: boolean): Promise<WorldLibrary | null> {
   const size = texSize(spec.tier);
   const get = async (n: TexName | null) => {
     if (!n) return null;
@@ -253,10 +249,6 @@ export async function loadWorldLibrary(spec: TierSpec, night: boolean, L?: OpenL
   const rockLod = spec.tier >= 2 ? 1 : 2;
   // v7: Low too (the lightest LOD, ~40 KB a shape): the drawn rock is a faceted blob the owner asked gone.
   const rockOf = (use: string) => modelFor(use, rockLod, spec.tier).catch(() => null);
-  // The props this layout uses (v4 rework R9), High and Max only (their draws cost Medium its 30 fps floor
-  // on a slow phone; Medium draws each solid one as a plain crate in the cell's own mesh): the middle LOD.
-  const used = spec.tier >= 2 && L ? [...new Set(L.placements.filter((p) => p.prefab === "prop").map((p) => p.v & 255))] : [];
-  const propModels = Promise.all(used.map((i) => (PROPS[i] ? modelFor("prop", rockLod, spec.tier, PROPS[i].id).catch(() => null) : Promise.resolve(null))));
   // v6 max (3.4): the baked atlases, compressed, first (all of a set or none of it); the pictures only where they didn't come.
   const baked = async (what: "walls" | "ground"): Promise<{ a: Texture; n: Texture | null } | null> => {
     const [a, nm] = await Promise.all([ktxAtlas(`${what}-${key}.a.${size}`, what === "ground" ? 8 : 4), spec.pbr ? ktxAtlas(`${what}-${key}.n.${size}`, what === "ground" ? 8 : 4) : Promise.resolve(null)]);
@@ -268,20 +260,17 @@ export async function loadWorldLibrary(spec: TierSpec, night: boolean, L?: OpenL
     return { a, n: nm };
   };
   const [bw, bg, trees] = await Promise.all([baked("walls"), baked("ground"), loadImpostors(spec).catch(() => null)]);
-  const [walls, ground, sk, grassRock, sandRock, pm, houses, fence] = await Promise.all([
+  const [walls, ground, sk, grassRock, sandRock, houses, fence] = await Promise.all([
     bw ? Promise.resolve(WALL_LIB[key].map(() => null)) : Promise.all(WALL_LIB[key].map(get)),
     bg ? Promise.resolve(GROUND_LIB[key].map(() => null)) : Promise.all(GROUND_LIB[key].map(get)),
     librarySky(SKY_OF[key], spec.pbr),
     rockOf("rocks"),
     rockOf("rock"),
-    propModels,
     loadHouses(spec.tier),
     loadFence(),
   ]);
   if (!ground.some(Boolean) && !walls.some(Boolean) && !bw && !bg) return null;
-  const props = new Map<number, CdnModel>();
-  used.forEach((idx, j) => pm[j]?.meshes.length && props.set(idx, pm[j]!));
-  return { walls, ground, atlases: { walls: bw, ground: bg }, trees, rocks: { grass: grassRock, sand: sandRock }, houses, fence, props, sky: sk.bg ? { bg: sk.bg, env: sk.env, horizon: horizonOf(sk.bg), sun: sunOf(sk.bg) } : null };
+  return { walls, ground, atlases: { walls: bw, ground: bg }, trees, rocks: { grass: grassRock, sand: sandRock }, houses, fence, sky: sk.bg ? { bg: sk.bg, env: sk.env, horizon: horizonOf(sk.bg), sun: sunOf(sk.bg) } : null };
 }
 
 /**
@@ -1182,7 +1171,7 @@ export function buildOpenWorld(L: OpenLayout, spec: TierSpec, opts: { night?: bo
  */
 export async function buildOpenWorldIdle(L: OpenLayout, spec: TierSpec, opts: { night?: boolean; onStep?: (n: number, done: boolean) => void } = {}, slice = 8): Promise<OpenWorld> {
   // The library's textures first (v4 rework R4); without them the game's own.
-  const lib = await loadWorldLibrary(spec, !!opts.night, L).catch(() => null);
+  const lib = await loadWorldLibrary(spec, !!opts.night).catch(() => null);
   const g = steps(L, spec, opts, lib);
   // v8 (A2): the pre-match's streaming bar counts the build's steps.
   let n = 0;
@@ -1243,8 +1232,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const space = layoutSpace(L);
   // v6 max (3.3/3.4): grass tufts round the camera, Medium and up (grass.ts: made as the camera comes near).
   const grass = spec.tier >= 1 ? new GrassField(L, space, spec, uTime, group) : null;
-  // v9.2: Poly Haven's scanned plants among the blades (plants.ts), Medium and up.
-  const plants = spec.tier >= 1 ? new PlantField(L, space, spec, uTime, group) : null;
 
   // ── Light (v4 rework): with the HDR sky, a clear afternoon whose haze is its horizon; without it, the old warm haze. ──
   const photo = lib?.sky ?? null;
@@ -1347,10 +1334,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   kit.impostors = !!treeSet;
   const treesIn: TreeAt[][] = [];
   const rocksIn: Placement[][] = [];
-  // The props with a model: drawn instanced below, not by the kit.
-  const propSet = lib && lib.props.size ? lib.props : null;
-  if (propSet) kit.props = new Set(propSet.keys());
-  const propsIn: Placement[][] = [];
   // v9: the Family House models stand in for the drawn houses (their garden walls and gates still drawn).
   const houseSet = lib?.houses ?? null;
   kit.houses = !!houseSet;
@@ -1368,7 +1351,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     // Small batches: the big landmarks take a few ms each.
     if (++drawn0 % 6 === 0) yield;
     if (rockSet && p.prefab === "rock") (rocksIn[cellIndex(p.x, p.z)] ??= []).push(p);
-    if (propSet && p.prefab === "prop" && propSet.has(p.v & 255)) (propsIn[cellIndex(p.x, p.z)] ??= []).push(p);
     if (houseSet && p.prefab === "house") (housesIn[cellIndex(p.x, p.z)] ??= []).push(p);
     if (fenceTex && p.prefab === "factory") (fencesIn[cellIndex(p.x, p.z)] ??= []).push(p);
     const { chunk, trees } = kit.draw(p, night);
@@ -1723,33 +1705,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       cell.objects.push(im);
       group.add(im);
     }
-    // The cell's props: one instanced draw per model mesh, each turned as placed (its solid is the table's box).
-    const pr = propsIn[i];
-    if (propSet && pr?.length) {
-      const byIdx = new Map<number, Placement[]>();
-      for (const p of pr) {
-        const e = byIdx.get(p.v & 255) ?? [];
-        e.push(p);
-        byIdx.set(p.v & 255, e);
-      }
-      for (const [idx, ps] of byIdx) {
-        const m = propSet.get(idx)!;
-        for (const { geometry, material } of m.meshes) {
-          const im = new InstancedMesh(geometry, material, ps.length);
-          _sc.set(1, 1, 1);
-          ps.forEach((p, j) => {
-            _q.setFromAxisAngle(_up, p.rot);
-            _at.set(p.x, p.y ?? 0, p.z);
-            im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
-          });
-          im.computeBoundingSphere();
-          im.receiveShadow = spec.shadows;
-          cell.objects.push(im);
-          cell.casters.push(im);
-          group.add(im);
-        }
-      }
-    }
     cells.push(cell);
   }
   // Scratch geometries are merged copies now.
@@ -1825,7 +1780,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       uTime.value += dt;
       sky.update(dt, cam);
       grass?.update(cam);
-      plants?.update(cam);
       const here = cellIndex(cam.x, cam.z);
       const usePvs = cam.y < PVS_EYE;
       drawn = 0;
@@ -1863,7 +1817,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     },
     dispose() {
       grass?.dispose();
-      plants?.dispose();
       sky.dispose();
       gtex.dispose();
       group.traverse((o) => (o as Mesh).geometry?.dispose?.());

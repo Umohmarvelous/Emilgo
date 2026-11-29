@@ -12,7 +12,7 @@ import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Matrix4, O
 
 import { Kit, type Chunk, type Level, type TexKind } from "../kit";
 import { merge, part, type V3 } from "../../world/geo";
-import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, FACTORY_YARD, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, PINE_CLEAR, propOf, shopsP, storeyP, type Part, type Placement } from "./prefabs";
+import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, FACTORY_YARD, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, PINE_CLEAR, shopsP, storeyP, type Part, type Placement } from "./prefabs";
 
 /** The atlas's tiles, in order (4 across; v9: 4 × 3). */
 export const TEX_KINDS: TexKind[] = ["plaster", "concrete", "brick", "wood", "mud", "zinc", "glass", "thatch", "apartment", "factory"];
@@ -78,8 +78,6 @@ export class PrefabKit extends Kit {
   houses = false;
   /** v9: the library's baked facades are in the atlas (apartment, factory): blocks wear them instead of drawn windows. */
   facades = false;
-  /** The props (by table index) whose CC0 model is drawn instead (build.ts): the rest get a plain box for their solid. */
-  props: ReadonlySet<number> = new Set();
   readonly localLamps: V3[] = [];
   /** v5 (3.7): keep the trees' leaves apart (High and Max draw them in the leaf material). */
   splitLeaves = false;
@@ -869,13 +867,6 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       k.tree([0, 0.55, 0], 5, ["#3a6a2a", "#4a7a30"]);
       allParts(k, ps.slice(1), () => ({ color: WOOD, level: "main" }));
       break;
-    case "prop": {
-      // Its model draws it (Medium and up, with the library); without, what stops you shows as a plain crate.
-      if (k.props.has(v & 255)) break;
-      const q = propOf(v);
-      if (q.solid) k.box("#6a6e72", [q.w, q.h, q.d], [0, q.h / 2, 0], "mass");
-      break;
-    }
     case "wall":
       // v4 rework: brick with a coping (no compound wall).
       allParts(k, ps, () => ({ tex: "brick", color: "#b89a88", tile: 2 }));
@@ -1052,15 +1043,6 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       k.box("#d8d0c0", [7.4, 0.4, 7.4], [0, 21.2, 0], "main");
       k.glow("#ff2a1a", [0.5, 0.5, 0.5], [0, 22, 0]);
       break;
-    case "planewreck": {
-      const c = "#c8ccd0";
-      k.cyl(c, 2.1, 22, [0, 2.1, 0], "mass", { sides: 10, r: [Math.PI / 2, 0, 0.05] });
-      k.box(c, [22, 0.5, 4], [0, 1.9, -1], "main", [0, 0, 0.08]);
-      k.box("#3a3a3a", [2.2, 1.4, 6], [0, 2.4, 9], "detail");
-      k.box(c, [0.4, 4, 3.6], [0, 4.6, -9.5], "main");
-      k.blob("#2a2622", [3, 0.6, 3], [5, 0.2, 2], "detail");
-      break;
-    }
     case "dune": {
       const w = 18 + (v % 5) * 4;
       allParts(k, ps, () => ({ color: "#d8b880" }));

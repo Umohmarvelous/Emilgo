@@ -53,7 +53,7 @@ for (const [name, L] of [["Naija City", buildNaijaWorld()], ["Meridian Max", bui
   for (const [pi, p] of L.placements.entries()) {
     if (p.prefab === "rock") continue;
     const { chunk } = kit.draw(p, false);
-    const key = p.prefab === "prop" ? `prop:${p.v & 255}` : p.prefab;
+    const key = p.prefab;
     const e = per.get(key) ?? { n: 0, pts: 0, parts: [], from: -1 };
     e.n++;
     const c = Math.cos(p.rot);
