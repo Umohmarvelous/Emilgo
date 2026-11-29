@@ -76,6 +76,10 @@ if (set === "outfits") {
   // v7 (2.11): the backpack's straps from four sides (with &gear=0): back, three-quarter, side, front; m and f.
   // &only=0..3: one of the four, close up.
   for (let i = 0; i < (q.get("only") ? 1 : 4); i++) looks.push(base({ body: q.get("body") === "f" ? "f" : "m", hoodie: 5 }));
+} else if (set === "mythic") {
+  // v9: the mythic operator (with &gear=0): stages 1, 2, 3, 3 in the four cores, or &stage=&core= for all four.
+  const black = HOODIE_COLORS.findIndex((c) => c.id === "black");
+  for (let i = 0; i < 4; i++) looks.push(base({ body: "f", hoodie: black, myth: Number(q.get("stage") ?? [1, 2, 3, 3][i]), core: Number(q.get("core") ?? i) }));
 } else if (set === "poses") {
   for (const p of ["relaxed", "hip", "hair", "hero", "arms"]) looks.push(base({ body: p === "hero" || p === "arms" ? "m" : "f", hair: "afro", outfit: p === "hero" ? "hero" : "patch_dress", skin: 3 }));
 }
@@ -86,6 +90,7 @@ looks.forEach((l, i) => {
   const h = new Human(l, t, { featured: true, seed: i });
   h.mesh.position.x = (i - (looks.length - 1) / 2) * gap;
   if (cam === "back") h.mesh.rotation.y = Math.PI;
+  if (q.get("rot")) h.mesh.rotation.y = Number(q.get("rot"));
   if (set === "afro" && i === 1) h.mesh.rotation.y = Math.PI / 2;
   if (cam === "side" || (set === "move" && q.get("cam") !== "front")) h.mesh.rotation.y = Math.PI / 2;
   if (set === "poses") h.setPose((["relaxed", "hip", "hair", "hero", "arms"] as const)[i]);
@@ -112,6 +117,8 @@ looks.forEach((l, i) => {
     h.hold = hd;
   }
   if (q.get("torch")) h.torch = true;
+  // v9: the katana drawn (0 … 1).
+  if (q.get("draw")) h.katanaDraw = Number(q.get("draw"));
   if (set === "pack" || q.get("pack")) h.wearPack(true);
   if (set === "pack") h.mesh.rotation.y = [Math.PI, Math.PI * 0.75, Math.PI / 2, 0.35][Number(q.get("only") ?? i)];
   // v6 max: the tactical sprint's pose (?tac=1, with &speed=10.5).

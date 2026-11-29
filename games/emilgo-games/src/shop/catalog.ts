@@ -80,6 +80,13 @@ export interface WireLook {
   aw?: string;
   /** v6 max (3.8): the figurine worn (shop/figurines.ts), bought with CP. */
   fg?: string;
+  /**
+   * v9: the mythic operator: its stage (1–3), its core's colour (0–3) and what's switched off (bits: 1 veins, 2 cape,
+   * 4 flames). Earned by level, kept on the phone as the level is: checked for range only.
+   */
+  my?: number;
+  co?: number;
+  mo?: number;
 }
 
 /** Keep only what is valid and, for paid items, owned. Used by the server on everything a phone claims. */
@@ -108,11 +115,31 @@ export function allowedLook(want: WireLook | null | undefined, owned: ReadonlySe
   if (parseBadge(want.aw)) out.aw = want.aw;
   // A figurine is bought with CP, kept on the phone as CP is: checked for a known id only.
   if (typeof want.fg === "string" && FIGURINE_BY_ID[want.fg]) out.fg = want.fg;
+  if (look.myth && look.myth > 1) out.my = look.myth;
+  if (look.core) out.co = look.core;
+  if (look.mythOff) out.mo = look.mythOff;
   return out;
 }
 
 export function toWireLook(look: Look, badge: boolean, aw = "", fg = ""): WireLook {
-  return { hd: look.hoodie, ds: look.design, o: look.outfit, g: look.body, s: look.skin, h: look.hair, hc: look.hairColor, x: look.extras.length ? look.extras : undefined, ht: Math.round(look.height * 100), b: badge ? 1 : undefined, mk: look.mask === "closed" ? 1 : undefined, aw: aw || undefined, fg: fg || undefined };
+  return {
+    hd: look.hoodie,
+    ds: look.design,
+    o: look.outfit,
+    g: look.body,
+    s: look.skin,
+    h: look.hair,
+    hc: look.hairColor,
+    x: look.extras.length ? look.extras : undefined,
+    ht: Math.round(look.height * 100),
+    b: badge ? 1 : undefined,
+    mk: look.mask === "closed" ? 1 : undefined,
+    aw: aw || undefined,
+    fg: fg || undefined,
+    my: look.myth && look.myth > 1 ? look.myth : undefined,
+    co: look.core || undefined,
+    mo: look.mythOff || undefined,
+  };
 }
 
 /** A look from the wire (anything missing → the default). */
@@ -129,6 +156,9 @@ export function fromWire(w: WireLook | undefined): Look {
     extras: Array.isArray(w.x) ? (w.x.filter((e) => typeof e === "string") as ExtraId[]) : [],
     height: typeof w.ht === "number" ? w.ht / 100 : undefined,
     ...(w.mk === 1 ? { mask: "closed" as const } : {}),
+    myth: w.my,
+    core: w.co,
+    mythOff: w.mo,
   });
 }
 

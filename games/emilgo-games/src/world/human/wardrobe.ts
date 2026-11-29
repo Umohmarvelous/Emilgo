@@ -310,6 +310,13 @@ export interface Look {
   design: HoodieDesign;
   /** v5 (3.5): the face cover. Absent: open round the eyes and the nose; "closed": the eyes alone. */
   mask?: "closed";
+  /**
+   * v9: the mythic operator: the stage shown (1 armour, 2 + energy veins, 3 + cape and dark flames; absent: 1), the
+   * core's colour (human/index.ts MYTHIC_CORES; absent: azure), and what's switched off (1 veins, 2 cape, 4 flames).
+   */
+  myth?: number;
+  core?: number;
+  mythOff?: number;
 }
 
 // ── The hoodie (the only clothes: everyone, everywhere) ─────────────────────────
@@ -450,6 +457,10 @@ export function cleanLook(raw: Partial<Look> | null | undefined, base: Look = DE
     extras,
     height,
     ...(r.mask === "closed" ? { mask: "closed" as const } : {}),
+    // v9: the mythic stage, core and switches (cosmetic: as sent, within range).
+    ...(Number.isInteger(r.myth) && (r.myth as number) >= 1 && (r.myth as number) <= 3 ? { myth: r.myth as number } : {}),
+    ...(Number.isInteger(r.core) && (r.core as number) >= 0 && (r.core as number) <= 3 ? { core: r.core as number } : {}),
+    ...(Number.isInteger(r.mythOff) && (r.mythOff as number) > 0 && (r.mythOff as number) < 8 ? { mythOff: r.mythOff as number } : {}),
   };
 }
 
@@ -480,7 +491,7 @@ export function randomLook(rng: Rng): Look {
   if (body === "f" && rng.next() < 0.12 && !extras.includes("shades")) extras.push("gele");
   if (rng.next() < 0.25) extras.push("watch");
   const free = HOODIE_DESIGNS.filter((d) => !d.product && d.id !== "plain");
-  return cleanLook({
+  const look = cleanLook({
     hoodie: FREE_HOODIES[Math.floor(rng.next() * FREE_HOODIES.length)],
     design: rng.next() < 0.55 ? "plain" : rng.pick(free).id,
     body,
@@ -491,12 +502,30 @@ export function randomLook(rng: Rng): Look {
     extras,
     height: 0.96 + rng.next() * 0.08,
   });
+  // v9: a stranger is a mythic operator too, at any stage, in any core (drawn last: the rest stays as it was).
+  const m = rng.next();
+  return { ...look, myth: m < 0.45 ? 1 : m < 0.8 ? 2 : 3, core: Math.floor(rng.next() * 4) };
 }
 
 /** The same person in the match uniform: own body, skin, hair and height; no accessories. */
 /** On the field: their own hoodie with their number on it (generated people: the numbered match suit). */
 export function uniformLook(look: Look, num: number): Look {
-  return { body: look.body, skin: look.skin, hair: look.hair, hairColor: look.hairColor, outfit: UNIFORM.id, extras: [], height: look.height, num, hoodie: look.hoodie, design: look.design };
+  // (v9: the mythic stage, core and switches come with them.)
+  return {
+    body: look.body,
+    skin: look.skin,
+    hair: look.hair,
+    hairColor: look.hairColor,
+    outfit: UNIFORM.id,
+    extras: [],
+    height: look.height,
+    num,
+    hoodie: look.hoodie,
+    design: look.design,
+    ...(look.myth ? { myth: look.myth } : {}),
+    ...(look.core ? { core: look.core } : {}),
+    ...(look.mythOff ? { mythOff: look.mythOff } : {}),
+  };
 }
 
 /** A stable key for caching geometry: only what changes the SHAPE (generated people; index.ts keys the scanned by body and level). */

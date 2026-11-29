@@ -122,7 +122,15 @@ class Acc {
   si: number[] = [];
   sw: number[] = [];
   idx: number[] = [];
+  /** v9: metalness and roughness per vertex (the mythic armour's cloth, plates and glass apart); set by `mat`. */
+  mr: number[] = [];
+  private mrNow: [number, number] = [0.4, 0.38];
   private readonly uv = scellUv(SCELL.gear);
+
+  /** What the next pieces are made of: metalness, roughness. */
+  mat(metal: number, rough: number): void {
+    this.mrNow = [metal, rough];
+  }
 
   /** Add a primitive (transformed by `m`), riding `bone` (or blended into `bone2` by `w2`), in one colour. */
   add(g: BufferGeometry, m: Matrix4, bone: BoneName, color: [number, number, number], bone2?: BoneName, w2 = 0): void {
@@ -139,6 +147,7 @@ class Acc {
       this.col.push(color[0], color[1], color[2]);
       this.si.push(b1, b2, 0, 0);
       this.sw.push(1 - w2, w2, 0, 0);
+      this.mr.push(this.mrNow[0], this.mrNow[1]);
     }
     if (geo.index) for (let i = 0; i < geo.index.count; i++) this.idx.push(base + geo.index.getX(i));
     else for (let i = 0; i < p.count; i++) this.idx.push(base + i);
@@ -580,6 +589,348 @@ export function growthGeometry(body: BufferGeometry, rest: Record<BoneName, V3>,
     const first = growthCache.keys().next().value!;
     growthCache.get(first)!.dispose();
     growthCache.delete(first);
+  }
+  return g;
+}
+
+// ── v9: the mythic operator ───────────────────────────────────────────────────
+//
+// The owner: "the default starting character must look like a Mythic-tier entity ... cybernetic/undead knights
+// with heavy, layered armor plates and glowing, featureless faces hidden within hoods ... a realistic Katana sheathed
+// on the back ... glowing energy veins running through the armor". Everyone's operator wears it, on the body's own
+// bones (one more draw: Human's armour mesh), evolving by stage:
+//
+//   stage 1  a deep hood with a brim over a smooth black faceplate, two eyes burning in it; a mantle over the
+//            shoulders; blackened plate: a breastplate over a ribcage of dark bone with the core at the sternum, a
+//            back plate and spine ridge, abdominal bands, a belt with tassets, layered pauldrons, bracers, gauntlet
+//            plates, thigh plates, knee cops and greaves; the katana across the back, its hilt over the right shoulder
+//   stage 2  energy veins: light along the plates' edges, the ribs, the bracers and greaves, the hood's rim, a seam
+//            down the faceplate (and through the suit: suit.ts)
+//   stage 3  the cape and the dark flames (cape.ts, aura.ts); the veins brighter
+//
+// Light is white over 1 here: the material tints it with the player's core colour (index.ts mythicMaterial).
+// The katana's blade, guard and hilt ride the jaw bone (no operator vertex uses it): Human points it at the back or
+// at the right hand (drawing the sword); the scabbard rides the chest.
+
+const MY_PLATE = lin("#2a2c31");
+const MY_DARK = lin("#141519");
+const MY_EDGE = lin("#757b84");
+const MY_BONE = lin("#4a4640");
+const MY_CLOTH = lin("#101115");
+const MY_FACE = lin("#060709");
+const MY_STEEL = lin("#b9bec6");
+const MY_WRAP = lin("#17120e");
+const MY_GOLD = lin("#8a6a2a");
+const glowW = (k: number): [number, number, number] => [k, k, k];
+
+/** Where the katana sits on the back (rest space): the guard, the pommel's way, the tip's way. */
+export interface KatanaRest {
+  guard: Vector3;
+  /** Unit, from the guard toward the pommel (the blade points the other way). */
+  axis: Vector3;
+  /** The middle of the hilt (what the hand closes on). */
+  grip: Vector3;
+}
+const katanaRests = new WeakMap<object, KatanaRest>();
+
+export function katanaRest(rest: Record<BoneName, V3>, body: BufferGeometry): KatanaRest {
+  let k = katanaRests.get(rest);
+  if (k) return k;
+  const fit = fitOf(body, rest);
+  const cb = fit.box.chest;
+  const backZ = cb ? cb.min.z - 0.012 : rest.chest.z - 0.13;
+  const top = new Vector3(rest.upperArmR.x * 0.55, rest.neck.y + 0.12, backZ + 0.01);
+  const bottom = new Vector3(rest.upperArmL.x * 0.75, rest.hips.y - 0.02, backZ - 0.01);
+  const axis = top.clone().sub(bottom).normalize();
+  const guard = top.clone().addScaledVector(axis, -0.25);
+  k = { guard, axis, grip: guard.clone().addScaledVector(axis, 0.115) };
+  katanaRests.set(rest, k);
+  return k;
+}
+
+/**
+ * The hood: a sphere open at the face (±`open` round +z), drawn out into a peak at the back of the crown and flared
+ * at the bottom where the cloth falls on the shoulders; the brow's edge pulled forward into a lip.
+ */
+function hoodGeometry(seg: number, open: number): BufferGeometry {
+  const g = new SphereGeometry(1, seg + 4, seg + 2, Math.PI / 2 + open, Math.PI * 2 - open * 2, 0, Math.PI * 0.84);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i);
+    let y = p.getY(i);
+    let z = p.getZ(i);
+    // The peak: the crown's back drawn up and back.
+    const back = Math.max(0, -z);
+    const up = Math.max(0, y);
+    y += 0.34 * up * up * back;
+    z -= 0.22 * up * up * back;
+    // The fall: below the ears the cloth flares and hangs.
+    if (y < -0.2) {
+      const k = (-0.2 - y) / 0.8;
+      x *= 1 + 0.32 * k;
+      z *= 1 + 0.22 * k;
+      y -= 0.18 * k;
+    }
+    // The face's edge: the cloth's lip, a little forward and in.
+    const side = Math.abs(Math.atan2(x, z));
+    if (side < open + 0.32 && z > 0) {
+      const lip = 1 - (side - open) / 0.32;
+      z += 0.08 * lip;
+      x *= 1 - 0.06 * lip;
+    }
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A plate curved both ways round the torso: a patch of an ellipsoid, `w` radians round and `h` radians tall, facing +z. */
+function cuirass(w: number, h: number, seg: number): BufferGeometry {
+  return new SphereGeometry(1, seg, Math.max(3, seg >> 1), Math.PI / 2 - w / 2, w, Math.PI / 2 - h / 2, h);
+}
+
+function buildMythic(fit: Fit, body: BufferGeometry, stage: number, level: Detail): Acc {
+  const a = new Acc();
+  const R = fit.rest;
+  const hb = fit.box.head;
+  const cb = fit.box.chest;
+  const sb = fit.box.spine;
+  if (!hb || !cb) return a;
+  const far = level === 0;
+  const seg = far ? 7 : level === 1 ? 10 : 14;
+  const veins = stage >= 2 && !far;
+  const vk = stage >= 3 ? 3.4 : 2.6;
+  const hc = new Vector3().addVectors(hb.min, hb.max).multiplyScalar(0.5);
+  const hr = new Vector3().subVectors(hb.max, hb.min).multiplyScalar(0.5);
+  const eyeY = (R.eyeL.y + R.eyeR.y) / 2;
+
+  // ── The hood: a cowl open at the face, a brim over the brow, a mantle over the shoulders. ──
+  a.mat(0, 0.94);
+  const hx = hr.x * 1.5;
+  const hy = hr.y * 1.36;
+  const hz = hr.z * 1.42;
+  const hcy = hc.y + hr.y * 0.1;
+  const hcz = hc.z - hr.z * 0.16;
+  const open = 1.02;
+  a.add(hoodGeometry(seg, open), M(hc.x, hcy, hcz, -0.12, 0, 0, hx, hy, hz), "head", MY_CLOTH);
+  // The mantle: the cowl's drape over the shoulders, round the neck.
+  const shW = Math.abs(R.upperArmL.x - R.upperArmR.x) / 2 + 0.06;
+  const depth = (cb.max.z - cb.min.z) / 2 + 0.035;
+  const mTop = R.neck.y + 0.045;
+  const mBot = R.upperArmL.y - 0.035;
+  const mz = (cb.min.z + cb.max.z) / 2;
+  a.add(new CylinderGeometry(hr.x * 1.15, shW, mTop - mBot, seg + 2, 1, true), M(hc.x, (mTop + mBot) / 2, mz, 0, 0, 0, 1, 1, depth / shW), "chest", MY_CLOTH);
+
+  // ── The face: a smooth black plate, two eyes burning in it. ──
+  a.mat(0.7, 0.16);
+  const fz = hb.max.z + 0.004;
+  const frx = hr.x * 0.98;
+  const fry = hr.y * 0.86;
+  const frz = hr.z * 0.72;
+  const fcz = fz - frz;
+  const fcy = hc.y - hr.y * 0.06;
+  a.add(new SphereGeometry(1, seg, Math.max(4, seg >> 1), Math.PI / 2 - 1.25, 2.5, Math.PI * 0.16, Math.PI * 0.66), M(hc.x, fcy, fcz, 0, 0, 0, frx, fry, frz), "head", MY_FACE);
+  a.mat(0, 0.4);
+  for (const sx of [-1, 1]) {
+    const ex = 0.032 * sx;
+    const ey = eyeY + 0.004 - fcy;
+    const ez = fcz + frz * Math.sqrt(Math.max(0, 1 - (ex / frx) ** 2 - (ey / fry) ** 2)) + 0.002;
+    a.add(new BoxGeometry(0.034, 0.0068, 0.006), M(hc.x + ex, eyeY + 0.004, ez, 0, -sx * 0.32, -sx * 0.2), "head", glowW(stage >= 3 ? 4.2 : 3.4));
+  }
+  if (veins) a.add(new BoxGeometry(0.0035, fry * 1.2, 0.004), M(hc.x, fcy - fry * 0.18, fz - 0.004, 0.12), "head", glowW(1.9));
+
+  // ── The chest: a cuirass curved round the torso, a ridge down its middle, ribs of dark bone raised on its
+  // sides, the core at the sternum; the back plate and the spine's ridge. ──
+  a.mat(0.62, 0.34);
+  const cx = (cb.min.x + cb.max.x) / 2;
+  const ccx = (cb.max.x - cb.min.x) * 0.6;
+  const ccz = (cb.max.z - cb.min.z) * 0.62;
+  const cmz = (cb.min.z + cb.max.z) / 2 + 0.006;
+  const chestTop = R.neck.y - 0.03;
+  const chestBot = sb ? sb.max.y - 0.02 : R.chest.y - 0.1;
+  const cyM = (chestTop + chestBot) / 2;
+  const chh = (chestTop - chestBot) / 2;
+  const zF = cmz + ccz;
+  a.add(cuirass(2.3, 1.7, seg), M(cx, cyM, cmz, 0.06, 0, 0, ccx, chh * 1.22, ccz), "chest", MY_PLATE);
+  // Its upper rim, and the ridge.
+  a.add(cuirass(2.2, 0.16, seg), M(cx, cyM + chh * 0.94, cmz + 0.004, 0.06, 0, 0, ccx * 1.03, chh * 0.4, ccz * 1.05), "chest", MY_EDGE);
+  if (!far) a.add(new BoxGeometry(0.014, chh * 1.7, 0.016), M(cx, cyM - 0.01, zF + 0.004, 0.1), "chest", MY_DARK);
+  // The ribs: raised arcs of dark bone across each side of the cuirass.
+  a.mat(0.15, 0.58);
+  const ribs = far ? 0 : 3;
+  for (let k = 0; k < ribs; k++) {
+    const y = cyM - 0.02 - k * 0.038;
+    for (const sd of [-1, 1]) {
+      a.add(cuirass(0.62, 0.07, 6), M(cx + sd * 0.004, y, cmz + 0.006, 0.06, sd * (0.55 + k * 0.03), sd * 0.18, ccx * 1.02, chh * 0.5, ccz * 1.04), "chest", MY_BONE);
+      if (veins) a.add(cuirass(0.5, 0.02, 5), M(cx + sd * 0.004, y - 0.012, cmz + 0.008, 0.06, sd * (0.58 + k * 0.03), sd * 0.18, ccx * 1.04, chh * 0.5, ccz * 1.06), "chest", glowW(vk * 0.75));
+    }
+  }
+  // The core, set in a ring at the sternum.
+  a.mat(0, 0.3);
+  a.add(new CylinderGeometry(0.026, 0.026, 0.012, 12), M(cx, cyM + chh * 0.45, zF + 0.012, Math.PI / 2 - 0.2), "chest", glowW(stage >= 3 ? 4.4 : 3.6));
+  a.mat(0.75, 0.28);
+  if (!far) a.add(new TorusGeometry(0.034, 0.007, 4, 16), M(cx, cyM + chh * 0.45, zF + 0.01, -0.2), "chest", MY_EDGE);
+  if (veins) {
+    a.mat(0, 0.4);
+    // Light from the core down the ridge.
+    a.add(new BoxGeometry(0.004, chh * 1.1, 0.004), M(cx, cyM - chh * 0.2, zF + 0.013, 0.1), "chest", glowW(vk * 0.8));
+  }
+  // The back plate and the spine's ridge.
+  a.mat(0.6, 0.4);
+  a.add(cuirass(2.2, 1.5, seg), M(cx, cyM + 0.01, cmz - 0.004, -0.05, Math.PI, 0, ccx * 0.98, chh * 1.15, ccz * 1.02), "chest", MY_PLATE);
+  const zB = cmz - ccz * 1.02;
+  if (!far) for (let k = 0; k < 5; k++) a.add(new BoxGeometry(0.028, 0.024, 0.018), M(cx, chestTop - 0.03 - k * 0.062, zB - 0.004 + k * 0.004, 0.25), k < 3 ? "chest" : "spine", MY_BONE);
+  const pw = ccx * 1.6;
+  void pw;
+
+  // ── The waist: three bands round the belly, a belt, tassets. ──
+  if (sb) {
+    a.mat(0.55, 0.4);
+    const sz = (sb.min.z + sb.max.z) / 2;
+    const sx2 = (sb.max.x - sb.min.x) * 0.58;
+    const sr = (sb.max.z - sb.min.z) * 0.62;
+    for (let k = 0; k < (far ? 1 : 2); k++) {
+      const y = sb.max.y - 0.045 - k * 0.06;
+      a.add(cuirass(2.0 - k * 0.15, 0.5, seg - 2), M(cx, y, sz + 0.006, 0.08, 0, 0, sx2 - k * 0.006, 0.09, sr), "spine", k ? MY_DARK : MY_PLATE);
+      if (veins) a.add(cuirass(1.9 - k * 0.15, 0.05, seg - 2), M(cx, y - 0.034, sz + 0.008, 0.08, 0, 0, sx2 - k * 0.006 + 0.003, 0.09, sr + 0.004), "spine", glowW(vk * 0.6));
+    }
+  }
+  const hipb = fit.box.hips;
+  if (hipb) {
+    a.mat(0.5, 0.45);
+    const hz2 = (hipb.min.z + hipb.max.z) / 2;
+    const hrx = (hipb.max.x - hipb.min.x) * 0.52;
+    const hrz = (hipb.max.z - hipb.min.z) * 0.56;
+    const by = hipb.max.y - 0.025;
+    a.add(new TorusGeometry(1, 0.014, 4, seg + 4), M(cx, by, hz2, Math.PI / 2, 0, 0, hrx, hrz, 1), "hips", MY_DARK);
+    if (!far) {
+      a.mat(0.62, 0.38);
+      // Tassets: front pair on the hips, a side plate on each thigh (half on the hips, so the legs swing under them).
+      for (const s of [-1, 1]) {
+        a.add(cuirass(0.8, 0.9, 6), M(cx + s * 0.055, by - 0.07, hz2 + 0.006, 0.18, s * 0.42, 0, hrx * 0.9, 0.08, hrz * 1.12), "hips", MY_PLATE, s > 0 ? "thighL" : "thighR", 0.45);
+        a.add(cuirass(0.9, 0.9, 6), M(cx + s * 0.006, by - 0.075, hz2, 0.05, s * 1.45, s * 0.12, hrx * 1.08, 0.085, hrz * 1.08), "hips", MY_DARK, s > 0 ? "thighL" : "thighR", 0.6);
+        if (veins) a.add(new BoxGeometry(0.07, 0.003, 0.003), M(cx + s * 0.06, by - 0.128, hipb.max.z + 0.023, 0.12, 0, s * 0.06), "hips", glowW(vk * 0.7), s > 0 ? "thighL" : "thighR", 0.45);
+      }
+    }
+  }
+
+  // ── The arms: layered pauldrons, a band, bracers, gauntlet plates. ──
+  for (const side of ["L", "R"] as const) {
+    const s = side === "L" ? 1 : -1;
+    const sh = R[`upperArm${side}`];
+    a.mat(0.62, 0.36);
+    for (let k = 0; k < (far ? 1 : 3); k++) {
+      const r = 0.088 - k * 0.012;
+      a.add(new SphereGeometry(r, seg - 2, 3, 0, Math.PI * 2, 0, Math.PI * 0.5), M(sh.x + s * (0.03 + k * 0.012), sh.y + 0.012 - k * 0.034, sh.z, 0, 0, -s * (0.42 + k * 0.12), 1, 0.62, 1.08), `upperArm${side}`, k === 0 ? MY_PLATE : MY_DARK);
+      if (veins && k < 2) a.add(new TorusGeometry(r * 0.98, 0.0035, 3, seg + 2, Math.PI), M(sh.x + s * (0.03 + k * 0.012), sh.y + 0.012 - k * 0.034, sh.z, Math.PI / 2, 0, -s * (0.42 + k * 0.12)), `upperArm${side}`, glowW(vk * 0.7));
+    }
+    const fe = R[`foreArm${side}`];
+    const hn = R[`hand${side}`];
+    const mid = new Vector3((fe.x + hn.x) / 2, (fe.y + hn.y) / 2, (fe.z + hn.z) / 2);
+    const dir = new Vector3(hn.x - fe.x, hn.y - fe.y, hn.z - fe.z);
+    const len = dir.length() * 0.78;
+    dir.normalize();
+    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir);
+    a.mat(0.6, 0.38);
+    a.add(new CylinderGeometry(0.044, 0.036, len, seg - 2, 1, true), new Matrix4().compose(mid, q, new Vector3(1, 1, 1)), `foreArm${side}`, MY_PLATE);
+    if (!far) {
+      // A fin along the bracer's back, a light strip down it (stage 2).
+      const fin = mid.clone().add(new Vector3(s * 0.034, 0, -0.02).applyQuaternion(q));
+      a.add(new BoxGeometry(0.01, len * 0.8, 0.02), new Matrix4().compose(fin, q, new Vector3(1, 1, 1)), `foreArm${side}`, MY_EDGE);
+      if (veins) {
+        const strip = mid.clone().add(new Vector3(0, 0, 0.042).applyQuaternion(q));
+        a.add(new BoxGeometry(0.006, len * 0.86, 0.005), new Matrix4().compose(strip, q, new Vector3(1, 1, 1)), `foreArm${side}`, glowW(vk));
+      }
+      // The gauntlet: a plate over the back of the hand.
+      a.add(new BoxGeometry(0.05, 0.06, 0.014), M(hn.x + s * 0.012, hn.y - 0.045, hn.z, 0, 0, 0), `hand${side}`, MY_PLATE);
+    }
+  }
+
+  // ── The legs: thigh plates, knee cops, greaves. ──
+  for (const side of ["L", "R"] as const) {
+    const th = fit.box[`thigh${side}`];
+    const shin = fit.box[`shin${side}`];
+    a.mat(0.6, 0.38);
+    if (th && !far) {
+      const tr = Math.max(th.max.x - th.min.x, th.max.z - th.min.z) * 0.52;
+      const tz = (th.min.z + th.max.z) / 2;
+      a.add(cuirass(1.6, 1.1, seg - 2), M((th.min.x + th.max.x) / 2, (th.min.y + th.max.y) / 2 + 0.02, tz, 0.05, 0, 0, tr, (th.max.y - th.min.y) * 0.22, tr * 1.04), `thigh${side}`, MY_PLATE);
+    }
+    if (shin) {
+      const kx = (shin.min.x + shin.max.x) / 2;
+      const kz = (shin.min.z + shin.max.z) / 2;
+      const kr = Math.max(shin.max.x - shin.min.x, shin.max.z - shin.min.z) * 0.56;
+      a.add(cuirass(1.9, 1.4, seg - 2), M(kx, shin.max.y - 0.02, kz + 0.004, 0, 0, 0, kr * 1.05, 0.05, kr * 1.05), `shin${side}`, MY_DARK);
+      if (!far) a.add(new ConeGeometry(0.014, 0.045, 5), M(kx, shin.max.y - 0.016, kz + kr + 0.024, Math.PI / 2 - 0.2), `shin${side}`, MY_EDGE);
+      // The greave: round the shin's front, down to the boot.
+      const gh = (shin.max.y - shin.min.y) * 0.56;
+      a.add(cuirass(2.1, 1.25, seg - 2), M(kx, shin.min.y + gh / 2 + 0.06, kz, 0, 0, 0, kr * 0.98, gh * 0.55, kr * 1.02), `shin${side}`, MY_PLATE);
+      if (veins) a.add(new BoxGeometry(0.005, gh * 0.85, 0.004), M(kx, shin.min.y + gh / 2 + 0.06, kz + kr * 0.95 + 0.004), `shin${side}`, glowW(vk * 0.8));
+    }
+  }
+
+  // ── The katana: the scabbard on the chest; the blade, guard and hilt on the jaw bone (Human moves it). ──
+  if (!far || stage > 0) {
+    const kr = katanaRest(R, body);
+    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), kr.axis);
+    const at = (d: number) => kr.guard.clone().addScaledVector(kr.axis, d);
+    const put = (g: BufferGeometry, d: number, bone: BoneName, col: [number, number, number]) => a.add(g, new Matrix4().compose(at(d), q, new Vector3(1, 1, 1)), bone, col);
+    // The scabbard (saya): from just below the guard down past where the blade's tip sits, lacquer black, a gold
+    // collar and chape.
+    a.mat(0.3, 0.3);
+    put(new CylinderGeometry(0.017, 0.013, 0.7, far ? 5 : 8), -0.37, "chest", MY_DARK);
+    if (!far) {
+      a.mat(0.85, 0.3);
+      put(new CylinderGeometry(0.0185, 0.0185, 0.03, 8), -0.04, "chest", MY_GOLD);
+      put(new CylinderGeometry(0.0145, 0.011, 0.03, 8), -0.71, "chest", MY_GOLD);
+    }
+    // The blade (in the scabbard until drawn), the guard (tsuba), the hilt (tsuka) and its pommel.
+    a.mat(0.95, 0.18);
+    put(new BoxGeometry(0.026, 0.66, 0.006), -0.34, "jaw", MY_STEEL);
+    a.mat(0.8, 0.35);
+    put(new CylinderGeometry(0.036, 0.036, 0.008, far ? 6 : 10), 0, "jaw", MY_DARK);
+    a.mat(0.05, 0.85);
+    put(new CylinderGeometry(0.0145, 0.016, 0.24, far ? 5 : 8), 0.125, "jaw", MY_WRAP);
+    if (!far) {
+      a.mat(0.85, 0.3);
+      put(new CylinderGeometry(0.017, 0.017, 0.018, 8), 0.252, "jaw", MY_GOLD);
+      // The wrap's diamonds.
+      a.mat(0.05, 0.8);
+      for (let k = 0; k < 5; k++) put(new BoxGeometry(0.02, 0.006, 0.034), 0.04 + k * 0.045, "jaw", MY_EDGE);
+      if (veins) {
+        a.mat(0, 0.4);
+        put(new BoxGeometry(0.004, 0.6, 0.0065), -0.36, "jaw", glowW(vk * 0.55));
+      }
+    }
+  }
+  return a;
+}
+
+const mythicCache = new Map<string, BufferGeometry>();
+
+/**
+ * v9: the mythic armour at `stage` (1–3) for an operator's body: its own geometry on the body's bones (colours per
+ * vertex, white over 1 the core's light; metalness and roughness per vertex: aMR). Cached by the body and stage.
+ */
+export function mythicGeometry(body: BufferGeometry, rest: Record<BoneName, V3>, stage: number, level: Detail): BufferGeometry {
+  const key = `${body.uuid}|m${stage}`;
+  let g = mythicCache.get(key);
+  if (g) return g;
+  const a = buildMythic(fitOf(body, rest), body, stage, level);
+  g = new (body.constructor as new () => BufferGeometry)();
+  g.setAttribute("position", new Float32BufferAttribute(a.pos, 3));
+  g.setAttribute("normal", new Float32BufferAttribute(a.nor, 3));
+  g.setAttribute("color", new Float32BufferAttribute(a.col, 3));
+  g.setAttribute("aMR", new Float32BufferAttribute(a.mr, 2));
+  g.setAttribute("skinIndex", new Uint16BufferAttribute(a.si, 4));
+  g.setAttribute("skinWeight", new Float32BufferAttribute(a.sw, 4));
+  g.setIndex(a.idx);
+  g.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.3);
+  mythicCache.set(key, g);
+  if (mythicCache.size > 48) {
+    const first = mythicCache.keys().next().value!;
+    mythicCache.get(first)!.dispose();
+    mythicCache.delete(first);
   }
   return g;
 }

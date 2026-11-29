@@ -77,13 +77,13 @@ import { Bubbles, ChatPanel, EmoteWheel } from "../ui/social";
 import { CameraRig } from "../world/camera";
 import { Crowd } from "../world/crowd";
 import { Effects } from "../world/fx";
-import { ensureScanLevels, setMaxAnisotropy, warmLook } from "../world/human";
+import { earnedMythic, ensureScanLevels, setMaxAnisotropy, warmLook } from "../world/human";
 import { cleanLook, ownedOnly, randomLook, wearProduct, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import type { PoseId } from "../world/human/animator";
 import { LobbyStage, type Framing } from "../world/lobbyStage";
 import { setTextureAnisotropy } from "../world/tex";
 import { chestOffer, openChest } from "./chest";
-import { addProgress, ensureDaily, today } from "./progress";
+import { addProgress, ensureDaily, levelOf, today } from "./progress";
 
 
 import { badgeOf, countDay, liveRun, nextStreakReward, recordMatch, type AwardState } from "../rank/awards";
@@ -1669,7 +1669,8 @@ export class Game {
 
   /** What you look like, keeping only what you own (and dressed as your figurine, when you wear one you own). */
   private myLook(): Look {
-    return figurineLook(ownedOnly(this.settings.look, this.owned()), this.wornFig());
+    // v9: the mythic operator as far as your level has taken it.
+    return earnedMythic(figurineLook(ownedOnly(this.settings.look, this.owned()), this.wornFig()), levelOf(this.settings.xp).level);
   }
 
   /** v6 max (3.8): the figurine you wear (owned), or null. */

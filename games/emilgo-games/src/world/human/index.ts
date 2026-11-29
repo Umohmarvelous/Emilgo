@@ -14,6 +14,7 @@
 import {
   Bone,
   type BufferGeometry,
+  DoubleSide,
   Matrix4,
   CanvasTexture,
   Color,
@@ -40,7 +41,7 @@ import { packMesh, refitPack } from "./pack";
 import { armbandMesh } from "./armband";
 import { BONES, PARENT, type BoneName } from "./skeleton";
 import { applyHold, type Hold } from "./hold";
-import { dressedGeometry, growthGeometry, zombieGeometry, type Kit } from "./gear";
+import { dressedGeometry, growthGeometry, katanaRest, mythicGeometry, zombieGeometry, type Kit } from "./gear";
 import { dress } from "./dress";
 import { rot } from "./rot";
 import { normalMapFor } from "./normals";
@@ -287,6 +288,80 @@ function armourMaterial(tier: Tier): Material {
   return mat;
 }
 /**
+ * v9: the mythic operator's colour cores (the owner: "unlockable color palettes (e.g., Crimson core vs. Neon Blue
+ * core)"): the light in the eyes, the core, the veins, the flames. Indices are saved and sent: only add at the end.
+ */
+export const MYTHIC_CORES = [
+  { id: "azure", name: "Azure core", hex: "#38b8ff", level: 1 },
+  { id: "crimson", name: "Crimson core", hex: "#ff2a24", level: 2 },
+  { id: "violet", name: "Violet core", hex: "#a84cff", level: 4 },
+  { id: "gold", name: "Gold core", hex: "#ffb22c", level: 8 },
+] as const;
+/** v9: the evolution's stages and the player level each opens at (1 the base armour, 2 the veins, 3 the cape and flames). */
+export const MYTHIC_STAGES = [
+  { stage: 1, name: "Mythic armour", level: 1 },
+  { stage: 2, name: "Energy veins", level: 3 },
+  { stage: 3, name: "Cape and dark flames", level: 6 },
+] as const;
+/** v9: the highest stage a player level has opened. */
+export function mythicUnlocked(level: number): number {
+  let st = 1;
+  for (const s of MYTHIC_STAGES) if (level >= s.level) st = s.stage;
+  return st;
+}
+
+/**
+ * v9: your look as you've earned it: the stage you picked (absent: the highest open) no higher than your level has
+ * opened, and a core only once your level has opened it.
+ */
+export function earnedMythic(look: Look, level: number): Look {
+  const top = mythicUnlocked(level);
+  const core = look.core && MYTHIC_CORES[look.core] && level >= MYTHIC_CORES[look.core].level ? look.core : 0;
+  return { ...look, myth: Math.min(look.myth ?? top, top), core };
+}
+
+/** The clock the mythic light pulses on (one for every body: Human.update keeps it). */
+export const mythicClock = { value: 0 };
+
+const mythicMats = new Map<string, Material>();
+/**
+ * v9: the mythic armour's material: per vertex, its colour (white over 1: the core's light, tinted and glowing,
+ * pulsing slowly as if breathing), metalness and roughness (cloth, plate, glass). Both faces (the hood's inside).
+ */
+function mythicMaterial(tier: Tier, core: number): Material {
+  const lit = tier === 0 ? 0 : 1;
+  const c = MYTHIC_CORES[Math.max(0, Math.min(MYTHIC_CORES.length - 1, core | 0))];
+  const key = `${c.id}:${lit}`;
+  const have = mythicMats.get(key);
+  if (have) return have;
+  const mat = lit ? new MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, side: DoubleSide }) : new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+  const glow = new Color(c.hex);
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.coreC = { value: glow };
+    sh.uniforms.coreT = mythicClock;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 aMR;\nvarying vec2 vMR;\nvarying float vPulse;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMR = aMR;\nvPulse = position.y;");
+    sh.fragmentShader = `uniform vec3 coreC;\nuniform float coreT;\nvarying vec2 vMR;\nvarying float vPulse;\n${sh.fragmentShader}`
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float myLight = max(max(vColor.r, vColor.g), vColor.b) - 1.0;
+        // The light breathes, a wave running up the body.
+        float myPulse = 0.82 + 0.18 * sin(coreT * 2.2 - vPulse * 5.0);
+        vec3 armourGlow = myLight > 0.0 ? coreC * (myLight + 0.35) * myPulse : vec3(0.0);
+        diffuseColor.rgb = myLight > 0.0 ? coreC * 0.5 : min(vColor.rgb, vec3(1.0));`,
+      )
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vMR.x;")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vMR.y;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += armourGlow * 0.7;");
+  };
+  mat.customProgramCacheKey = () => `mythic1:${lit}`;
+  mythicMats.set(key, mat);
+  return mat;
+}
+
+/**
  * v6 max (3.8): a figurine's armour: the same pieces in its own metal (the plates' greys become shades of it) and
  * its own light in place of growth's red. One material per figurine and tier; one program for all of them.
  */
@@ -336,6 +411,28 @@ const ARM = (["L", "R"] as const).map((s) => ({
 const Y = new Vector3(0, 1, 0);
 
 const PARENT_INDEX = BONES.map((b) => (PARENT[b] ? BONES.indexOf(PARENT[b]!) : -1));
+const CHEST = BONES.indexOf("chest");
+const HAND_R = BONES.indexOf("handR");
+const JAW = BONES.indexOf("jaw");
+const _km1 = new Matrix4();
+const _km2 = new Matrix4();
+const _kp1 = new Vector3();
+const _kp2 = new Vector3();
+const _kq1 = new Quaternion();
+const _kq2 = new Quaternion();
+const _ks = new Vector3();
+
+/**
+ * v9: the katana in the right hand, in rest space: the hilt's middle in the fist (just under the wrist, the arm
+ * hanging), the blade out past the thumb (forward), the edge down.
+ */
+function katanaHold(rest: Record<BoneName, { x: number; y: number; z: number }>, body: BufferGeometry): Matrix4 {
+  const k = katanaRest(rest as never, body);
+  const fist = new Vector3(rest.handR.x - 0.012, rest.handR.y - 0.085, rest.handR.z + 0.012);
+  const blade = k.axis.clone().negate();
+  const q = new Quaternion().setFromUnitVectors(blade, new Vector3(0, 0.25, 1).normalize());
+  return new Matrix4().makeTranslation(fist.x, fist.y, fist.z).multiply(new Matrix4().makeRotationFromQuaternion(q)).multiply(new Matrix4().makeTranslation(-k.grip.x, -k.grip.y, -k.grip.z));
+}
 
 export class Human {
   readonly mesh: SkinnedMesh;
@@ -379,6 +476,10 @@ export class Human {
   private bandFor: Body | null = null;
   /** Posed since the skin last read the bones. */
   private skinDirty = true;
+  /** v9: the katana drawn into the right hand (0 on the back … 1 in the hand), and the hand's hold on it (rest space). */
+  katanaDraw = 0;
+  private katanaD: Matrix4 | null = null;
+  private katanaFor: object | null = null;
 
   constructor(look: Look, tier: Tier, opts: { featured?: boolean; seed?: number; lit?: "standard" | "lambert" } = {}) {
     this.look = look;
@@ -729,6 +830,7 @@ export class Human {
   /** Advance and pose. `speed` m/s on the ground; `stance` 0..2; `air` 0..1 (1: jumping); `slide` 0/1. */
   update(dt: number, speed: number, stance = 0, air = 0, slide = 0, moveYaw = 0): void {
     const a = this.anim;
+    mythicClock.value = performance.now() / 1000;
     // v6 max (3.8): a figurine's signature runs on its own clock (a booster's, while one lasts, on the booster's).
     if (this.fig?.fx.kind) {
       this.figTime += dt;
@@ -877,14 +979,41 @@ export class Human {
     return this.fig;
   }
 
-  /** v6 max (3.7): growth's armour for the body's level now (or none). */
+  /**
+   * v9: the mythic stage shown: the look's (earned in the lobby), raised by growth in a match (Titan Serum: the
+   * armour evolves as it takes hold), 1–3; 0: not mythic (a figurine's own armour, or not an operator).
+   */
+  get mythicStage(): number {
+    if (!this.op || this.fig) return 0;
+    return Math.max(1, Math.min(3, Math.max(this.look.myth ?? 1, this.growthLv)));
+  }
+
+  /** v9: the look's toggles (Customize): 1 veins off, 2 cape off, 4 flames off. */
+  mythicOff(bit: number): boolean {
+    return ((this.look.mythOff ?? 0) & bit) !== 0;
+  }
+
+  /** v6 max (3.7): growth's armour for the body's level now (or none). v9: the mythic armour, unless a figurine. */
   private showArmour(): void {
+    const myth = this.mythicStage;
+    if (myth > 0) {
+      // The veins switched off: the geometry without them (stage 1's), whatever the stage.
+      const geo = mythicGeometry(this.body.geometry, this.body.rest, this.mythicOff(1) ? 1 : myth, this.level);
+      const mat = mythicMaterial(this.tier, this.look.core ?? 0);
+      if (!this.armour) this.makeArmour(geo, mat);
+      this.armour!.geometry = geo;
+      this.armour!.material = mat;
+      this.armour!.visible = true;
+      if (this.pack) this.pack.visible = false;
+      return;
+    }
     const lv = this.armourLv;
     if (lv <= 0 || !this.op) {
       if (this.armour) this.armour.visible = false;
       return;
     }
     const geo = growthGeometry(this.body.geometry, this.body.rest, lv, this.level);
+    if (this.armour) this.armour.material = this.fig ? figArmourMaterial(this.tier, this.fig) : armourMaterial(this.tier);
     if (!this.armour) {
       const s = new SkinnedMesh(geo, this.fig ? figArmourMaterial(this.tier, this.fig) : armourMaterial(this.tier));
       s.bind(this.mesh.skeleton, new Matrix4());
@@ -896,6 +1025,16 @@ export class Human {
     }
     this.armour.geometry = geo;
     this.armour.visible = true;
+  }
+
+  private makeArmour(geo: BufferGeometry, mat: Material): void {
+    const s = new SkinnedMesh(geo, mat);
+    s.bind(this.mesh.skeleton, new Matrix4());
+    s.bindMode = DetachedBindMode;
+    s.frustumCulled = false;
+    s.castShadow = false;
+    this.mesh.add(s);
+    this.armour = s;
   }
 
   /**
@@ -960,7 +1099,35 @@ export class Human {
       else L[i].multiplyMatrices(L[p], B[i].matrix);
       _m.multiplyMatrices(L[i], sk.boneInverses[i]).toArray(out, i * 16);
     }
+    // v9: the katana's socket (the jaw bone, which no operator vertex uses): on the back with the chest, or in the
+    // right hand, or on its way between (lifted over the shoulder as it's drawn).
+    if (this.mythicStage > 0) this.katanaSkin(out);
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
+  }
+
+  private katanaSkin(out: Float32Array): void {
+    const L = this.local;
+    const sk = this.mesh.skeleton;
+    _km1.multiplyMatrices(L[CHEST], sk.boneInverses[CHEST]);
+    const d = this.katanaDraw;
+    if (d > 0.001) {
+      if (this.katanaFor !== this.body.rest) {
+        this.katanaFor = this.body.rest;
+        this.katanaD = katanaHold(this.body.rest, this.body.geometry);
+      }
+      _km2.multiplyMatrices(L[HAND_R], sk.boneInverses[HAND_R]).multiply(this.katanaD!);
+      if (d >= 0.999) _km1.copy(_km2);
+      else {
+        _km1.decompose(_kp1, _kq1, _ks);
+        _km2.decompose(_kp2, _kq2, _ks);
+        _kp1.lerp(_kp2, d);
+        // Up and out over the shoulder on the way, not through the body.
+        _kp1.y += Math.sin(d * Math.PI) * 0.22;
+        _kq1.slerp(_kq2, d);
+        _km1.compose(_kp1, _kq1, _ks.set(1, 1, 1));
+      }
+    }
+    _km1.toArray(out, JAW * 16);
   }
 
   /**
@@ -1025,6 +1192,8 @@ export class Human {
   /** Is the backpack drawn (worn, and near enough to matter)? */
   showPack(on: boolean): void {
     if (!this.pack) return;
+    // v9: the mythic operator carries the katana there (and the cape): no backpack drawn.
+    if (this.mythicStage > 0) on = false;
     this.pack.visible = on;
     // The body changed under it (the operator's suit, another look): straps fitted to the new one.
     if (on && this.packRest !== this.body.rest) {
