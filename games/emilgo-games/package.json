@@ -33,6 +33,7 @@
     "ktx2-encoder": "^0.6.0",
     "meshoptimizer": "^0.22.0",
     "mpg123-decoder": "^1.0.3",
+    "three-mesh-bvh": "^0.9.18",
     "typescript": "5.9.3",
     "vite": "7.3.7"
   }
