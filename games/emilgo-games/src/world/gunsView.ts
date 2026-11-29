@@ -401,14 +401,14 @@ export class GunsView {
               this.puff(e.x, e.y, e.z, 0.45, 0.8, 1.2, 0.9, 0.1);
             } else if (hit === "armour") {
               this.puff(e.x, e.y, e.z, 0.35, 0.5, 0.4, 0.8, 1.4);
-              this.o.sound.impact(pv, true);
+              this.o.sound.impact(pv, "metal");
             } else {
               if (this.o.blood) this.puff(e.x, e.y, e.z, 0.35, 0.5, 0.55, 0.05, 0.04);
               else this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.45, 0.42, 0.36);
             }
           } else if (hit === "car" || hit === "drum") {
             this.puff(e.x, e.y, e.z, 0.18, 0.18, 1.6, 1.1, 0.4);
-            this.o.sound.impact(pv, true);
+            this.o.sound.impact(pv, "metal");
           } else if (hit === "wall") {
             // v9: a hole for good where it struck, and the dust, sparks or clods of what it struck.
             _z.set(e.x - from.x, e.y - from.y, e.z - from.z).normalize();
@@ -417,10 +417,11 @@ export class GunsView {
             else if (mark === "wood") this.puff(e.x, e.y, e.z, 0.28, 0.5, 0.5, 0.38, 0.24);
             else if (mark === "soil") this.puff(e.x, e.y, e.z, 0.34, 0.7, 0.42, 0.34, 0.24);
             else this.puff(e.x, e.y, e.z, 0.32, 0.6, 0.5, 0.45, 0.38);
-            this.o.sound.impact(pv, mark === "metal");
+            if (mark) this.o.sound.impact(pv, mark);
           } else {
+            // A crate or a street prop: wood, mostly.
             this.puff(e.x, e.y, e.z, 0.32, 0.6, 0.5, 0.45, 0.38);
-            this.o.sound.impact(pv, false);
+            this.o.sound.impact(pv, "wood");
           }
         }
         void d;

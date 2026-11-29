@@ -1063,8 +1063,12 @@ export class Sound {
     // closes with distance), and the shot comes back off the buildings: a dull slap a moment later, louder the
     // further off it is, against the shot itself.
     const far = 1 - near;
-    if (this.sample(`gun-${kind}`, (mine ? 1 : 0.75) * near, 1 + (Math.random() - 0.5) * (kind === "shotgun" ? 0.06 : 0.1), { lp: mine ? 0 : 900 + 19000 * near * near })) {
-      if (far > 0.25 || mine) this.sample(`gun-${kind}`, (mine ? 0.12 : 0.1 + 0.25 * far) * Math.max(near, 0.15), 0.92, { lp: 1100, delay: 0.09 + 0.22 * far });
+    const pitch = 1 + (Math.random() - 0.5) * (kind === "shotgun" ? 0.06 : 0.1);
+    // v9: far off, the same gun as it was recorded from a distance (the library's mid takes): the crack already gone
+    // soft, the range's own echo in it. Near, the cinematic take (crack, thump, tail).
+    if (!mine && near < 0.5 && this.sample(`gun-${kind}-far`, 1.3 * near, pitch, { lp: 1800 + 16000 * near })) return;
+    if (this.sample(`gun-${kind}`, (mine ? 0.9 : 0.7) * near, pitch, { lp: mine ? 0 : 900 + 19000 * near * near })) {
+      if (far > 0.25 || mine) this.sample(`gun-${kind}`, (mine ? 0.1 : 0.1 + 0.25 * far) * Math.max(near, 0.15), 0.92, { lp: 1100, delay: 0.09 + 0.22 * far });
       return;
     }
     const t = this.now;
@@ -1118,16 +1122,24 @@ export class Sound {
   /** Your shot landed: a tick (a body), a ping (a head), a deeper knock (a kill). */
   hitMarker(head: boolean, kill: boolean): void {
     const t = this.now;
+    // v9: a recorded tick under each (tactile; the tones on top say which).
+    this.sample("ui-tick", kill ? 0.3 : 0.4, head ? 1.35 : 1.1);
     if (kill) {
       this.tone(520, t, 0.09, { type: "triangle", gain: 0.1 });
       this.tone(780, t + 0.06, 0.12, { type: "triangle", gain: 0.09 });
     } else if (head) this.tone(1500, t, 0.07, { type: "sine", gain: 0.1, to: 1900 });
-    else this.noise(t, 0.03, { gain: 0.12, freq: 2800, type: "bandpass" });
+    else if (!sampleBuffer("ui-tick")) this.noise(t, 0.03, { gain: 0.12, freq: 2800, type: "bandpass" });
   }
 
-  /** A bullet striking near you: the snap of the round and the hit. */
-  impact(near: number, metal: boolean): void {
+  /**
+   * A bullet striking near you, by what it struck (v9: recorded: stone cracks and spits grit, metal rings, wood
+   * knocks, earth thuds; a few takes each, never twice the same pitch).
+   */
+  impact(near: number, surface: "concrete" | "metal" | "wood" | "soil"): void {
     if (near <= 0.05 || this.busy(VOICE_CAP - 10)) return;
+    const takes = surface === "concrete" || surface === "metal" ? 3 : 2;
+    if (this.sample(`impact-${surface}-${1 + Math.floor(Math.random() * takes)}`, 0.55 * near, 0.9 + Math.random() * 0.2, { lp: 2500 + 17000 * near })) return;
+    const metal = surface === "metal";
     this.noise(this.now, 0.04, { gain: 0.12 * near, freq: metal ? 4200 : 1800, type: metal ? "highpass" : "bandpass" });
   }
 
@@ -1341,7 +1353,9 @@ export class Sound {
     }
   }
 
-  pickup(): void {
+  /** A pickup: v9, a gun or its rounds rattle as they're seated (recorded); anything else, the old chime. */
+  pickup(gun = false): void {
+    if (gun && this.sample("pickup-gun", 0.6, 0.97 + Math.random() * 0.06)) return;
     const t = this.now;
     this.tone(660, t, 0.05, { type: "triangle", gain: 0.1 });
     this.tone(990, t + 0.06, 0.06, { type: "triangle", gain: 0.08 });
@@ -1708,6 +1722,8 @@ export class Sound {
   }
 
   ui(): void {
+    // v9 (the owner: "UI sounds should feel tactile and premium"): a firm recorded press.
+    if (this.sample("ui-tap", 0.42, 0.98 + Math.random() * 0.04)) return;
     const t = this.now;
     this.tone(880, t, 0.05, { type: "sine", gain: 0.08 });
   }

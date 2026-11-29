@@ -984,7 +984,7 @@ export class FfaMode implements GameMode {
             // v9: money: the coins' rattle and a "+CP" line.
             h.sound.cash(p.rarity);
             h.hud.pushFeed(`+${GUNS.cash.value[p.rarity] ?? 0} CP`, "safe");
-          } else h.sound.pickup();
+          } else h.sound.pickup(p?.kind === "gun" || p?.kind === "ammo");
           if (p?.kind === "gun") h.hud.pushFeed(`${t(GUN_NAMES[GUN_KINDS[p.gun]] ?? "Gun")} · ${t(["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"][p.rarity])}`, "safe");
         }
         break;
