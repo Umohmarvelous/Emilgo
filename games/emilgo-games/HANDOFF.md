@@ -9,7 +9,13 @@
 > and zoning (21: family houses, apartment/factory facades, factory yards), weapons (13: any gun picked up, pistols
 > too; bullet holes and burns that never fade; six modelled guns in COD-style rarity finishes, `dev/guns.html`),
 > the cinematic score and the sound remaster (14: ten CC0 orchestral/trailer tracks by state; real recorded guns
-> made cinematic, distant takes, impacts by surface, UI presses). **Next: rows 15 → 18.**
+> made cinematic, distant takes, impacts by surface, UI presses), the mythic operator (15: hooded armour with a
+> faceplate, katana on a socket bone, four colour cores, energy veins, a cloth cape and dark flames by level; a
+> Mythic tab in Customize; the lobby's random mocap idles; the MVP cinematic after a win: `dev/humans.html?set=mythic`).
+> Another session left an ÀṢẸ concept (`dev/concepts`, 183f046): the in-game operator can be restyled to it later;
+> messaging that session was refused by the sandbox, so it doesn't know. **Next: rows 16 → 18** (row 17: the owner's
+> seven terrain references, 29 Nov: snow-capped grey peaks over rolling grass, rock on the steep and snow up high,
+> a river in a valley with cut earth banks, conifer forests on slopes, a sandy lake shore with rocks, a desert edge).
 >
 > **The owner's steps for v9 so far:**
 > 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
