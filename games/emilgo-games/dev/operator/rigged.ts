@@ -225,8 +225,17 @@ hooks.push((dt) => {
   mesh.updateMatrixWorld(true);
   if (q.get("springs") !== "0") springs.step(Math.min(dt, 1 / 30));
 });
-const want = q.get("clip");
-play(want ? moves.find((m) => m.name.toLowerCase().startsWith(want.toLowerCase())) ?? null : null);
+// opens moving, in her warrior stance (?clip=rest for the still rest pose)
+const want = q.get("clip") ?? "Warrior stance";
+play(moves.find((m) => m.name.toLowerCase().startsWith(want.toLowerCase())) ?? null);
+// detail levels: reload at another one
+for (const [n, label] of [["hero", "Lobby (120k)"], ["lod0", "Close (30k)"], ["lod1", "Far (12k)"]]) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.classList.toggle("on", n === lod);
+  b.onclick = () => { const u = new URL(location.href); u.searchParams.set("lod", n); location.href = u.href; };
+  el("lods").append(b);
+}
 
 r.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
