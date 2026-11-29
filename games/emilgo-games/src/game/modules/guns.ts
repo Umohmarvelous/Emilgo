@@ -66,6 +66,8 @@ export type HitKind = "none" | "wall" | "body" | "head" | "car" | "crate" | "dru
 export const HIT_KINDS: readonly HitKind[] = ["none", "wall", "body", "head", "car", "crate", "drum", "prop", "armour", "limb"];
 
 const PISTOL = 0;
+/** The slot a gun goes in: a pistol is the sidearm (0), anything else the primary (1). */
+const slotFor = (g: number): number => (g === PISTOL ? 0 : 1);
 
 /** A gun's numbers with its rarity in. */
 export function gunStats(kind: GunKind, rarity: number): { dmg: number; mag: number } {
@@ -170,9 +172,14 @@ export class GunsModule implements RuleModule {
     };
     const L = GUNS.loot;
     const count = (per: number) => Math.max(1, Math.round(per * area));
+    // v9 (the owner: "pick up any gun they find on the ground"): every kind is loot, pistols too (a pistol on the
+    // ground is at least Rare: a better sidearm than the one you start with).
     for (let k = 0; k < count(L.guns); k++) {
       const p = place(6);
-      if (p) this.addPickup("gun", 1 + rng.int(0, GUN_KINDS.length - 2), this.rollRarity(rng), p[0], p[1], p[2]);
+      if (!p) continue;
+      const g = rng.int(0, GUN_KINDS.length - 1);
+      const r = this.rollRarity(rng);
+      this.addPickup("gun", g, g === PISTOL ? Math.max(2, r) : r, p[0], p[1], p[2]);
     }
     for (let k = 0; k < count(L.ammo); k++) {
       const p = place(4);
@@ -659,13 +666,17 @@ export class GunsModule implements RuleModule {
     return { d: bd, take: () => this.take(m, c, p) };
   }
 
-  /** Walking over ammo or a plate takes it; a gun needs the interact button. */
+  /**
+   * Walking over ammo, a plate or money takes it. A gun too (v9, "pick up any gun ... and use it immediately") when
+   * the slot it goes in is empty (no primary yet); trading the gun you hold for it is the interact button.
+   */
   pre(m: Match): void {
     for (const c of m.contestants) {
       if (c.status !== "alive" || m.seated(c)) continue;
       for (const pi of this.nearR(this.pickupGrid, c.x, c.z, 1.1)) {
         const p = this.pickups[pi];
-        if (p.taken || p.kind === "gun" || Math.abs(p.h - c.h) > 1.5) continue;
+        if (p.taken || Math.abs(p.h - c.h) > 1.5) continue;
+        if (p.kind === "gun" && this.gun[c.index][slotFor(p.gun)] >= 0) continue;
         if (Math.hypot(p.x - c.x, p.z - c.z) > 1.1) continue;
         if (p.kind === "plate" && this.armour[c.index] >= GUNS.armour.max) continue;
         this.take(m, c, p);
@@ -713,17 +724,33 @@ export class GunsModule implements RuleModule {
     } else if (p.kind === "plate") this.armour[i] = Math.min(GUNS.armour.max, this.armour[i] + GUNS.armour.plate);
     else if (p.kind === "cash") this.cash[i] += GUNS.cash.value[p.rarity] ?? 0;
     else {
-      // One primary: yours drops at your feet.
-      if (this.gun[i][1] >= 0) this.drop(m, "gun", this.gun[i][1], this.rarity[i][1], c.x + Math.sin(c.heading) * 0.7, c.z + Math.cos(c.heading) * 0.7, c.h, this.mag[i][1], this.res[i][1]);
+      // Any gun: a pistol is the sidearm, the rest the primary. The one it replaces drops at your feet; the new one
+      // is in your hands at once (an empty magazine reloads on the trigger, as always).
+      const s = slotFor(p.gun);
+      if (this.gun[i][s] >= 0) this.drop(m, "gun", this.gun[i][s], this.rarity[i][s], c.x + Math.sin(c.heading) * 0.7, c.z + Math.cos(c.heading) * 0.7, c.h, this.mag[i][s], this.res[i][s]);
       const kind = GUN_KINDS[p.gun];
-      this.gun[i][1] = p.gun;
-      this.rarity[i][1] = p.rarity;
-      this.mag[i][1] = p.mag >= 0 ? p.mag : gunStats(kind, p.rarity).mag;
-      this.res[i][1] = p.res >= 0 ? p.res : GUNS.kinds[kind].reserve;
-      this.slot[i] = 1;
+      this.gun[i][s] = p.gun;
+      this.rarity[i][s] = p.rarity;
+      this.mag[i][s] = p.mag >= 0 ? p.mag : gunStats(kind, p.rarity).mag;
+      this.res[i][s] = p.res >= 0 ? p.res : GUNS.kinds[kind].reserve;
+      this.slot[i] = s;
       this.reloadAt[i] = -1;
     }
-    m.emit({ type: "ptake", p: p.index, id: c.id, hp: Math.round(this.hp[i]), ar: Math.round(this.armour[i]), g1: this.gun[i][1], r1: this.rarity[i][1], mag: this.mag[i][1], res: this.res[i][1], res0: this.res[i][0] });
+    m.emit({
+      type: "ptake",
+      p: p.index,
+      id: c.id,
+      hp: Math.round(this.hp[i]),
+      ar: Math.round(this.armour[i]),
+      g0: this.gun[i][0],
+      r0: this.rarity[i][0],
+      mag0: this.mag[i][0],
+      g1: this.gun[i][1],
+      r1: this.rarity[i][1],
+      mag: this.mag[i][1],
+      res: this.res[i][1],
+      res0: this.res[i][0],
+    });
   }
 
   // ── The copy (online): the server's events ──
@@ -776,10 +803,13 @@ export class GunsModule implements RuleModule {
         this.armour[i] = e.ar;
         if (p?.kind === "cash") this.cash[i] += GUNS.cash.value[p.rarity] ?? 0;
         if (p?.kind === "gun") {
+          this.gun[i][0] = e.g0;
+          this.rarity[i][0] = e.r0;
           this.gun[i][1] = e.g1;
           this.rarity[i][1] = e.r1;
-          this.slot[i] = 1;
+          this.slot[i] = slotFor(p.gun);
         }
+        this.mag[i][0] = e.mag0;
         this.mag[i][1] = e.mag;
         this.res[i][1] = e.res;
         this.res[i][0] = e.res0;
