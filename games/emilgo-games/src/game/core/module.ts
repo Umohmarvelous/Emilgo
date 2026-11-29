@@ -202,7 +202,19 @@ export type MatchEvent =
   /** A pickup taken: the taker's health, armour, primary (gun, rarity, magazine, spare) and the pistol's spare rounds now. */
   | { type: "ptake"; p: number; id: string; hp: number; ar: number; g0: number; r0: number; mag0: number; g1: number; r1: number; mag: number; res: number; res0: number }
   /** A crate or drum broken. */
-  | { type: "brk"; b: number; by: string | null; x: number; z: number; h: number };
+  | { type: "brk"; b: number; by: string | null; x: number; z: number; h: number }
+  // ── v9: the stalkers (stalkers.ts) ──
+  /** Stalker s rises in front of tg: its anchor, the time it rose (seconds of play), its path's phase. */
+  | { type: "stk"; s: number; tg: string; x: number; z: number; h: number; at: number; seed: number }
+  /** A bolt from s at tg: whether it landed (the damage comes as a dmg event). */
+  | { type: "stkfire"; s: number; tg: string; hit: boolean }
+  /** s has latched on: it drains its quarry from now. */
+  | { type: "stklatch"; s: number }
+  /** A drain's tick: tg's health now (through armour). */
+  | { type: "stkdrain"; s: number; tg: string; hp: number }
+  /** s shot down (by whom), or faded (its quarry far, gone or in a boat). */
+  | { type: "stkdie"; s: number; by: string | null }
+  | { type: "stkgone"; s: number };
 
 /** Why someone went down: melee's reasons, then a car's (pulled out, thrown by a blast, out at speed). */
 export type DownWhy = "daze" | "trip" | "tackle" | "throw" | "ringout" | "hijack" | "blast" | "tumble";

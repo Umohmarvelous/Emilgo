@@ -1214,6 +1214,47 @@ export class Sound {
   }
   private whizUntil = 0;
 
+  // ── v9: the stalkers (world/stalkersView.ts): a thing's voice, made here (no recording fits) ──
+
+  /** One rising out of the ground: a rush of air under a thin, rising shriek. */
+  stalkerRise(near: number): void {
+    if (near <= 0.03 || this.busy(VOICE_CAP - 8)) return;
+    const t = this.now;
+    this.sample(this.take("swish", 3), 0.5 * near, 0.55);
+    this.tone(70, t, 0.35, { type: "sine", gain: 0.35 * near, to: 38 });
+    this.noise(t, 0.5, { gain: 0.16 * near, freq: 700, type: "lowpass" });
+    this.tone(430, t + 0.12, 0.5, { type: "sawtooth", gain: 0.05 * near, to: 1450, attack: 0.08 });
+    this.tone(447, t + 0.13, 0.48, { type: "sawtooth", gain: 0.04 * near, to: 1980, attack: 0.08 });
+    this.noise(t + 0.12, 0.45, { gain: 0.07 * near, freq: 2600, type: "bandpass" });
+  }
+
+  /** A bolt spat: a wet click and a hiss. */
+  stalkerSpit(near: number): void {
+    if (near <= 0.03 || this.busy(VOICE_CAP - 8)) return;
+    const t = this.now;
+    this.noise(t, 0.08, { gain: 0.2 * near, freq: 1700, type: "bandpass" });
+    this.tone(980, t, 0.1, { type: "square", gain: 0.05 * near, to: 260 });
+    this.noise(t + 0.03, 0.22, { gain: 0.06 * near, freq: 4200, type: "highpass" });
+  }
+
+  /** Shot down: a screech falling away, and a crunch. */
+  stalkerDie(near: number): void {
+    if (near <= 0.03 || this.busy(VOICE_CAP - 6)) return;
+    const t = this.now;
+    this.tone(1500, t, 0.55, { type: "sawtooth", gain: 0.07 * near, to: 170 });
+    this.tone(1560, t + 0.01, 0.5, { type: "sawtooth", gain: 0.05 * near, to: 240 });
+    this.noise(t, 0.35, { gain: 0.25 * near, freq: 900, type: "lowpass" });
+    this.sample(this.take("impact-wood", 2), 0.55 * near, 0.7);
+  }
+
+  /** Latched on you: each drain's tick, a slow heartbeat (two thuds). */
+  stalkerDrain(): void {
+    if (this.busy(VOICE_CAP - 8)) return;
+    const t = this.now;
+    this.tone(58, t, 0.16, { type: "sine", gain: 0.42, to: 36 });
+    this.tone(52, t + 0.19, 0.14, { type: "sine", gain: 0.28, to: 34 });
+  }
+
   /** v8 (B10): a chest's heavy lid swung open, and its hinge (`near` 0 … 1). */
   chest(near: number): void {
     if (near <= 0.03) return;

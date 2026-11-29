@@ -6,7 +6,7 @@
 //
 //   node server/build-tools.mjs && node server/dist/treasuretest.mjs
 
-import { GROWTH, GUNS, TREASURE } from "../../src/config";
+import { FEATURES, GROWTH, GUNS, TREASURE } from "../../src/config";
 import { BUILTIN_MANIFEST, type ModeDef } from "../../src/content/modes";
 import { Match, settingsOf } from "../../src/game/core/match";
 import type { MatchEvent } from "../../src/game/core/module";
@@ -19,6 +19,9 @@ import type { GadgetsModule } from "../../src/game/modules/gadgets";
 import { BOUNTY_MAX, BOUNTY_XP, KILL_XP, KILL_XP_CAP, matchXp, xpParts, type MatchFacts } from "../../src/rank/xp";
 import { worldFor } from "../src/ffa";
 import { decodeEvent, encodeEvent } from "../../src/net/matchWire";
+
+// v9: the stalkers hunt every player who stands about; this file tests other rules (stalkertest has theirs).
+FEATURES.stalkers = false;
 
 let failures = 0;
 function check(ok: boolean, label: string): void {

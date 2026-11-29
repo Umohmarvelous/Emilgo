@@ -10,7 +10,7 @@
 //   node server/build-tools.mjs && node server/dist/ffatest.mjs
 //   GAME=ws://localhost:8797 node server/dist/ffatest.mjs
 
-import { FLAGS, MELEE, RALLY } from "../../src/config";
+import { FEATURES, FLAGS, MELEE, RALLY } from "../../src/config";
 import { BUILTIN_MANIFEST } from "../../src/content/modes";
 import type { Contestant } from "../../src/game/core/body";
 import { Match, settingsOf, type MatchSettings } from "../../src/game/core/match";
@@ -26,6 +26,9 @@ import { matchWorldOf } from "../../src/maps/open/matchWorld";
 import { buildNaijaWorld, SURFACE_OF } from "../../src/maps/open/naija";
 import { online } from "./ffanet";
 import { assignSquads } from "../src/ffa";
+
+// v9: the stalkers hunt every player who stands about; this file tests other rules (stalkertest has theirs).
+FEATURES.stalkers = false;
 
 let failures = 0;
 export function check(ok: boolean, label: string): void {

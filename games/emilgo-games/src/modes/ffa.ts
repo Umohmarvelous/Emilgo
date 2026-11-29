@@ -43,7 +43,8 @@ import type { TreasureModule } from "../game/modules/treasure";
 import type { ZoneModule } from "../game/modules/zone";
 import type { FlagsModule as FlagsRules } from "../game/modules/flags";
 import type { LineId } from "../audio/voice";
-import { gunStats, type GunsModule } from "../game/modules/guns";
+import { gunStats, HIT_KINDS, type GunsModule } from "../game/modules/guns";
+import type { StalkersModule } from "../game/modules/stalkers";
 import { CombatHud, GUN_NAMES } from "../ui/combat";
 import { avatarInner } from "../ui/avatars";
 import { Juice } from "../ui/juice";
@@ -54,6 +55,7 @@ import { armourTier, KITS } from "../world/human/gear";
 import { WorldSound } from "../audio/world";
 import { emittersOf, Scenery } from "../world/scenery";
 import { GunsView } from "../world/gunsView";
+import { StalkersView } from "../world/stalkersView";
 import { KillCam, type KillCamFrame } from "../world/killCam";
 import { ReplayOverlay } from "../ui/replay";
 import { getLang, t } from "../ui/i18n";
@@ -219,6 +221,11 @@ export class FfaMode implements GameMode {
   private readonly play = new PlayHud();
   /** Guns (v4): the guns drawn, and the gun HUD (Free For All's shooter modes only). */
   private readonly gunsView: GunsView | null;
+  /** v9: the stalkers (riding with the guns). */
+  private readonly stalkers: StalkersView | null;
+  /** v9: when the stalkers' warning was last in the feed (seconds of play). */
+  private stalkSaid = -99;
+  private latchSaid = -99;
   private readonly combat: CombatHud | null;
   /** v7 (3.1): the big shooters' vitals (a health bar, armour plates) and ALIVE · KILLS under the map; guns only. */
   private readonly vitals: Vitals | null;
@@ -378,6 +385,8 @@ export class FfaMode implements GameMode {
     this.combat = guns ? new CombatHud() : null;
     this.vitals = guns ? new Vitals() : null;
     if (this.gunsView) h.scene.add(this.gunsView.group);
+    this.stalkers = m.module("stalkers") ? new StalkersView({ sound: h.sound, tier: h.spec.tier, me: me.index }) : null;
+    if (this.stalkers) h.scene.add(this.stalkers.group);
     this.killCam = guns ? new KillCam(h.crowd) : null;
     this.kcUi = this.killCam ? new ReplayOverlay(h.ui) : null;
     this.kcUi?.skipBtn.addEventListener("click", () => {
@@ -675,6 +684,7 @@ export class FfaMode implements GameMode {
     this.treasure?.events(events, m, cam);
     this.killCam?.note(events, m);
     if (!this.killCam?.active) this.gunsView?.events(events, m, cam);
+    this.stalkers?.events(events, m, cam);
     for (const e of events) this.onEvent(e);
     // Your trail, once a second of play (the heat map).
     if (m.phase === "play" && me.status === "alive" && m.elapsed >= this.trailAt) {
@@ -908,6 +918,11 @@ export class FfaMode implements GameMode {
         // The shooter's arms kick (the mocap's shot), anyone in view.
         const sh = m.get(e.id);
         if (sh) h.crowd.human(sh.index)?.shot();
+        // v9: your round in a stalker: marked as a hit on anyone.
+        if (e.id === me.id && HIT_KINDS[e.hit] === "stalker") {
+          this.combat?.hitMark(false, false);
+          h.sound.hitMarker(false, false);
+        }
         if (e.id === me.id) {
           const K = GUNS.kinds[GUN_KINDS[e.g] ?? "pistol"];
           const ads = h.rig.ads;
@@ -916,6 +931,36 @@ export class FfaMode implements GameMode {
         }
         break;
       }
+      // ── v9: the stalkers ──
+      case "stk":
+        if (e.tg === me.id) {
+          this.actionAt = m.elapsed;
+          if (m.elapsed - this.stalkSaid > 20) {
+            this.stalkSaid = m.elapsed;
+            h.hud.pushFeed(t("Stalkers! Shoot them before they latch on"), "out");
+          }
+        }
+        break;
+      case "stkdie":
+        if (e.by === me.id) {
+          this.combat?.hitMark(false, true);
+          h.sound.hitMarker(false, true);
+          h.haptic("select");
+          h.hud.pushFeed(t("Stalker down"), "safe");
+        }
+        break;
+      case "stklatch":
+        if (m.module<StalkersModule>("stalkers")?.list[e.s]?.tg === me.index && m.elapsed - this.latchSaid > 8) {
+          this.latchSaid = m.elapsed;
+          h.hud.pushFeed(t("A stalker has latched on: it drains you"), "out");
+        }
+        break;
+      case "stkdrain":
+        if (e.tg === me.id) {
+          this.actionAt = m.elapsed;
+          h.haptic("tap");
+        }
+        break;
       case "dmg":
         if (e.by === me.id || e.tg === me.id) this.actionAt = m.elapsed;
         this.markHit(m, e.tg);
@@ -960,6 +1005,10 @@ export class FfaMode implements GameMode {
         }
         if (tg === me && by && by !== me) this.lastKiller = by.id;
         this.firstBloodDone = true;
+        if (e.how === "stalker" && (!by || by === tg)) {
+          h.hud.pushFeed(`${tg === me ? t("You") : tg.name} ${t("fell to the stalkers")}`, tg === me ? "out" : "info");
+          break;
+        }
         const how = e.how === "blast" ? t("blew up") : e.how === "melee" ? t("knocked out") : t("dropped");
         h.hud.pushFeed(by ? `${by === me ? t("You") : by.name} ${how} ${tg === me ? t("you") : tg.name}${e.head ? " · " + t("head") : ""}` : `${tg === me ? t("You") : tg.name} ${e.how === "zone" ? t("fell to the zone") : t("went down")}`, tg === me ? "out" : by === me ? "safe" : "info");
         break;
@@ -1241,6 +1290,7 @@ export class FfaMode implements GameMode {
     const { pin } = this.ms.update(dt, m, cam, this.marks, extra);
     const { goal: flagGoal } = this.view.update(dt, m, h.camera, this.marks, h.rig.firstPerson && target === me);
     if (this.gunsView) this.gunFrame(dt, m, me, kc);
+    this.stalkers?.update(dt, m, h.camera);
     this.fieldFrame(m, me);
     this.soundFrame(dt, m, me);
     const trPin = this.treasure?.update(dt, m, h.camera, this.marks).pin ?? null;
@@ -1841,6 +1891,10 @@ export class FfaMode implements GameMode {
     if (this.gunsView) {
       h.scene.remove(this.gunsView.group);
       this.gunsView.dispose();
+    }
+    if (this.stalkers) {
+      h.scene.remove(this.stalkers.group);
+      this.stalkers.dispose();
     }
     this.combat?.root.remove();
     this.vitals?.root.remove();

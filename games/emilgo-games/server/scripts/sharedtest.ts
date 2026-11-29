@@ -5,7 +5,7 @@
 //
 //   node server/build-tools.mjs && node server/dist/sharedtest.mjs
 
-import { AIRFALL, LOOT, MOVE, RULES, ZONE } from "../../src/config";
+import { AIRFALL, FEATURES, LOOT, MOVE, RULES, ZONE } from "../../src/config";
 import { builtLoot, ITEM_DEFS, type ItemId } from "../../src/content/items";
 import { BUILTIN_MANIFEST } from "../../src/content/modes";
 import { Match, settingsOf, type MatchSettings, type MatchWorld } from "../../src/game/core/match";
@@ -18,6 +18,9 @@ import type { ZoneModule } from "../../src/game/modules/zone";
 import type { GunsModule } from "../../src/game/modules/guns";
 import { buildNaijaWorld, SURFACE_OF } from "../../src/maps/open/naija";
 import { Rng } from "../../src/core/rng";
+
+// v9: the stalkers hunt every player who stands about; this file tests other rules (stalkertest has theirs).
+FEATURES.stalkers = false;
 
 let failures = 0;
 function check(ok: boolean, label: string): void {

@@ -18,11 +18,13 @@ export const MODULE_IDS = [
   "treasure",
   // v4: guns ride along with melee in Free For All (never named by a mode either).
   "guns",
+  // v9: the stalkers ride with the guns (never named by a mode).
+  "stalkers",
 ] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 
 /** The modules this build can play. Grows phase by phase (SPEC-V3 §13). */
-export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "guns", "treasure"]);
+export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "stalkers"]);
 
 export type Family = "ffa";
 export type Text = { en: string; pcm?: string };
