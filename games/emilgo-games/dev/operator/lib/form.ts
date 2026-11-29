@@ -4,18 +4,32 @@
 // Nothing is built under the clothes: the suit, the gloves, the boots and the head are the body.
 
 import { surfaceNet } from "./nets";
+import { buildArmour } from "./armour";
 import { BufferGeometry, Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute } from "three";
 import { BONE_INDEX, BONES, type BoneName } from "../../../src/world/human/skeleton";
 import { EYES, EYE_R, HEAD_C, P, REST, armField, cone, ell, footField, grad, head, legField, lerp3, shaftField, smin, torso, v, type Field, type Vec } from "./sdf";
 
-export type Mat = "suit" | "skin" | "glove" | "boot" | "eye";
-export const MATS: Mat[] = ["suit", "skin", "glove", "boot", "eye"];
+export type Mat = "suit" | "skin" | "glove" | "boot" | "eye" | "gold" | "bronze" | "strap" | "beads" | "flap";
+export const MATS: Mat[] = ["suit", "skin", "glove", "boot", "eye", "gold", "bronze", "strap", "beads", "flap"];
 
-type W = [BoneName, number][];
+export type W = [BoneName, number][];
+
+/** Shading zone per part (materials.ts): 0 torso, 1 arm, 2 leg, 3 boot, 4 glove, 5 head, 6 eye. */
+export const ZONE: Record<string, number> = { torso: 0, arm: 1, leg: 2, shaft: 3, boot: 3, palm: 4, finger: 4, head: 5, eye: 6 };
+function zoneOf(name: string): number {
+  if (name.startsWith("arm")) return 1;
+  if (name.startsWith("leg")) return 2;
+  if (name.startsWith("shaft") || name.startsWith("foot") || name.startsWith("boot")) return 3;
+  if (name.startsWith("palm") || /^(thumb|index|middle|ring|pinky)/.test(name)) return 4;
+  if (name === "head") return 5;
+  if (name.startsWith("eye")) return 6;
+  return 0;
+}
 
 export interface Part {
   name: string;
   mat: Mat;
+  zone?: number;
   pos: number[];
   nrm: number[];
   uv: number[];
@@ -24,11 +38,11 @@ export interface Part {
   idx: number[];
 }
 
-function newPart(name: string, mat: Mat): Part {
+export function newPart(name: string, mat: Mat): Part {
   return { name, mat, pos: [], nrm: [], uv: [], si: [], sw: [], idx: [] };
 }
 
-function pushV(pt: Part, p: Vec, n: Vec, uv: [number, number], w: W): void {
+export function pushV(pt: Part, p: Vec, n: Vec, uv: [number, number], w: W): void {
   pt.pos.push(...p);
   pt.nrm.push(...n);
   pt.uv.push(...uv);
@@ -41,22 +55,22 @@ function pushV(pt: Part, p: Vec, n: Vec, uv: [number, number], w: W): void {
   }
 }
 
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const len = (a: Vec) => Math.hypot(a[0], a[1], a[2]);
-const nrm = (a: Vec): Vec => {
+export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const len = (a: Vec) => Math.hypot(a[0], a[1], a[2]);
+export const nrm = (a: Vec): Vec => {
   const l = len(a) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
 };
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const mad = (a: Vec, d: Vec, t: number): Vec => [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
-const smooth = (a: number, b: number, x: number) => {
+export const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const mad = (a: Vec, d: Vec, t: number): Vec => [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
+export const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
 /** From c along d, the distance to the field's surface (c inside). */
-function cast(f: Field, c: Vec, d: Vec, rmax = 0.4): number {
+export function cast(f: Field, c: Vec, d: Vec, rmax = 0.4): number {
   let r0 = 0, r1 = 0;
   const step = 0.0025;
   if (f(c[0], c[1], c[2]) > 0) return 0.002;
@@ -123,7 +137,7 @@ export function sweep(o: SweepOpts): Part {
     const [u, w] = frame(T);
     const out: Vec[] = [];
     for (let j = 0; j < o.around; j++) {
-      const th = (j / o.around) * Math.PI * 2;
+      const th = Math.PI + (j / o.around) * Math.PI * 2; // the UV seam faces away from `front`
       const r: Vec = [u[0] * Math.cos(th) + w[0] * Math.sin(th), u[1] * Math.cos(th) + w[1] * Math.sin(th), u[2] * Math.cos(th) + w[2] * Math.sin(th)];
       out.push(nrm(mad(mad([0, 0, 0], r, Math.cos(tilt)), T, Math.sin(tilt))));
     }
@@ -171,10 +185,17 @@ export function sweep(o: SweepOpts): Part {
     }
   }
   const stride = o.around + 1;
+  // wind the quads so they face out (a sweep down a limb turns its frame the other way round)
+  const mid = Math.floor(rings.length / 2);
+  const P3 = (k: number): Vec => [pt.pos[k * 3], pt.pos[k * 3 + 1], pt.pos[k * 3 + 2]];
+  const a0 = mid * stride, fnm = cross(sub(P3(a0 + stride), P3(a0)), sub(P3(a0 + 1), P3(a0)));
+  const outward = sub(P3(a0), rings[mid].c);
+  const out = dot(fnm, outward) > 0;
   for (let i = 0; i < rings.length - 1; i++) {
     for (let j = 0; j < o.around; j++) {
       const a = i * stride + j, b = a + 1, c = a + stride, d = c + 1;
-      pt.idx.push(a, c, b, b, c, d);
+      if (out) pt.idx.push(a, c, b, b, c, d);
+      else pt.idx.push(a, b, c, b, d, c);
     }
   }
   return pt;
@@ -184,7 +205,7 @@ export function sweep(o: SweepOpts): Part {
 
 const ry = (b: BoneName) => REST[b].y;
 
-function torsoW(p: Vec): W {
+export function torsoW(p: Vec): W {
   const y = p[1];
   const knots: [number, BoneName][] = [
     [ry("hips"), "hips"],
@@ -218,7 +239,7 @@ function torsoW(p: Vec): W {
   return w;
 }
 
-function chainW(p: Vec, bones: BoneName[], blend: number): W {
+export function chainW(p: Vec, bones: BoneName[], blend: number): W {
   // the bone segment the point sits along, blended across its joints
   const js = bones.map((b) => v(REST[b]));
   let best = 0, bestT = 0, bestD = 1e9;
@@ -305,33 +326,40 @@ export async function buildForm(q = 1): Promise<Part[]> {
         name: `shaft${L}`,
         mat: "boot",
         field: shaftField(s),
-        path: [lerp3(K, A, 0.06), [A[0], 0.07, A[2] - 0.004]],
+        path: [lerp3(K, A, 0.06), [A[0], 0.115, A[2] - 0.006]],
         density: D(150),
         around: D(56),
         front: [0, 0, 1],
         weights: (p) => chainW(p, lb.slice(1), 0.06),
       }),
     );
-    // boot: up from the ground under the ankle (one surface with the foot)
-    const fb = footField(s);
-    parts.push(
-      sweep({
-        name: `foot${L}`,
-        mat: "boot",
-        field: fb,
-        path: [[A[0], 0.048, A[2] - 0.025], [A[0], 0.048, A[2] + 0.06], [A[0] + s * 0.005, 0.042, A[2] + 0.15]],
-        density: D(160),
-        around: D(40),
-        front: [0, 1, 0],
-        capStart: D(5),
-        capEnd: D(5),
-        weights: (p) => (p[2] > A[2] + 0.12 ? [[`toe${L}` as BoneName, smooth(A[2] + 0.12, A[2] + 0.16, p[2])], [`foot${L}` as BoneName, 1 - smooth(A[2] + 0.12, A[2] + 0.16, p[2])]] : [[`foot${L}` as BoneName, 1]]),
-      }),
-    );
+    // the boot's foot: one closed surface (surface nets) from the sole up into the shaft
+    parts.push(await bootFoot(s, q));
     parts.push(...hand(s, q));
   }
   parts.push(await headPart(q), ...eyes(q));
+  parts.push(...buildArmour(q));
   return parts;
+}
+
+/** The boot below the ankle: the foot and the shaft's end, one closed surface on a flat sole. */
+async function bootFoot(s: 1 | -1, q: number): Promise<Part> {
+  const L = s === 1 ? "L" : "R";
+  const A = v(REST[`foot${L}`]);
+  const foot = footField(s), shaft = shaftField(s);
+  const top = 0.15;
+  const f: Field = (x, y, z) => Math.max(Math.min(foot(x, y, z), Math.max(shaft(x, y, z) + 0.003, y - top)), -y, y - top);
+  const net = await surfaceNet(f, [A[0] - 0.07, -0.004, A[2] - 0.1], [A[0] + 0.07, top + 0.004, A[2] + 0.24], 0.0016 / Math.sqrt(q), Math.round(5000 * q));
+  const pt = newPart(`boot${L}`, "boot");
+  for (let i = 0; i < net.pos.length / 3; i++) {
+    const p: Vec = [net.pos[i * 3], net.pos[i * 3 + 1], net.pos[i * 3 + 2]];
+    const t = smooth(A[2] + 0.1, A[2] + 0.15, p[2]);
+    const up = smooth(0.09, 0.14, p[1]);
+    const w: W = [[`foot${L}` as BoneName, (1 - t) * (1 - up)], [`toe${L}` as BoneName, t * (1 - up)], [`shin${L}` as BoneName, up]];
+    pushV(pt, p, [net.nrm[i * 3], net.nrm[i * 3 + 1], net.nrm[i * 3 + 2]], [p[0], p[2]], w);
+  }
+  pt.idx = Array.from(net.idx);
+  return pt;
 }
 
 /** The gloved hand: a palm and five three-joint fingers. */
@@ -421,7 +449,7 @@ function eyes(q: number): Part[] {
         const a = (i / lat) * Math.PI, b = (j / lon) * Math.PI * 2;
         // pole facing forward (+Z): the iris sits at u ≈ the pole
         const d: Vec = [Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)];
-        pushV(pt, mad(e, d, EYE_R), d, d[2] > 0 ? [0.5 + 0.5 * d[0], 0.5 + 0.5 * d[1]] : [0.02, 0.02], [[k ? "eyeR" : "eyeL", 1]]);
+        pushV(pt, mad(e, d, EYE_R - 0.0005), d, d[2] > 0 ? [0.5 + 0.5 * d[0], 0.5 + 0.5 * d[1]] : [0.02, 0.02], [[k ? "eyeR" : "eyeL", 1]]);
       }
     const stride = lon + 1;
     for (let i = 0; i < lat; i++)
@@ -435,7 +463,7 @@ function eyes(q: number): Part[] {
 
 /** Merge parts into one geometry, a group per material (MATS order). */
 export function merge(parts: Part[]): { geometry: BufferGeometry; tris: Record<string, number> } {
-  const pos: number[] = [], nr: number[] = [], uv: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [];
+  const pos: number[] = [], nr: number[] = [], uv: number[] = [], si: number[] = [], sw: number[] = [], zn: number[] = [], idx: number[] = [];
   const g = new BufferGeometry();
   const tris: Record<string, number> = {};
   for (let m = 0; m < MATS.length; m++) {
@@ -447,6 +475,8 @@ export function merge(parts: Part[]): { geometry: BufferGeometry; tris: Record<s
       uv.push(...pt.uv);
       si.push(...pt.si);
       sw.push(...pt.sw);
+      const z = pt.zone ?? zoneOf(pt.name);
+      for (let i = 0; i < pt.pos.length / 3; i++) zn.push(z);
       for (const i of pt.idx) idx.push(i + base);
       tris[pt.name] = pt.idx.length / 3;
     }
@@ -457,6 +487,7 @@ export function merge(parts: Part[]): { geometry: BufferGeometry; tris: Record<s
   g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   g.setAttribute("skinIndex", new Uint16BufferAttribute(si, 4));
   g.setAttribute("skinWeight", new Float32BufferAttribute(sw, 4));
+  g.setAttribute("zone", new Float32BufferAttribute(zn, 1));
   g.setIndex(pos.length / 3 > 65535 ? new Uint32BufferAttribute(idx, 1) : new Uint16BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   return { geometry: g, tris };

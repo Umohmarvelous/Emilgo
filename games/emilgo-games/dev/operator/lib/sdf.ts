@@ -113,27 +113,30 @@ export function legField(s: 1 | -1): Field {
 
 LEGS = [legField(1), legField(-1)];
 
-/** The boot shaft over the lower leg: the leg's field, 4 mm out, a little straighter. */
+/** The boot shaft over the lower leg: the leg's field 5 mm out, its calf eased straighter. */
 export function shaftField(s: 1 | -1): Field {
   const leg = legField(s);
   const L = s === 1 ? "L" : "R";
   const K = v(REST[`shin${L}`]), A = v(REST[`foot${L}`]);
-  return (x, y, z) => smin(leg(x, y, z) - 0.004, cone(x, y, z, K, [A[0], 0.06, A[2] - 0.005], 0.05, 0.042), 0.03);
+  return (x, y, z) => smin(leg(x, y, z) - 0.005, cone(x, y, z, add(K, [0, -0.04, 0]), [A[0], 0.07, A[2] - 0.006], 0.044, 0.036), 0.04);
 }
 
-/** The boot: ankle to toe, a flat sole on the ground. */
+/** The boot's foot: a slim last, heel to a gently pointed toe, flat on the ground. Distances in a
+ *  space squashed vertically so the foot is lower than it is wide. */
 export function footField(s: 1 | -1): Field {
   const L = s === 1 ? "L" : "R";
   const A = v(REST[`foot${L}`]);
-  const heel: Vec = [A[0], 0.045, A[2] - 0.035];
-  const ball: Vec = [A[0] + s * 0.006, 0.035, A[2] + 0.135];
-  const toe: Vec = [A[0] + s * 0.004, 0.03, A[2] + 0.19];
+  const sy = 1.45;
+  const heel: Vec = [A[0], 0.04 * sy, A[2] - 0.04];
+  const ball: Vec = [A[0] + s * 0.007, 0.03 * sy, A[2] + 0.125];
+  const toe: Vec = [A[0] + s * 0.004, 0.022 * sy, A[2] + 0.185];
   return (x, y, z) => {
-    let d = cone(x, y, z, heel, ball, 0.044, 0.041);
-    d = smin(d, cone(x, y, z, ball, toe, 0.04, 0.028), 0.02);
-    d = smin(d, ell(x, y, z, [A[0], 0.075, A[2] - 0.01], [0.04, 0.05, 0.05]), 0.03); // instep, heel counter
+    const yy = y * sy;
+    let d = cone(x, yy, z, heel, ball, 0.04, 0.042) / sy;
+    d = smin(d, cone(x, yy, z, ball, toe, 0.042, 0.017) / sy, 0.02);
+    d = smin(d, ell(x, y, z, [A[0], 0.085, A[2] + 0.01], [0.037, 0.06, 0.05]), 0.03); // instep into the ankle
     d = Math.max(d, -y); // flat on the ground
-    return d - 0.006;
+    return d - 0.003;
   };
 }
 
@@ -156,7 +159,7 @@ export const head: Field = (x, y, z) => {
   const lid = Math.hypot(ax - eye[0], y - eye[1], z - eye[2]) - (EYE_R + 0.0024);
   d = smin(d, lid, 0.008);
   const ex = ax - 0.031, ey = y - (hy + 0.0125) - ex * 0.12;
-  d = ssub(d, ell(ex, ey, z, [0.001, 0, 0.083], [0.0158, 0.0064, 0.011]), 0.0025);
+  d = ssub(d, ell(ex, ey, z, [0.001, -0.0007, 0.083], [0.0158, 0.0054, 0.011]), 0.0025);
   // the upper-lid crease and a soft hollow under the brow
   d = ssub(d, ell(ex, ey, z, [0, 0.0105, 0.082], [0.015, 0.0018, 0.006]), 0.003);
   d = ssub(d, ell(ax, y, z, [0.03, hy + 0.024, 0.078], [0.018, 0.005, 0.006]), 0.006);

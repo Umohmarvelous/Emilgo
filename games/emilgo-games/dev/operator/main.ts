@@ -11,14 +11,15 @@ import { BONES, PARENT, type BoneName } from "../../src/world/human/skeleton";
 import { REST } from "./lib/sdf";
 import { MATS, buildForm, merge, type Mat } from "./lib/form";
 import { unpackForm } from "./lib/pack";
+import { makeMaterials } from "./lib/materials";
 
 const q = new URLSearchParams(location.search);
 const STEPS: [string, "done" | "now" | ""][] = [
   ["Viewer site", "done"],
   ["Outfit-as-body form (suit, gloves, boots, shaved head)", "done"],
-  ["Suit materials: leather, stitching, chevron weave", "now"],
-  ["Armour: neck rings, pauldrons, vambraces, belt, flaps", ""],
-  ["Head detail, eyes, veil", ""],
+  ["Suit materials: leather, stitching, chevron weave", "done"],
+  ["Armour: neck rings, pauldrons, vambraces, belt, flaps", "done"],
+  ["Head detail, eyes, veil", "now"],
   ["Spear and guard pose", ""],
   ["Bake: glb, LODs, budgets", ""],
 ];
@@ -35,14 +36,14 @@ renderer.shadowMap.type = PCFSoftShadowMap;
 const scene = new Scene();
 scene.background = new Color(0x1a1b20);
 scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+scene.environmentIntensity = 0.3;
 const cam = new PerspectiveCamera(30, 1, 0.02, 50);
 const controls = new OrbitControls(cam, canvas);
 controls.enableDamping = true;
 controls.target.set(0, 0.95, 0);
 cam.position.set(0.9, 1.25, 3.4);
 
-const key = new DirectionalLight(0xfff1de, 2.6);
+const key = new DirectionalLight(0xfff1de, 3.2);
 key.position.set(1.6, 3.2, 2.4);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
@@ -77,34 +78,8 @@ BONES.forEach((n, i) => {
 const skeleton = new Skeleton(bones);
 const B = (n: BoneName) => bones[BONES.indexOf(n)];
 
-// ── Materials (placeholders until step 3) ───────────────────────────────────
-const MAT: Record<Mat, Material> = {
-  suit: new MeshPhysicalMaterial({ color: 0x4a1c1a, roughness: 0.52, sheen: 0.4, sheenColor: new Color(0x8a5040), sheenRoughness: 0.5, clearcoat: 0.15, clearcoatRoughness: 0.5 }),
-  skin: new MeshPhysicalMaterial({ color: 0x5a3426, roughness: 0.48, sheen: 0.25, sheenColor: new Color(0xb07a60), clearcoat: 0.08, clearcoatRoughness: 0.35 }),
-  glove: new MeshPhysicalMaterial({ color: 0x1d1a1a, roughness: 0.45, clearcoat: 0.2, clearcoatRoughness: 0.4 }),
-  boot: new MeshPhysicalMaterial({ color: 0x231a16, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.35 }),
-  eye: new MeshPhysicalMaterial({ map: eyeTex(), roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.02 }),
-};
-function eyeTex(): CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#d9d2c6";
-  g.fillRect(0, 0, 256, 256);
-  const r = g.createRadialGradient(128, 128, 6, 128, 128, 62);
-  r.addColorStop(0, "#050302");
-  r.addColorStop(0.32, "#0a0604");
-  r.addColorStop(0.36, "#3b2212");
-  r.addColorStop(0.85, "#24140a");
-  r.addColorStop(1, "#120a06");
-  g.fillStyle = r;
-  g.beginPath();
-  g.arc(128, 128, 62, 0, Math.PI * 2);
-  g.fill();
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  return t;
-}
+// ── Materials (materials.ts) ─────────────────────────────────────────────────
+const MAT: Record<Mat, Material> = makeMaterials();
 
 // ── Build ────────────────────────────────────────────────────────────────────
 const t0 = performance.now();
@@ -131,6 +106,8 @@ helper.visible = false;
 scene.add(helper);
 
 // ── Poses (rotations about the game's conventions: −X swings a limb forward) ─
+// metal needs something to reflect: a brighter environment for the rigid pieces only is not possible
+// per material in three, so the room stays and the key/rim carry the highlights.
 const POSES: Record<string, Partial<Record<BoneName, [number, number, number]>>> = {
   stand: {},
   guard: {

@@ -1,6 +1,6 @@
 // Dev only (operator bake): the baked form as one binary file, so the viewer opens instantly.
 //   [u32 json length][json][buffers, 4-aligned]: position f32×3, normal i8×3 (as f32 here for
-//   simplicity: f32), uv f32×2, skinIndex u16×4, skinWeight u8×4 (÷255), index u32
+//   simplicity: f32), uv f32×2, skinIndex u16×4, skinWeight u8×4 (÷255), zone u8, index u32
 import { BufferGeometry, Float32BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute, Uint8BufferAttribute } from "three";
 
 export interface PackMeta {
@@ -18,6 +18,7 @@ export function packForm(g: BufferGeometry, tris: Record<string, number>): Uint8
   const si = g.attributes.skinIndex.array as Uint16Array;
   const sw = g.attributes.skinWeight.array as Float32Array;
   const idx = g.index!.array;
+  const zn = g.attributes.zone ? Uint8Array.from(g.attributes.zone.array as Float32Array) : new Uint8Array(pos.length / 3);
   const sw8 = new Uint8Array(sw.length);
   for (let i = 0; i < sw.length; i += 4) {
     let rest = 255;
@@ -36,7 +37,7 @@ export function packForm(g: BufferGeometry, tris: Record<string, number>): Uint8
   };
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const al = (n: number) => (n + 3) & ~3;
-  const parts: ArrayBufferView[] = [new Float32Array(pos), new Float32Array(nrm), new Float32Array(uv), new Uint16Array(si), sw8, new Uint32Array(idx)];
+  const parts: ArrayBufferView[] = [new Float32Array(pos), new Float32Array(nrm), new Float32Array(uv), new Uint16Array(si), sw8, zn, new Uint32Array(idx)];
   const size = al(4 + json.length) + parts.reduce((a, p) => a + al(p.byteLength), 0);
   const out = new Uint8Array(size);
   new DataView(out.buffer).setUint32(0, json.length, true);
@@ -67,6 +68,7 @@ export function unpackForm(buf: ArrayBuffer): { geometry: BufferGeometry; meta: 
   g.setAttribute("uv", new Float32BufferAttribute(take(Float32Array, V * 2, 4), 2));
   g.setAttribute("skinIndex", new Uint16BufferAttribute(take(Uint16Array, V * 4, 2), 4));
   g.setAttribute("skinWeight", new Uint8BufferAttribute(take(Uint8Array, V * 4, 1), 4, true));
+  g.setAttribute("zone", new Float32BufferAttribute(Float32Array.from(take(Uint8Array, V, 1)), 1));
   g.setIndex(new Uint32BufferAttribute(take(Uint32Array, meta.indices, 4), 1));
   for (const x of meta.groups) g.addGroup(x.start, x.count, x.mat);
   g.computeBoundingSphere();
