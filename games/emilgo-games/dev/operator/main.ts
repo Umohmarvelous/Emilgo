@@ -10,6 +10,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { BONES, PARENT, type BoneName } from "../../src/world/human/skeleton";
 import { REST } from "./lib/sdf";
 import { MATS, buildForm, merge, type Mat } from "./lib/form";
+import { unpackForm } from "./lib/pack";
 
 const q = new URLSearchParams(location.search);
 const STEPS: [string, "done" | "now" | ""][] = [
@@ -107,8 +108,18 @@ function eyeTex(): CanvasTexture {
 
 // ── Build ────────────────────────────────────────────────────────────────────
 const t0 = performance.now();
-const parts = await buildForm(Number(q.get("q") ?? 1));
-const { geometry, tris } = merge(parts);
+let geometry, tris: Record<string, number>;
+const baked = q.get("live") === "1" ? null : await fetch(new URL("./out/form.json", import.meta.url).href)
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j: { bin: string } | null) => (j ? Uint8Array.from(atob(j.bin), (c) => c.charCodeAt(0)).buffer : null))
+  .catch(() => null);
+if (baked) {
+  const u = unpackForm(baked);
+  geometry = u.geometry;
+  tris = u.meta.tris;
+} else {
+  ({ geometry, tris } = merge(await buildForm(Number(q.get("q") ?? 1))));
+}
 const buildMs = performance.now() - t0;
 const mesh = new SkinnedMesh(geometry, MATS.map((m) => MAT[m]));
 mesh.castShadow = mesh.receiveShadow = true;
@@ -199,7 +210,7 @@ for (const [label, on, fn] of toggles) {
 el("toggle").onclick = () => el("ui").classList.toggle("min");
 
 const total = Object.values(tris).reduce((a, b) => a + b, 0);
-const byMat = MATS.map((m) => [m, parts.filter((p) => p.mat === m).reduce((a, p) => a + p.idx.length / 3, 0)] as const);
+const byMat = MATS.map((m, i) => [m, geometry.groups.filter((g) => g.materialIndex === i).reduce((a, g) => a + g.count / 3, 0)] as const);
 function stats(): void {
   el("stats").innerHTML = [
     ["Triangles", total.toLocaleString()],
@@ -207,7 +218,7 @@ function stats(): void {
     ["Vertices", (geometry.attributes.position.count).toLocaleString()],
     ["Bones", String(bones.length)],
     ["Draw calls", String(renderer.info.render.calls)],
-    ["Build", `${buildMs.toFixed(0)} ms`],
+    [baked ? "Load" : "Build", `${buildMs.toFixed(0)} ms`],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("");
 }
 
