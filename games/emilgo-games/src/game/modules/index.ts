@@ -12,7 +12,6 @@ import { FlagsModule } from "./flags";
 import { GadgetsModule } from "./gadgets";
 import { BlackoutModule } from "./blackout";
 import { EconomyModule } from "./economy";
-import { RiddlesModule } from "./riddles";
 import { HarmattanModule } from "./harmattan";
 import { RoomsModule } from "./rooms";
 import { TagModule } from "./tag";
@@ -27,7 +26,7 @@ import { TreasureModule } from "./treasure";
 import { ZoneModule } from "./zone";
 
 /** Phase 3: the zone, items and Airfall. Phase 4: melee, flags, drop zones, the rally point. Phase 5: vehicles. */
-export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "guns", "stalkers"]);
+export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "stalkers"]);
 
 /**
  * The modules for a mode's settings, in the order they step: vehicles first
@@ -70,7 +69,6 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
   if (mods.tag) out.push(new TagModule(mods.tag));
   if (mods.blackout) out.push(new BlackoutModule(mods.blackout));
   if (mods.economy) out.push(new EconomyModule(mods.economy));
-  if (mods.riddles) out.push(new RiddlesModule(mods.riddles));
   if (mods.rooms) out.push(new RoomsModule(mods.rooms));
   return out;
 }

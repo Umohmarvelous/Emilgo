@@ -108,7 +108,7 @@ function shoot(m: Match, c: Contestant, x: number, y: number, z: number, out: Ma
 const [YX, YZ] = YARD;
 
 console.log("which modes carry guns:");
-for (const id of ["find-the-flag", "hold-the-flag", "steal-reposition", "squad-rally", "hustle", "scarcity", "compound-wars", "riddles-elders", "flag-duel"]) {
+for (const id of ["find-the-flag", "hold-the-flag", "steal-reposition", "squad-rally", "hustle", "scarcity", "compound-wars", "flag-duel"]) {
   const m = newMatch(1, settingsOf(def(id)), 4);
   check(!!m.module("guns"), `${id}: guns`);
 }

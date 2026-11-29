@@ -88,11 +88,7 @@ export const MODE_WORDS: Record<string, Words> = {
     win: "The most points when the time runs out.",
     tips: ["The two best rooms are locked: find a key.", "Hold inside at a door to jam it shut for 20 seconds.", "The fuse box darkens a room for 20 seconds."],
   },
-  "riddles-elders": {
-    text: "A riddle names a place in the city. Run there and take its kola-nut token. Some tokens are decoys.",
-    win: "The first to bring 3 right tokens back to the Elders' Bench.",
-    tips: ["A wrong token costs you.", "A new riddle comes every 90 seconds."],
-  },
+
   "lights-out": {
     text: "The power goes off every minute or so, and nobody comes back. Your lamp lights a cone in front of you.",
     win: "Keep a rival in your lamp for 1.5 seconds to find them. The last one unfound wins.",

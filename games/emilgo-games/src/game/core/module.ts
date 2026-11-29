@@ -124,11 +124,6 @@ export type MatchEvent =
   /** Spilled Owo on the ground (a bag), and scooped up. */
   | { type: "spill"; bag: number; x: number; z: number; h: number; owo: number }
   | { type: "scoop"; bag: number; id: string }
-  // ── Riddles of the Elders (Phase 6, riddles.ts) ──
-  /** Riddle k is asked (its id in content/riddles.ts, the language it's asked in). */
-  | { type: "riddle"; k: number; id: string; lang: string }
-  /** A kola-nut token taken: the right answer to riddle k, or wrong (no tokens for a while). */
-  | { type: "token"; id: string; token: number; riddle: number; right: boolean }
   // ── Compound Wars (Phase 6, rooms.ts) ──
   /** A door opened or shut (by id), its lock, jammed until (0: not). */
   | { type: "door"; room: number; open: boolean; locked: boolean; jam: number; id: string | null }

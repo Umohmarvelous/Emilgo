@@ -78,7 +78,7 @@ export interface MatchWorld {
   readonly docks?: readonly { x: number; z: number; hd: number }[];
   /** Compound Wars: the courtyard's rooms and their doorways. */
   readonly rooms?: readonly CourtRoom[];
-  /** The named places (landmarks and areas) by id: Riddles of the Elders' answers. */
+  /** The named places (landmarks and areas) by id. */
   readonly named?: readonly { id: string; x: number; z: number; r: number }[];
   /** The street generators (Lights Out: they run in a power cut, light what's near, and shock what touches them). */
   readonly generators?: readonly { x: number; z: number }[];

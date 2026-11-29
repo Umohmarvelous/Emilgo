@@ -25,7 +25,6 @@ const SHOTS = [
   { id: "scarcity", mode: "scarcity", at: "m.byId('flags').flags[1]", back: 10, side: 4, pitch: 0.2 },
   { id: "chase-reverse", mode: "chase-reverse", at: "({x:60,z:-300})", back: 3, side: 0 },
   { id: "compound-wars", mode: "compound-wars", at: "m.byId('rooms').rooms[0]", back: 8, side: 0, pitch: 0.2 },
-  { id: "riddles-elders", mode: "riddles-elders", at: "m.byId('riddles').bench", back: 7, side: 2 },
   { id: "lights-out", mode: "lights-out", at: "({x:-740,z:-550})", back: 3, side: 0, night: true },
   { id: "max-royale", mode: "max-royale", at: "({x:760,z:-40})", back: 2, side: 0, pitch: 0.06 },
   { id: "max-flag", mode: "max-flag", at: flagAt, back: 11, side: -5, pitch: 0.2 },

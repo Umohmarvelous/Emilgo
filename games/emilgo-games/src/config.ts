@@ -71,7 +71,6 @@ export const MODE_SWITCH: Record<"ffa", Record<string, boolean>> = {
     scarcity: true,
     "chase-reverse": true,
     "compound-wars": true,
-    "riddles-elders": true,
     "lights-out": true,
     "max-royale": true,
     "max-flag": true,
@@ -852,15 +851,6 @@ export const ROOMS = {
   rest: 40,
   /** Keys: walk onto one; the locked rooms (the best two) open with one. */
   keys: 2,
-} as const;
-
-/** Riddles of the Elders (SPEC-V3 §9 #9; Phase 6). */
-export const RIDDLES_CFG = {
-  /** Take a token from this close; the bench counts from this close. */
-  reach: 2.2,
-  bench: 4,
-  /** Kola-nut tokens at places that answer nothing, as well as the answers. */
-  decoys: 5,
 } as const;
 
 /**

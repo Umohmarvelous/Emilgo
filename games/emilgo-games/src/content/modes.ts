@@ -11,7 +11,7 @@
 /** The rule modules (SPEC-V3 §1.1). */
 export const MODULE_IDS = [
   "zone", "items", "airfall", "vehicles", "melee",
-  "flags", "dropzones", "capture", "economy", "rooms", "tag", "riddles", "blackout",
+  "flags", "dropzones", "capture", "economy", "rooms", "tag", "blackout",
   // The §10 items' effects in the world (Phase 6): rides along with `items`, never named by a mode.
   "gadgets", "harmattan", "traffic", "zips",
   // v5: Treasure Hunt.
@@ -24,7 +24,7 @@ export const MODULE_IDS = [
 export type ModuleId = (typeof MODULE_IDS)[number];
 
 /** The modules this build can play. Grows phase by phase (SPEC-V3 §13). */
-export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "riddles", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "stalkers"]);
+export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "stalkers"]);
 
 export type Family = "ffa";
 export type Text = { en: string; pcm?: string };
@@ -187,15 +187,6 @@ export const BUILTIN_MANIFEST: Manifest = {
       modules: { zone: { phases: [[30, 60, 30, 1.5], [240, 40, 30, 2.5]] }, items: ITEMS, melee: MELEE, rooms: { count: 8, values: [1, 1, 2, 2, 3, 3, 4, 5], fuse: true, keys: true } },
       win: { kind: "most", measure: "rooms.points" },
       ranked: { ...RANKED, "respawn.on": false },
-    },
-    {
-      id: "riddles-elders", v: 1, family: "ffa", minRank: "legendary-1", players: SOLO_OR_SQUAD, map: "max-world", time: 600,
-      name: { en: "Riddles of the Elders", pcm: "Elders Riddle" },
-      blurb: { en: "Solve 3 riddles across the city, then return to the Elders.", pcm: "Answer 3 riddle for inside city, come back meet the Elders." },
-      respawn: { on: true, delay: 6 },
-      modules: { zone: ZONE_FFA, items: ITEMS, vehicles: CARS, melee: MELEE, riddles: { every: 90, need: 3, wrongCost: 20, langs: ["yo", "ig", "ha", "pcm"] } },
-      win: { kind: "first", event: "riddles.returned" },
-      ranked: { ...RANKED, "respawn.on": false, "riddles.wrongCost": 35 },
     },
     {
       id: "lights-out", v: 1, family: "ffa", minRank: "legendary-1", players: SOLO_OR_SQUAD, map: "max-world", time: 480,
