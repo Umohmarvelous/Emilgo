@@ -7,6 +7,7 @@
 // line is a cheer. Everything here is presentation — the
 // referee never reads it.
 
+import { MythicFx } from "./mythicFx";
 import { CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3 } from "three";
 
 import type { Contestant } from "../game/core/body";
@@ -52,6 +53,8 @@ export function accentOf(look: Look): string {
 
 export class Crowd {
   readonly group = new Group();
+  /** v9: the mythic operators' cape and dark flames (stage 3), for the tier the round was set up at. */
+  private fx: MythicFx | null = null;
   private people: (Human | null)[] = [];
   private readonly shadows: InstancedMesh;
   private hidden: boolean[] = [];
@@ -94,6 +97,12 @@ export class Crowd {
   /** New round: who is in it and what they wear. */
   setup(looks: Look[], featured = this.featured): void {
     for (const p of this.people) p?.dispose();
+    if (this.fx) {
+      this.group.remove(this.fx.group);
+      this.fx.dispose();
+    }
+    this.fx = new MythicFx(this.tier);
+    this.group.add(this.fx.group);
     this.featured = featured;
     this.n = Math.min(looks.length, this.max);
     // NaN: never posed yet (posed on the first frame, whatever the stride).
@@ -406,6 +415,7 @@ export class Crowd {
       }
     }
     this.shadows.instanceMatrix.needsUpdate = true;
+    if (this.fx && cam) this.fx.update(dt, this.people, cam);
   }
 
   get triangles(): number {
@@ -416,6 +426,11 @@ export class Crowd {
 
   dispose(): void {
     for (const p of this.people) p?.dispose();
+    if (this.fx) {
+      this.group.remove(this.fx.group);
+      this.fx.dispose();
+      this.fx = null;
+    }
     this.people = [];
     this.n = 0;
     this.shadows.count = 0;

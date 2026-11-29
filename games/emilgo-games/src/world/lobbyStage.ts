@@ -17,6 +17,7 @@
 // the front; flow/waitingRoom.ts), podium (the winner's circle: top three on
 // numbered plinths under spotlights).
 
+import { MythicFx } from "./mythicFx";
 import { gradeLights, type GradeLook } from "../graphics/grade";
 import { LobbyLife } from "./lobbyLife";
 import type { Kit } from "./human/gear";
@@ -97,6 +98,8 @@ export class LobbyStage {
   private readonly near = new Group();
   /** v9: the living set in front of the map shot: ground, grass, leaves on the wind, birds (lobbyLife.ts). */
   private readonly life: LobbyLife;
+  private mfx: MythicFx;
+  private readonly mfxPeople: (Human | null)[] = [];
   private mode: StageMode = "lobby";
   private framing: Framing = "center";
   private yaw = 0;
@@ -199,6 +202,9 @@ export class LobbyStage {
     this.scene.add(this.near, this.podiumSet);
     this.life = new LobbyLife(spec.tier, spec.pbr);
     this.scene.add(this.life.group);
+    // v9: the mythic operator's cape and dark flames (stage 3).
+    this.mfx = new MythicFx(spec.tier);
+    this.scene.add(this.mfx.group);
     this.podiumSet.visible = false;
     this.quadScene.add(this.quad);
     this.quad.frustumCulled = false;
@@ -283,6 +289,12 @@ export class LobbyStage {
   }
 
   setSpec(spec: TierSpec): void {
+    if (spec.tier !== this.spec.tier) {
+      this.scene.remove(this.mfx.group);
+      this.mfx.dispose();
+      this.mfx = new MythicFx(spec.tier);
+      this.scene.add(this.mfx.group);
+    }
     this.spec = spec;
     this.key.castShadow = spec.shadows;
     if (spec.shadows) this.key.shadow.mapSize.set(spec.shadowSize, spec.shadowSize);
@@ -583,6 +595,12 @@ export class LobbyStage {
     this.dummyUpdate(dt);
     for (const h of this.podium) h.update(dt, 0, 0, 0);
     if (this.life.group.visible) this.life.update(dt);
+    const fp = this.mfxPeople;
+    fp.length = 0;
+    if (this.me && this.mode !== "podium") fp.push(this.me);
+    for (const m of this.members) fp.push(m.human);
+    for (const h of this.podium) fp.push(h);
+    this.mfx.update(dt, fp, this.camera.position);
 
     this.frame(dt);
   }
@@ -1236,5 +1254,6 @@ export class LobbyStage {
     this.rt?.dispose();
     this.rt2?.dispose();
     this.life.dispose();
+    this.mfx.dispose();
   }
 }

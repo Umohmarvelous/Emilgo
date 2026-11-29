@@ -988,6 +988,15 @@ export class Human {
     return Math.max(1, Math.min(3, Math.max(this.look.myth ?? 1, this.growthLv)));
   }
 
+  /** v9: the body's rest joints and geometry (the cape and the flames fit to them). */
+  get restJoints(): Record<BoneName, { x: number; y: number; z: number }> {
+    return this.body.rest as Record<BoneName, { x: number; y: number; z: number }>;
+  }
+
+  get bodyGeometry(): BufferGeometry {
+    return this.body.geometry;
+  }
+
   /** v9: the look's toggles (Customize): 1 veins off, 2 cape off, 4 flames off. */
   mythicOff(bit: number): boolean {
     return ((this.look.mythOff ?? 0) & bit) !== 0;

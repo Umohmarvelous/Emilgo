@@ -934,3 +934,24 @@ export function mythicGeometry(body: BufferGeometry, rest: Record<BoneName, V3>,
   }
   return g;
 }
+
+/**
+ * v9: where the mythic cape hangs from (rest space): its top edge across the back of the shoulders (left to right,
+ * `n` points) and how long it falls.
+ */
+export function capeRest(rest: Record<BoneName, V3>, body: BufferGeometry, n: number): { top: Vector3[]; length: number } {
+  const fit = fitOf(body, rest);
+  const cb = fit.box.chest;
+  const backZ = cb ? cb.min.z - 0.035 : rest.chest.z - 0.14;
+  const y = rest.neck.y - 0.02;
+  const xl = rest.upperArmL.x * 1.32;
+  const xr = rest.upperArmR.x * 1.32;
+  const top: Vector3[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1);
+    // A little forward at the ends (round the shoulders), back at the middle (off the katana's hilt).
+    top.push(new Vector3(xl + (xr - xl) * u, y - Math.abs(u - 0.5) * 0.04, backZ + Math.abs(u - 0.5) * 0.07));
+  }
+  // Down to the calves.
+  return { top, length: Math.max(0.8, y - rest.shinL.y + 0.3) };
+}
