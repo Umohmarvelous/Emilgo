@@ -6,7 +6,9 @@
 > (no ducking, EQ buses), the ambience bed, the owner's layout restored + the profile plate, combat juice,
 > sprint-again slide + bunny-hop, the runner and Dead Streets deleted, realistic grass + scanned plants (rows 11, 20),
 > the living lobby + its golden-hour backdrop (12, 23), nobody in the water (19), speedboats (22), realistic buildings
-> and zoning (21: family houses, apartment/factory facades, factory yards). **Next: rows 13 → 18.**
+> and zoning (21: family houses, apartment/factory facades, factory yards), weapons (13: any gun picked up, pistols
+> too; bullet holes and burns that never fade; six modelled guns in COD-style rarity finishes, `dev/guns.html`).
+> **Next: rows 14 → 18.**
 >
 > **The owner's steps for v9 so far:**
 > 1. **Vatar sandbox matches:** `fly secrets set VATAR_SECRET=vtr_test_… VATAR_RESULTS_SECRET=…` (from the Vatar
