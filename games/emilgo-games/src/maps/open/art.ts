@@ -12,7 +12,7 @@ import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Matrix4, O
 
 import { Kit, type Chunk, type Level, type TexKind } from "../kit";
 import { merge, part, type V3 } from "../../world/geo";
-import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, FACTORY_YARD, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, PINE_CLEAR, shopsP, storeyP, type Part, type Placement } from "./prefabs";
+import { BOARD_DEPTH, boardSize, COURTYARD, compoundP, GATE as GATE_W, houseP, hutP, mudP, officeP, parts, shopsP, storeyP, type Part, type Placement } from "./prefabs";
 
 /** The atlas's tiles, in order (4 across; v9: 4 × 3). */
 export const TEX_KINDS: TexKind[] = ["plaster", "concrete", "brick", "wood", "mud", "zinc", "glass", "thatch", "apartment", "factory"];
@@ -67,7 +67,7 @@ export interface TreeAt {
   z: number;
   /** Its height (m). */
   h: number;
-  kind: "broad" | "pine" | "snow";
+  kind: "broad";
 }
 
 export class PrefabKit extends Kit {
@@ -95,11 +95,6 @@ export class PrefabKit extends Kit {
       return;
     }
     super.tree(p, h, colors, trunk);
-  }
-
-  /** A pine noted for the impostors (the prefab's own pine is built only without them). */
-  notePine(p: V3, h: number, snow: boolean): void {
-    this.trees.push({ x: p[0], y: p[1], z: p[2], h, kind: snow ? "snow" : "pine" });
   }
 
   override chunkAt(): Chunk {
@@ -872,277 +867,9 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
       allParts(k, ps, () => ({ tex: "brick", color: "#b89a88", tile: 2 }));
       for (const q of ps) if (q.kind !== "ramp" && q.y1 > 0.5) k.box("#cfcac0", [q.hx * 2 + 0.08, 0.08, q.hz * 2 + 0.08], [q.x, q.y1 + 0.04, q.z], "detail", q.rot ? [0, q.rot, 0] : undefined);
       break;
-    // ── v4 Phase 7: the big world's places (low-poly, coloured per vertex, merged per cell) ──
-    case "pine":
-    case "snowpine": {
-      // A spruce (v4 rework: the forest less like a toy): a tapering trunk, more,
-      // thinner tiers that narrow to a spire, each turned and tipped a little,
-      // the greens varied per tree. Medium and up: 7 tiers of 10 sides.
-      const h = 10 + r.range(0, 6);
-      if (k.impostors) {
-        k.notePine([0, 0, 0], h, p.prefab === "snowpine");
-        break;
-      }
-      const hi = k.tier >= 1;
-      k.cyl("#3b2e23", 0.32, h * 0.55, [0, h * 0.27, 0], "mass", { sides: hi ? 10 : 6, top: 0.45 });
-      const tint = r.range(-0.04, 0.04);
-      // v5, Frostline: snow on it, more toward the top.
-      const greens = (p.prefab === "snowpine" ? ["#b9c9c6", "#a7bbb8", "#dfe7e8", "#8fa6a0"] : ["#1d3822", "#24402a", "#2b472d", "#203a26"]).map((c) => shadeHex(c, tint));
-      const n = hi ? 7 : 5;
-      // v7 (2.6, "no walking into trees"): the boughs start above head height. The lowest tier's tips droop to
-      // 0.62 of its height below its centre: lift it until they clear PINE_CLEAR, the tiers above less and less.
-      const lift = Math.max(0, PINE_CLEAR - h * (0.2 - 0.26 * 1.15 * 0.62));
-      for (let i = 0; i < n; i++) {
-        const t = i / (n - 1);
-        const rad = (2.7 - t * 2.15) * r.range(0.88, 1.08);
-        const th = h * (0.26 - t * 0.1);
-        const up = lift * (1 - t);
-        // v5: Medium and up, jagged drooping boughs (kit.ts BOUGH); Low, the light cones.
-        if (hi) k.bough(r.pick(greens), rad * 1.08, th * 1.15, [r.range(-0.1, 0.1), h * (0.2 + t * 0.66) + up, r.range(-0.1, 0.1)], "foliage", [r.range(-0.06, 0.06), r.range(0, 6.28), r.range(-0.06, 0.06)]);
-        else k.cone(r.pick(greens), rad, th, [r.range(-0.1, 0.1), h * (0.2 + t * 0.66) + up, r.range(-0.1, 0.1)], "foliage", [r.range(-0.07, 0.07), r.range(0, 6.28), r.range(-0.07, 0.07)], 6);
-      }
-      break;
-    }
-    case "rock": {
-      const s = 1.2 + (v % 7) * 0.4;
-      const c = r.pick(["#7a746a", "#8a8278", "#6a645c"]);
-      k.blob(c, [s * 0.95, s * 0.55, s * 0.75], [0, s * 0.35, 0], "mass");
-      k.blob(c, [s * 0.55, s * 0.4, s * 0.5], [s * 0.6, s * 0.2, s * 0.2], "main");
-      break;
-    }
-    case "cabin":
-      k.texBox("wood", "#8a6a48", [6.4, 3, 5.4], [0, 1.5, 0], 2);
-      k.box("#3a3028", [7, 0.25, 6.2], [0, 3.15, 0], "main", [0, 0, 0.18]);
-      k.box("#2a2420", [1, 2, 0.1], [0, 1, 2.75], "detail");
-      k.glow("#ffcf7a", [0.8, 0.6, 0.05], [1.8, 1.7, 2.72]);
-      break;
-    case "rangertower":
-      allParts(k, ps, () => ({ tex: "wood", color: "#7a5a3a", tile: 2 }));
-      k.box("#5a4632", [4.8, 1.1, 0.1], [0, 9.8, 2.35], "main");
-      k.box("#3a3028", [5.6, 0.2, 5.6], [0, 11.4, 0], "main");
-      for (const [x, z] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) k.box("#5a4632", [0.15, 2.2, 0.15], [x, 10.3, z], "detail");
-      break;
-    case "turbine": {
-      // The tower and the nacelle (the blades turn: drawn by world/scenery.ts).
-      k.cyl("#e8e8e4", 1.3, 46, [0, 23, 0], "mass", { sides: 10, top: 0.55 });
-      k.box("#dcdcd6", [2.4, 2.4, 6], [0, 46.8, -0.6], "main");
-      k.glow("#ff2a1a", [0.4, 0.4, 0.4], [0, 48.2, -0.6]);
-      break;
-    }
-    case "containers": {
-      const hi = 2 + (v % 2);
-      const cols = ["#b0392b", "#2f6f8f", "#c47a24", "#3b7a42", "#6a6a6a", "#8a2a5a"];
-      for (const [x, n] of [[-1.6, hi], [1.6, hi - 1]] as const) {
-        for (let k2 = 0; k2 < n; k2++) {
-          const c = r.pick(cols);
-          k.box(c, [2.44, 2.55, 12.1], [x, 1.3 + k2 * 2.6, 0], k2 === 0 ? "mass" : "main");
-          for (let s2 = -5.5; s2 <= 5.5; s2 += 0.5) k.box(c, [2.5, 2.3, 0.08], [x, 1.3 + k2 * 2.6, s2], "detail", undefined, 0.78);
-        }
-      }
-      break;
-    }
-    case "crane": {
-      const y = "#e8b620";
-      for (const [x, z] of [[-6, -4], [6, -4], [-6, 4], [6, 4]]) k.box(y, [1, 30, 1], [x, 15, z], "mass");
-      k.box(y, [13, 1.6, 1.6], [0, 30, -4], "main");
-      k.box(y, [13, 1.6, 1.6], [0, 30, 4], "main");
-      k.box(y, [2.4, 1.8, 44], [0, 32, 6], "main");
-      k.box("#3a3a3a", [3, 3, 3], [0, 33, -4], "main");
-      k.box("#2a2a2a", [0.12, 18, 0.12], [0, 22, 18], "detail");
-      break;
-    }
-    case "factory": {
-      // v9 (B4, B8): the brick factory hall at the back of its yard, a loading door to the gate; the chain-link's
-      // posts and rails here (its see-through panels: build.ts).
-      const hz = FACTORY_YARD.hallZ;
-      if (k.facades) k.texBox("factory", ["#ffffff", "#e8dcd0", "#d8d0c8"][v % 3], [30, 9, 22], [0, 4.5, hz], [3, 3]);
-      else k.texBox("brick", "#b89a88", [30, 9, 22], [0, 4.5, hz], 3);
-      k.box("#4a4e52", [31, 0.5, 23], [0, 9.2, hz], "main");
-      k.box("#3a3e42", [8, 6, 0.1], [0, 3, hz + 11.05], "detail");
-      k.box("#8a8e92", [8.6, 0.3, 0.3], [0, 6.15, hz + 11.1], "detail");
-      for (const q of ps.slice(1)) {
-        const along = q.hx > q.hz;
-        const len = (along ? q.hx : q.hz) * 2;
-        const n = Math.max(1, Math.round(len / 1.91));
-        for (let i = 0; i <= n; i++) {
-          const t = -len / 2 + (len * i) / n;
-          k.box("#7c8186", [0.07, FACTORY_YARD.h + 0.12, 0.07], [q.x + (along ? t : 0), (FACTORY_YARD.h + 0.12) / 2, q.z + (along ? 0 : t)], "detail");
-        }
-        k.box("#7c8186", along ? [len, 0.05, 0.05] : [0.05, 0.05, len], [q.x, FACTORY_YARD.h, q.z], "detail");
-      }
-      break;
-    }
-    case "warehouse":
-      // v9: a brick factory hall (the factory facade: tall steel windows, three rows up its 9 m), or a zinc shed.
-      if (k.facades) k.texBox("factory", ["#ffffff", "#e8dcd0", "#d8d0c8"][v % 3], [30, 9, 22], [0, 4.5, 0], [3, 3]);
-      else k.texBox("zinc", "#8a9096", [30, 9, 22], [0, 4.5, 0], 3);
-      k.box("#6a7076", [31, 0.5, 23], [0, 9.2, 0], "main");
-      k.box("#3a3e42", [8, 6, 0.1], [0, 3, 11.05], "detail");
-      break;
-    case "tank": {
-      // v6 max (3.3, the v4 picture): weathered and rusting, a rail round the roof.
-      const rr = 7 + (v % 4) * 1.5;
-      const h = 12 + (v % 3) * 2;
-      const body = r.pick(["#b9a68a", "#a99478", "#c2ae90"]);
-      k.cyl(body, rr, h, [0, h / 2, 0], "mass", { sides: 16 });
-      // Rust: the seams and the foot, a streak down from the roof.
-      k.cyl("#8a5530", rr * 1.01, 0.5, [0, h * 0.33, 0], "detail", { sides: 16 });
-      k.cyl("#94603a", rr * 1.01, 0.5, [0, h * 0.66, 0], "detail", { sides: 16 });
-      k.cyl("#6e4428", rr * 1.012, 1.1, [0, 0.55, 0], "main", { sides: 16 });
-      const sa = r.range(0, Math.PI * 2);
-      k.box("#8a5a34", [rr * 0.5, h * 0.55, 0.06], [Math.cos(sa) * rr * 1.003, h * 0.7, Math.sin(sa) * rr * 1.003], "detail", [0, -sa + Math.PI / 2, 0]);
-      k.cyl("#9c8a70", rr * 0.98, 1.2, [0, h + 0.4, 0], "main", { sides: 16, top: 0.6 });
-      // The rail: posts and a band round the rim.
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const a2 = ((i + 0.5) / 16) * Math.PI * 2;
-        k.box("#3a3632", [0.07, 1.05, 0.07], [Math.cos(a) * rr * 0.97, h + 0.52, Math.sin(a) * rr * 0.97], "detail");
-        k.box("#3a3632", [0.06, 0.06, rr * 0.39], [Math.cos(a2) * rr * 0.96, h + 1.04, Math.sin(a2) * rr * 0.96], "detail", [0, -a2, 0]);
-      }
-      // The stair up the side.
-      k.box("#3a3a3a", [0.2, h, 0.2], [rr * 0.72, h / 2, rr * 0.72], "detail");
-      break;
-    }
-    case "flarestack":
-      k.cyl("#5a5a5a", 0.7, 34, [0, 17, 0], "mass", { sides: 10 });
-      k.glow("#ff8a1a", [1.6, 3.2, 1.6], [0, 36, 0]);
-      k.glow("#ffd24a", [0.9, 2, 0.9], [0, 35.4, 0]);
-      break;
-    case "pipes": {
-      // v6 max (3.3, the v4 picture): a rack: pipes one over another on steel frames, the run 2.3 m high.
-      const tint = r.pick(["#7a7468", "#6a655c", "#857a6a"]);
-      for (const [x, y, rad] of [[-0.55, 0.45, 0.3], [0.55, 0.45, 0.3], [-0.55, 1.15, 0.28], [0.55, 1.15, 0.3], [0, 1.85, 0.34]] as [number, number, number][])
-        k.cyl(r.range(0, 1) < 0.25 ? "#8a5a34" : tint, rad, 24, [x, y, 0], "mass", { sides: 10, r: [Math.PI / 2, 0, 0] });
-      for (let z = -11; z <= 11; z += 5.5) {
-        k.box("#3e3e3e", [0.14, 2.3, 0.2], [-1.15, 1.15, z], "detail");
-        k.box("#3e3e3e", [0.14, 2.3, 0.2], [1.15, 1.15, z], "detail");
-        k.box("#3e3e3e", [2.44, 0.12, 0.2], [0, 2.26, z], "detail");
-      }
-      break;
-    }
-    case "hangar": {
-      // v6 max (3.3, the v4 picture): a Quonset hut: corrugated panels round a half-circle, the back closed, the
-      // front open on the dark inside.
-      const R = 16;
-      const N = k.tier >= 1 ? 12 : 8;
-      const chord = 2 * R * Math.sin(Math.PI / (2 * N)) + 0.12;
-      for (let i = 0; i < N; i++) {
-        const th = ((i + 0.5) / N) * Math.PI;
-        k.texBox("zinc", i % 2 ? "#a2a69a" : "#9aa092", [chord, 0.3, 30], [Math.cos(th) * R, Math.sin(th) * R, 0], 3, [0, 0, th - Math.PI / 2]);
-      }
-      // The back: a half-disc (the cylinder's lower half is under the ground).
-      k.cyl("#8e9488", R, 0.5, [0, 0, -14.75], "mass", { sides: 16, r: [Math.PI / 2, 0, 0] });
-      // A dark inside behind the open front, and the number over it.
-      k.box("#1c1e1c", [R * 1.6, 0.1, 0.1], [0, 0.05, 14.6], "detail");
-      k.box("#e8e0c8", [5, 1.2, 0.1], [0, 11.6, 15.1], "detail");
-      break;
-    }
-    case "ctower":
-      k.texBox("concrete", "#c8c0b0", [4, 18, 4], [0, 9, 0], 3);
-      k.box("#2a4a5a", [7, 3, 7], [0, 19.5, 0], "main");
-      k.box("#d8d0c0", [7.4, 0.4, 7.4], [0, 21.2, 0], "main");
-      k.glow("#ff2a1a", [0.5, 0.5, 0.5], [0, 22, 0]);
-      break;
-    case "dune": {
-      const w = 18 + (v % 5) * 4;
-      allParts(k, ps, () => ({ color: "#d8b880" }));
-      k.blob("#cfae74", [w * 0.4, 0.5, 2], [0, 2, 0], "main");
-      break;
-    }
-    case "mangrove": {
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        k.box("#4a3a2a", [0.12, 1.6, 0.12], [Math.cos(a) * 0.7, 0.6, Math.sin(a) * 0.7], "mass", [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5]);
-      }
-      k.cyl("#4a3a2a", 0.3, 4, [0, 3, 0], "mass", { sides: 6 });
-      k.blob(r.pick(["#2a4a2a", "#334f2c", "#2b4426"]), [2.6, 1.6, 2.6], [0, 5.2, 0]);
-      break;
-    }
-    case "ruin": {
-      // v6 max (3.3, the v4 picture): sun-baked brick walls, no roof, the tops broken off unevenly.
-      allParts(k, ps, () => ({ tex: "brick", color: r.pick(["#c08a62", "#b47e58", "#c99670"]), tile: 2 }));
-      for (const q of ps) {
-        // A few bricks' worth still standing on each wall's top.
-        const n = 1 + Math.floor(r.range(0, 3));
-        for (let i = 0; i < n; i++) {
-          const along = r.range(-0.4, 0.4);
-          const long = q.hx > q.hz;
-          const x = q.x + (long ? along * q.hx * 2 : 0);
-          const z = q.z + (long ? 0 : along * q.hz * 2);
-          const hh = r.range(0.3, 0.9);
-          k.box("#b07c56", long ? [r.range(0.6, 1.6), hh, 0.4] : [0.4, hh, r.range(0.6, 1.6)], [x, q.y1 + hh / 2, z], "detail");
-        }
-      }
-      break;
-    }
-    case "ridge": {
-      // v6 max (3.3, the v4 picture): a dune 7 m high, the Dune Sea's canyon walls; wind-ribbed on its faces.
-      allParts(k, ps, () => ({ color: r.pick(["#d6b47a", "#d0ad72", "#dcbb84"]) }));
-      const w = 44 + (v % 4) * 8;
-      k.blob("#cba66c", [w * 0.46, 0.9, 3.2], [0, 7, 0], "main", true);
-      break;
-    }
-    case "deadtree": {
-      // v6 max (3.3, the v4 swamp picture): a drowned tree, bare: a tapering trunk, a few limbs reaching up.
-      const h = 7 + r.range(0, 4);
-      const bark = r.pick(["#2e2924", "#36302a", "#2a2622", "#3a3229"]);
-      k.cyl(bark, 0.32, h, [0, h / 2 - 0.4, 0], "mass", { sides: k.tier >= 1 ? 10 : 6, top: 0.3 });
-      const limbs = 3 + Math.floor(r.range(0, 4));
-      for (let i = 0; i < limbs; i++) {
-        const y = h * r.range(0.5, 0.85);
-        const a = r.range(0, Math.PI * 2);
-        const tilt = r.range(0.4, 0.85);
-        const len = h * r.range(0.2, 0.36);
-        const dx = Math.sin(tilt) * Math.cos(a);
-        const dz = Math.sin(tilt) * Math.sin(a);
-        k.cyl(bark, 0.1, len, [dx * len * 0.5, y + Math.cos(tilt) * len * 0.5, dz * len * 0.5], "main", { sides: 6, top: 0.25, r: [0, -a, -tilt] });
-      }
-      // A broken stub or two lower down.
-      if (r.range(0, 1) < 0.6) {
-        const a = r.range(0, Math.PI * 2);
-        k.cyl(bark, 0.08, 0.9, [Math.cos(a) * 0.35, h * 0.3, Math.sin(a) * 0.35], "detail", { sides: 6, top: 0.5, r: [0, -a, -1.2] });
-      }
-      break;
-    }
-    case "stilt":
-      allParts(k, ps, () => ({ tex: "wood", color: "#6a5038", tile: 2 }));
-      k.box("#4a4038", [6, 0.25, 5], [0, 4.8, -1], "main", [0.15, 0, 0]);
-      break;
-    case "club": {
-      k.texBox("concrete", "#2a2a30", [22, 7, 16], [0, 3.5, 0], 3);
-      // Neon: strips round the roofline, a sign over the door (a word, no brand).
-      const neon = r.pick(["#ff2a8a", "#2ad8ff", "#a04aff", "#ffd02a"]);
-      k.glow(neon, [22.2, 0.18, 0.1], [0, 6.6, 8.05]);
-      k.glow(neon, [0.1, 0.18, 16.2], [11.05, 6.6, 0]);
-      k.glow(neon, [0.1, 0.18, 16.2], [-11.05, 6.6, 0]);
-      k.glow("#ffffff", [6, 1.2, 0.1], [0, 4.6, 8.06]);
-      k.box("#111114", [3, 2.6, 0.1], [0, 1.3, 8.06], "detail");
-      break;
-    }
-    case "stand":
-      allParts(k, ps, () => ({ color: "#9a968c" }));
-      for (let row = 0; row < 10; row++) k.box(row % 2 ? "#2a6a3a" : "#c0392b", [59, 0.3, 0.5], [0, 0.6 + row * 0.66, -5.2 + row * 1.15], "detail");
-      for (const x of [-29, 0, 29]) k.box("#5a5a5a", [0.5, 18, 0.5], [x, 9, -6.5], "main");
-      for (const x of [-29, 0, 29]) k.glow("#fff6d8", [3, 1.2, 0.4], [x, 18.4, -6.3]);
-      break;
-    case "glasstower": {
-      const w = 18 + (v % 3) * 4;
-      const h = 40 + (v % 4) * 12;
-      k.texBox("glass", "#e8eef2", [w, h, w], [0, h / 2, 0], 16);
-      k.box("#3a4248", [w + 0.6, 1, w + 0.6], [0, h + 0.5, 0], "main");
-      for (let y = 4; y < h; y += 4) k.box("#5a6a74", [w + 0.1, 0.25, w + 0.1], [0, y, 0], "detail");
-      k.glow("#ff2a1a", [0.5, 0.5, 0.5], [0, h + 1.4, 0]);
-      break;
-    }
     default:
       allParts(k, ps, byMaterial(WALLS[0]));
   }
   void RUST;
 }
 
-/** A hex colour lightened (k > 0) or darkened (k < 0) by a fraction. */
-function shadeHex(c: string, k: number): string {
-  const n = parseInt(c.slice(1), 16);
-  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + k))));
-  return `#${((f(n >> 16) << 16) | (f((n >> 8) & 255) << 8) | f(n & 255)).toString(16).padStart(6, "0")}`;
-}

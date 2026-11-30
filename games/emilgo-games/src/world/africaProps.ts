@@ -13,6 +13,7 @@ import { AFRICA_MODELS } from "../content/africaModels";
 import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
 import type { Prop } from "../maps/open/naija";
 import type { TierSpec } from "../graphics/tiers";
+import { MOUNTAIN_CUT } from "../maps/open/max";
 
 const CELL = 100;
 /** Inside this (m, to the square's edge): the tier's level; past it, the low one. */
@@ -27,10 +28,14 @@ const BIG = new Set(["mountain", "cliff", "arch"]);
  */
 const FADE: [number, number] = [28, 46];
 
-/** The model's material, cut away near the camera (one copy per material, shared by every placement). */
-const faded = new WeakMap<Material, Material>();
-function fadeNear(m: Material): Material {
-  let f = faded.get(m);
+/**
+ * The model's material, cut away near the camera, and cut round to MOUNTAIN_CUT of its half-size (the scans are
+ * square tiles of terrain with walls at their edges: past the cut, the ground's stamp eases down instead).
+ */
+const faded = new Map<string, Material>();
+function fadeNear(m: Material, half: [number, number]): Material {
+  const key = `${m.uuid}|${half[0]}|${half[1]}`;
+  let f = faded.get(key);
   if (f) return f;
   f = m.clone();
   // Scanned rock: solid, both faces (a scan's shell has no back; seen from inside a gully it would show holes).
@@ -40,13 +45,14 @@ function fadeNear(m: Material): Material {
   f.side = DoubleSide;
   f.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFadeW;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFadeW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nvarying vec3 vFadeW;\nvarying vec2 vCut;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvFadeW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCut = position.xz / vec2(${half[0].toFixed(2)}, ${half[1].toFixed(2)});`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFadeW;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vFadeW;\nvarying vec2 vCut;")
       .replace(
         "void main() {",
         `void main() {
+          if (length(vCut) > ${MOUNTAIN_CUT.toFixed(3)}) discard;
           {
             float d = distance(vFadeW, cameraPosition);
             float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -54,8 +60,8 @@ function fadeNear(m: Material): Material {
           }`,
       );
   };
-  f.customProgramCacheKey = () => `af-fade-${m.type}`;
-  faded.set(m, f);
+  f.customProgramCacheKey = () => `af-fade-${m.type}-${half[0]}-${half[1]}`;
+  faded.set(key, f);
   return f;
 }
 
@@ -188,9 +194,10 @@ export class PropField {
         const m = this.want(b.p.m, ln);
         if (m) {
           // (The arch has no height grid: it stays whole, close up too.)
-          const fade = AFRICA_MODELS[b.p.m]?.hm !== undefined;
+          const am = AFRICA_MODELS[b.p.m];
+          const fade = am?.hm !== undefined;
           for (const part of m.parts) {
-            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material) : part.material);
+            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2]) : part.material);
             _q.setFromAxisAngle(_up, b.p.rot);
             mesh.matrix.compose(_p.set(b.p.x, b.p.y, b.p.z), _q, _s.set(b.p.s, b.p.sy ?? b.p.s, b.p.s));
             mesh.matrixAutoUpdate = false;

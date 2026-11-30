@@ -184,11 +184,11 @@ export const LANDMARKS: { id: string; name: string; at: Geo; model: string; scal
   { id: "kibo", name: "Kilimanjaro (Kibo)", at: [-3.07, 37.35], model: "kibo", scale: 0.6, top: 170, kind: "mountain" },
   { id: "tahat", name: "Ahaggar (Assekrem)", at: [23.2, 5.7], model: "massif", scale: 0.6, top: 110, kind: "mountain" },
   { id: "tibesti", name: "Tibesti (Emi Koussi)", at: [20.9, 18], model: "peak", scale: 0.8, top: 120, kind: "mountain" },
-  { id: "zuma", name: "Zuma Rock", at: [9.13, 7.23], model: "inselberg", scale: 1, kind: "mountain" },
+  { id: "zuma", name: "Zuma Rock", at: [9.13, 7.23], model: "inselberg", scale: 0.7, top: 60, kind: "mountain" },
   { id: "tassili", name: "Tassili Arch", at: [25.4, 8.8], model: "arch", kind: "arch" },
   { id: "drakensberg", name: "Drakensberg Amphitheatre", at: [-28.75, 28.9], model: "cliff", scale: 1.6, kind: "cliff" },
   { id: "table", name: "Table Mountain", at: [-33.96, 18.42], model: "cliff", scale: 1.2, kind: "cliff" },
-  { id: "hombori", name: "Hand of Fatima (Hombori)", at: [15.3, -1.7], model: "inselberg", scale: 0.6, kind: "mountain" },
+  { id: "hombori", name: "Hand of Fatima (Hombori)", at: [15.3, -1.7], model: "inselberg", scale: 0.5, top: 32, kind: "mountain" },
   { id: "spitzkoppe", name: "Spitzkoppe", at: [-21.8, 15.2], model: "boulders", scale: 1.4, kind: "rock" },
   { id: "matobo", name: "Matobo Hills", at: [-20.5, 28.5], model: "boulders", scale: 1.2, kind: "rock" },
   { id: "aksum", name: "Simien cliffs", at: [13.2, 38], model: "cliff", scale: 1.3, kind: "cliff" },
@@ -260,6 +260,7 @@ export function lineDist(pts: readonly [number, number][], x: number, z: number)
 }
 
 const W_RIFT = RIFT.map(G);
+const W_KIBO = G([-3.07, 37.35]);
 const W_RIFTW = RIFT_W.map(G);
 export const W_RIVERS = RIVERS.map((r) => ({ name: r.name, w: r.w, pts: r.pts.map(G) }));
 
@@ -365,9 +366,10 @@ export function africaHeight(x: number, z: number): number {
   }
   for (const b of W_BASINS) h -= blob(x, z, b.w, b.r) * b.d;
   // The Rift: a trough 10 m wide with raised shoulders.
+  // (A broad valley, not a slot: gentle floors and shoulders; it gives way round Kilimanjaro's foot.)
   for (const line of [W_RIFT, W_RIFTW]) {
     const d = lineDist(line, x, z);
-    if (d < 34) h += -14 * (1 - smooth(3, 10, d)) + 8 * smooth(6, 12, d) * (1 - smooth(14, 34, d));
+    if (d < 44) h += (-9 * (1 - smooth(4, 18, d)) + 5 * smooth(12, 22, d) * (1 - smooth(26, 44, d))) * smooth(70, 130, Math.hypot(x - W_KIBO[0], z - W_KIBO[1]));
   }
   // Dunes in the ergs: long ridges, the wind from the north-east.
   const e = ergAt(x, z);

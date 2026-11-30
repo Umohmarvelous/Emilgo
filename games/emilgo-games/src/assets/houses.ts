@@ -16,21 +16,6 @@ export interface HouseSet {
 }
 
 let cache: Promise<HouseSet | null> | null = null;
-let fenceCache: Promise<Texture | null> | null = null;
-
-/** v9 (B8): the chain-link panel (Poly Haven's kit, baked: tools/assets/facades.mjs): 1.91 × 2.37 m, see-through. */
-export function loadFence(): Promise<Texture | null> {
-  fenceCache ??= new TextureLoader()
-    .loadAsync(`${LIB_BASE}tex/chainFence.webp`)
-    .then((t) => {
-      t.colorSpace = SRGBColorSpace;
-      t.anisotropy = 4;
-      return t;
-    })
-    .catch(() => null);
-  return fenceCache;
-}
-
 export function loadHouses(tier: Tier): Promise<HouseSet | null> {
   cache ??= (async () => {
     try {

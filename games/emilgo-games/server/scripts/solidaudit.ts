@@ -51,7 +51,6 @@ for (const [name, L] of [["Naija City", buildNaijaWorld()], ["Meridian Max", bui
   kit.tier = 1;
   const per = new Map<string, { n: number; pts: number; parts: string[]; from: number }>();
   for (const [pi, p] of L.placements.entries()) {
-    if (p.prefab === "rock") continue;
     const { chunk } = kit.draw(p, false);
     const key = p.prefab;
     const e = per.get(key) ?? { n: 0, pts: 0, parts: [], from: -1 };

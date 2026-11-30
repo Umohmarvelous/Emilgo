@@ -97,19 +97,7 @@ export type PrefabId =
   | "church" | "mosque" | "school" | "petrol" | "watertower" | "mast" | "viewing" | "buspark" | "market" | "suya"
   | "uncompleted" | "kiosk" | "generator" | "pole" | "wreck" | "danfo" | "busstop" | "footbridge" | "overbridge"
   | "tree" | "palm" | "bush" | "baobab" | "hut" | "mudhouse" | "farm" | "palmwine" | "chief" | "borehole"
-  | "mechanic" | "barber" | "carpenter" | "carriage" | "okada" | "genalley" | "plaza" | "wall" | "billboard"
-  // v4 Phase 7: the big world's places (maps/open/max.ts).
-  | "pine" | "rock" | "cabin" | "rangertower" | "turbine" | "containers" | "crane" | "warehouse" | "tank" | "flarestack"
-  | "pipes" | "hangar" | "ctower" | "dune" | "mangrove" | "stilt" | "club" | "stand" | "glasstower"
-  // v5: Frostline's spruce, snow on every tier.
-  | "snowpine"
-  // v6 max (3.3): the swamp's drowned trees; the Dune Sea's canyon walls.
-  | "deadtree" | "ridge" | "ruin"
-  // v9: a factory hall in its chain-link yard (a gate to the front).
-  | "factory";
-
-/** v9 (B8): a factory's yard: its size, the chain-link's height, the gate's width, where the hall stands in it. */
-export const FACTORY_YARD = { w: 40, d: 36, h: 2.4, gate: 9, hallZ: -4 } as const;
+  | "mechanic" | "barber" | "carpenter" | "carriage" | "okada" | "genalley" | "plaza" | "wall" | "billboard";
 
 export function houseP(v: number): HouseP {
   const r = vrand(v);
@@ -200,39 +188,11 @@ export function footprint(id: PrefabId, v: number): [number, number] {
     case "genalley": return [5, 24];
     case "plaza": return [12, 12];
     case "wall": return [10, 0.3];
-    case "pine":
-    case "snowpine":
-      return [2.4, 2.4];
-    case "rock": { const s = 1.2 + (v % 7) * 0.4; return [s * 2, s * 1.6]; }
-    case "cabin": return [7, 6];
-    case "rangertower": return [5, 5];
-    case "turbine": return [6, 6];
-    case "containers": return [6.4, 12.6];
-    case "crane": return [14, 10];
-    case "warehouse": return [30, 22];
-    case "factory": return [FACTORY_YARD.w, FACTORY_YARD.d];
-    case "tank": { const r = 7 + (v % 4) * 1.5; return [r * 2 + 1, r * 2 + 1]; }
-    case "flarestack": return [4, 4];
-    case "pipes": return [3, 24];
-    case "hangar": return [36, 30];
-    case "ctower": return [7, 7];
-    case "dune": { const w = 18 + (v % 5) * 4; return [w, 10]; }
-    case "mangrove": return [4, 4];
-    case "deadtree": return [1.6, 1.6];
-    case "ridge": return [44 + (v % 4) * 8, 30];
-    case "ruin": { const p = ruinP(v); return [p.w + 1, p.d + 1]; }
-    case "stilt": return [7, 7];
-    case "club": return [22, 16];
-    case "stand": return [60, 12];
-    case "glasstower": { const w = 18 + (v % 3) * 4; return [w, w]; }
   }
 }
 
 /** A house's front path through its fence. */
 export const GATE = 2.4;
-
-/** v7 (2.6): a pine's lowest boughs clear this (m), so a body walks under them to the trunk (art.ts, impostors.ts). */
-export const PINE_CLEAR = 1.9;
 
 /** The solid parts of a prefab variant, in its own axes. */
 /**
@@ -557,126 +517,6 @@ export function parts(id: PrefabId, v: number): Part[] {
     case "wall":
       out.push(box(0, 0, 10, 0.3, 0, 2.2));
       break;
-    // ── v4 Phase 7: the big world's places ──
-    case "pine":
-    case "snowpine":
-      // v7 (2.6): the trunk, flared at the foot; the boughs start above head height (art.ts, impostors.ts).
-      out.push(box(0, 0, 0.7, 0.7, 0, 8, "wood"));
-      break;
-    case "rock": {
-      const s = 1.2 + (v % 7) * 0.4;
-      out.push(box(0, 0, s * 1.7, s * 1.3, 0, s * 0.9, "concrete"));
-      break;
-    }
-    case "cabin":
-      out.push(box(0, 0, 6.4, 5.4, 0, 3.4, "wood"));
-      break;
-    case "rangertower":
-      for (const [x, z] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) out.push(box(x, z, 0.3, 0.3, 0, 9, "wood"));
-      out.push(box(0, 0, 4.8, 4.8, 9, 9.25, "wood"));
-      break;
-    case "turbine":
-      out.push(box(0, 0, 2.6, 2.6, 0, 46, "metal"));
-      break;
-    case "containers": {
-      // Two or three high, a row of two: you can climb the low ones with a jump, not the stack.
-      const hi = 2 + (v % 2);
-      out.push(box(-1.6, 0, 2.5, 12.2, 0, 2.6 * hi, "metal"));
-      out.push(box(1.6, 0, 2.5, 12.2, 0, 2.6 * (hi - 1), "metal"));
-      break;
-    }
-    case "crane":
-      for (const [x, z] of [[-6, -4], [6, -4], [-6, 4], [6, 4]]) out.push(box(x, z, 1, 1, 0, 30, "metal"));
-      break;
-    case "warehouse":
-      out.push(box(0, 0, 30, 22, 0, 9, "metal"));
-      break;
-    case "factory":
-      // v9: the hall toward the back of its yard; the yard's chain-link all round, a gate in the front.
-      out.push(box(0, FACTORY_YARD.hallZ, 30, 22, 0, 9, "metal"));
-      fenceRing(out, FACTORY_YARD.w, FACTORY_YARD.d, FACTORY_YARD.h, FACTORY_YARD.gate);
-      break;
-    case "tank": {
-      // v7 (2.6): round (16 sides, radius r): three boxes turned 0°, 30°, 60° (a dodecagon round it; v6: a square inside).
-      const r = 7 + (v % 4) * 1.5;
-      round(out, r, 0, 12 + (v % 3) * 2, "metal");
-      break;
-    }
-    case "flarestack":
-      out.push(box(0, 0, 1.6, 1.6, 0, 34, "metal"));
-      break;
-    case "pipes":
-      // v6 max (3.3, the v4 picture): a rack of pipes, a wall of them 2.3 m high.
-      out.push(box(0, 0, 2.4, 24, 0, 2.3, "metal"));
-      break;
-    case "hangar":
-      // v6 max (3.3, the v4 picture): a Quonset hut: one corrugated arch (radius 16) open at the front.
-      // v7 (2.6): the side walls where the arch meets the ground (x ±16; v6: ±15.3).
-      out.push(box(-15.9, 0, 0.7, 30, 0, 8, "metal"));
-      out.push(box(15.9, 0, 0.7, 30, 0, 8, "metal"));
-      out.push(box(0, -14.7, 32, 0.6, 0, 12, "metal"));
-      out.push(box(0, 0, 32, 30, 15.6, 16, "metal"));
-      break;
-    case "ctower":
-      out.push(box(0, 0, 4, 4, 0, 18, "concrete"));
-      out.push(box(0, 0, 7, 7, 18, 21, "concrete"));
-      break;
-    case "dune": {
-      // A long sand ridge you run up and over: two slopes.
-      const w = 18 + (v % 5) * 4;
-      out.push({ x: 0, z: -2.5, hx: w / 2, hz: 2.5, y0: 0, y1: 0, y2: 2.2, surface: "sand", kind: "ramp" });
-      out.push({ x: 0, z: 2.5, hx: w / 2, hz: 2.5, y0: 0, y1: 2.2, y2: 0, surface: "sand", kind: "ramp" });
-      break;
-    }
-    case "mangrove":
-      out.push(box(0, 0, 0.8, 0.8, 0, 6, "wood"));
-      // v7 (2.6): the arching roots (to 1.1 m out, 1.3 m up): two crossed boxes round them.
-      out.push(box(0, 0, 2.0, 2.0, 0, 1.3, "wood"));
-      out.push({ ...box(0, 0, 2.0, 2.0, 0, 1.3, "wood"), rot: Math.PI / 4 });
-      break;
-    case "deadtree":
-      out.push(box(0, 0, 0.6, 0.6, 0, 7, "wood"));
-      break;
-    case "ruin": {
-      // Four brick walls, no roof, a doorway in the front (+z).
-      const p = ruinP(v);
-      const t = 0.4;
-      out.push(box(0, -p.d / 2 + t / 2, p.w, t, 0, p.h, "concrete"));
-      out.push(box(-p.w / 2 + t / 2, 0, t, p.d, 0, p.h * 0.85, "concrete"));
-      out.push(box(p.w / 2 - t / 2, 0, t, p.d, 0, p.h * 0.7, "concrete"));
-      const side = (p.w - 1.6) / 2;
-      out.push(box(-p.w / 2 + side / 2, p.d / 2 - t / 2, side, t, 0, p.h * 0.9, "concrete"));
-      out.push(box(p.w / 2 - side / 2, p.d / 2 - t / 2, side, t, 0, p.h * 0.6, "concrete"));
-      break;
-    }
-    case "ridge": {
-      // A dune 7 m high: up one face, a crest, down the other (26°: you run up it).
-      const w = 44 + (v % 4) * 8;
-      out.push({ x: 0, z: -8, hx: w / 2, hz: 7, y0: 0, y1: 0, y2: 7, surface: "sand", kind: "ramp" });
-      out.push(box(0, 0, w, 2, 0, 7, "sand"));
-      out.push({ x: 0, z: 8, hx: w / 2, hz: 7, y0: 0, y1: 7, y2: 0, surface: "sand", kind: "ramp" });
-      break;
-    }
-    case "stilt":
-      for (const [x, z] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) out.push(box(x, z, 0.3, 0.3, 0, 1.6, "wood"));
-      out.push(box(0, 0, 6.6, 6.6, 1.6, 1.8, "wood"));
-      out.push(box(0, -1, 5.4, 4, 1.8, 4.6, "wood"));
-      out.push({ x: 0, z: 2.6, hx: 0.8, hz: 1.4, y0: 0, y1: 0, y2: 1.8, surface: "wood", kind: "ramp", rot: Math.PI });
-      break;
-    case "club":
-      out.push(box(0, 0, 22, 16, 0, 7, "concrete"));
-      break;
-    case "stand":
-      // Raked seating: a ramp up the back, walls at the ends.
-      out.push({ x: 0, z: 0, hx: 30, hz: 6, y0: 0, y1: 0.2, y2: 7, surface: "concrete", kind: "ramp" });
-      out.push(box(-30.2, 0, 0.4, 12, 0, 7.5, "concrete"));
-      out.push(box(30.2, 0, 0.4, 12, 0, 7.5, "concrete"));
-      break;
-    case "glasstower": {
-      const w = 18 + (v % 3) * 4;
-      out.push(box(0, 0, w, w, 0, 40 + (v % 4) * 12, "concrete"));
-      break;
-    }
   }
   return out;
 }
@@ -693,16 +533,10 @@ function fenceRing(out: Part[], w: number, d: number, h: number, gate: number): 
 }
 
 /** A placement's parts in the world, as Space solids. */
-/** v6 max (3.3): a ruin's size: a mud-brick house of the Dune Sea's canyon, its roof long gone. */
-export function ruinP(v: number): { w: number; d: number; h: number } {
-  return { w: 8 + (v % 3) * 2, d: 6 + ((v >>> 3) % 3) * 1.5, h: 3.4 + ((v >>> 6) % 3) * 0.6 };
-}
-
-export function solidsOf(p: Placement, out: Solid[], sandy?: (x: number, z: number) => boolean): void {
+export function solidsOf(p: Placement, out: Solid[]): void {
   const c = Math.cos(p.rot);
   const s = Math.sin(p.rot);
-  // v7 (2.6): a rock is drawn by its scan (where the layout knows the ground): its solid is the scan's, turned as it is.
-  const list = p.prefab === "rock" && sandy ? rockParts(p.v, sandy(p.x, p.z)) : [...parts(p.prefab, p.v), ...bodyParts(p.prefab, p.v)];
+  const list = [...parts(p.prefab, p.v), ...bodyParts(p.prefab, p.v)];
   for (const q of list) {
     out.push({
       x: p.x + q.x * c + q.z * s,
@@ -722,26 +556,6 @@ export function solidsOf(p: Placement, out: Solid[], sandy?: (x: number, z: numb
 /** Boxes turned 0°, 30° and 60°: a dodecagon round a circle of radius r (its corners 3.5% out). */
 function round(out: Part[], r: number, y0: number, y1: number, surface: Surface): void {
   for (let k = 0; k < 3; k++) out.push({ ...box(0, 0, r * 2, r * 2, y0, y1, surface), rot: (k * Math.PI) / 6 });
-}
-
-/**
- * v7 (2.6): the scanned rocks' footprints (the model library's, as build.ts draws them: each part centred, its
- * longest side scaled to 2.1 × the rock's size): the mossy set on grass (one per part, by the variant), the granite
- * on sand and snow. Measured from the library (x, height, z, metres as made).
- */
-const ROCK_SCANS = {
-  grass: [[2.237, 1.461, 3.363], [2.642, 1.256, 3.254], [2.105, 1.095, 2.078], [2.128, 1.763, 1.962], [1.814, 1.201, 2.997], [2.126, 1.255, 2.753]],
-  sand: [[2.524, 0.88, 1.233]],
-} as const;
-
-/** A scanned rock's solid: its footprint (a little inside: a rock is round), turned as build.ts turns it, to its top. */
-function rockParts(v: number, sand: boolean): Part[] {
-  const s = 1.2 + (v % 7) * 0.4;
-  const set = sand ? ROCK_SCANS.sand : ROCK_SCANS.grass;
-  const [px, py, pz] = set[v % set.length];
-  const k = (s * 2.1) / Math.max(px, pz);
-  const top = py * k * (0.8 + ((v >> 3) % 5) * 0.1) - 0.1 * s;
-  return [{ ...box(0, 0, px * k * 0.88, pz * k * 0.88, 0, Math.max(0.3, top * 0.92), "concrete"), rot: ((v >> 6) % 628) / 100 }];
 }
 
 /**
@@ -823,10 +637,6 @@ function bodyParts(id: PrefabId, v: number): Part[] {
     case "plaza":
       // The tree on the planter.
       out.push(box(0, 0, 0.4, 0.4, 0.55, 3, "wood"));
-      break;
-    case "stand":
-      // The floodlights' masts.
-      for (const x of [-29, 0, 29]) post(x, -6.5, 18, 0.5);
       break;
     case "uncompleted":
       // The half-built block wall.

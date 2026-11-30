@@ -203,18 +203,15 @@ export type MatchEvent =
   | { type: "ptake"; p: number; id: string; hp: number; ar: number; g0: number; r0: number; mag0: number; g1: number; r1: number; mag: number; res: number; res0: number }
   /** A crate or drum broken. */
   | { type: "brk"; b: number; by: string | null; x: number; z: number; h: number }
-  // ── v9: the stalkers (stalkers.ts) ──
-  /** Stalker s rises in front of tg: its anchor, the time it rose (seconds of play), its path's phase. */
-  | { type: "stk"; s: number; tg: string; x: number; z: number; h: number; at: number; seed: number }
-  /** A bolt from s at tg: whether it landed (the damage comes as a dmg event). */
-  | { type: "stkfire"; s: number; tg: string; hit: boolean }
-  /** s has latched on: it drains its quarry from now. */
-  | { type: "stklatch"; s: number }
-  /** A drain's tick: tg's health now (through armour). */
-  | { type: "stkdrain"; s: number; tg: string; hp: number }
-  /** s shot down (by whom), or faded (its quarry far, gone or in a boat). */
-  | { type: "stkdie"; s: number; by: string | null }
-  | { type: "stkgone"; s: number };
+  // ── v10: the spiders (spiders.ts) ──
+  /** Spider s (kind sk: SPIDER_KINDS; not `k`, the wire's own key) crawls out at x, z after tg, at `at`, running at v m/s. */
+  | { type: "sp"; s: number; sk: number; tg: string; x: number; z: number; at: number; v: number }
+  /** Its next leg: from (x0, z0) at t0 to (x, z) at t, after tg. */
+  | { type: "spleg"; s: number; x0: number; z0: number; t0: number; x: number; z: number; t: number; tg: string }
+  /** It bit tg (the damage comes as a dmg event). */
+  | { type: "spbite"; s: number; tg: string }
+  /** Killed (by whom; it vanishes, its loot comes as pickups), or gone (its quarry far, out or seated). */
+  | { type: "spdie"; s: number; by: string | null };
 
 /** Why someone went down: melee's reasons, then a car's (pulled out, thrown by a blast, out at speed). */
 export type DownWhy = "daze" | "trip" | "tackle" | "throw" | "ringout" | "hijack" | "blast" | "tumble";

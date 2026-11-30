@@ -21,13 +21,13 @@ import { ItemsModule } from "./items";
 import { MeleeModule } from "./melee";
 import { VehiclesModule } from "./vehicles";
 import { GunsModule } from "./guns";
-import { StalkersModule } from "./stalkers";
+import { SpidersModule } from "./spiders";
 import { TreasureModule } from "./treasure";
 import { ZoneModule } from "./zone";
 import { EdgeModule } from "./edge";
 
 /** Phase 3: the zone, items and Airfall. Phase 4: melee, flags, drop zones, the rally point. Phase 5: vehicles. */
-export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "stalkers", "edge"]);
+export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "spiders", "edge"]);
 
 /**
  * The modules for a mode's settings, in the order they step: vehicles first
@@ -56,8 +56,8 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
   // v4: Free For All is a shooter: guns ride with melee, except where the rules are a touch or a find (Chase & Reverse, Lights Out).
   if (mods.guns || (mods.melee && !mods.tag && !mods.blackout)) {
     out.push(new GunsModule(mods.guns));
-    // v9: and the stalkers with them (after the guns: their bolts and drains hurt through the guns' health).
-    if (FEATURES.stalkers) out.push(new StalkersModule());
+    // v10: and the spiders with them (after the guns: their bites hurt through the guns' health).
+    if (FEATURES.spiders) out.push(new SpidersModule());
   }
   if (mods.items) {
     out.push(new ItemsModule(mods.items));

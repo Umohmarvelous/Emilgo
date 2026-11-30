@@ -1214,45 +1214,39 @@ export class Sound {
   }
   private whizUntil = 0;
 
-  // ── v9: the stalkers (world/stalkersView.ts): a thing's voice, made here (no recording fits) ──
+  // ── v10: the spiders (world/spidersView.ts): made here, no recording ──
 
-  /** One rising out of the ground: a rush of air under a thin, rising shriek. */
-  stalkerRise(near: number): void {
+  /** Crawling out of the ground: dry earth shifting and a rattle of many legs. */
+  spiderOut(near: number): void {
     if (near <= 0.03 || this.busy(VOICE_CAP - 8)) return;
     const t = this.now;
-    this.sample(this.take("swish", 3), 0.5 * near, 0.55);
-    this.tone(70, t, 0.35, { type: "sine", gain: 0.35 * near, to: 38 });
-    this.noise(t, 0.5, { gain: 0.16 * near, freq: 700, type: "lowpass" });
-    this.tone(430, t + 0.12, 0.5, { type: "sawtooth", gain: 0.05 * near, to: 1450, attack: 0.08 });
-    this.tone(447, t + 0.13, 0.48, { type: "sawtooth", gain: 0.04 * near, to: 1980, attack: 0.08 });
-    this.noise(t + 0.12, 0.45, { gain: 0.07 * near, freq: 2600, type: "bandpass" });
+    this.noise(t, 0.4, { gain: 0.14 * near, freq: 600, type: "lowpass" });
+    for (let k = 0; k < 7; k++) this.noise(t + 0.05 + k * 0.045, 0.025, { gain: 0.09 * near, freq: 3800 + k * 120, type: "bandpass" });
   }
 
-  /** A bolt spat: a wet click and a hiss. */
-  stalkerSpit(near: number): void {
+  /** A skitter as one runs close by (legs on hard ground). */
+  spiderSkitter(near: number): void {
+    if (near <= 0.05 || this.busy(VOICE_CAP - 10)) return;
+    const t = this.now;
+    for (let k = 0; k < 5; k++) this.noise(t + k * 0.032, 0.018, { gain: 0.07 * near, freq: 4600 - k * 200, type: "bandpass" });
+  }
+
+  /** A bite: a hiss and a wet snap. */
+  spiderBite(near: number): void {
     if (near <= 0.03 || this.busy(VOICE_CAP - 8)) return;
     const t = this.now;
-    this.noise(t, 0.08, { gain: 0.2 * near, freq: 1700, type: "bandpass" });
-    this.tone(980, t, 0.1, { type: "square", gain: 0.05 * near, to: 260 });
-    this.noise(t + 0.03, 0.22, { gain: 0.06 * near, freq: 4200, type: "highpass" });
+    this.noise(t, 0.16, { gain: 0.16 * near, freq: 5200, type: "highpass" });
+    this.tone(320, t + 0.05, 0.07, { type: "square", gain: 0.07 * near, to: 90 });
+    this.sample(this.take("impact-wood", 2), 0.3 * near, 1.6);
   }
 
-  /** Shot down: a screech falling away, and a crunch. */
-  stalkerDie(near: number): void {
+  /** Killed: a crunch and a last hiss. */
+  spiderDie(near: number): void {
     if (near <= 0.03 || this.busy(VOICE_CAP - 6)) return;
     const t = this.now;
-    this.tone(1500, t, 0.55, { type: "sawtooth", gain: 0.07 * near, to: 170 });
-    this.tone(1560, t + 0.01, 0.5, { type: "sawtooth", gain: 0.05 * near, to: 240 });
-    this.noise(t, 0.35, { gain: 0.25 * near, freq: 900, type: "lowpass" });
-    this.sample(this.take("impact-wood", 2), 0.55 * near, 0.7);
-  }
-
-  /** Latched on you: each drain's tick, a slow heartbeat (two thuds). */
-  stalkerDrain(): void {
-    if (this.busy(VOICE_CAP - 8)) return;
-    const t = this.now;
-    this.tone(58, t, 0.16, { type: "sine", gain: 0.42, to: 36 });
-    this.tone(52, t + 0.19, 0.14, { type: "sine", gain: 0.28, to: 34 });
+    this.sample(this.take("impact-wood", 2), 0.6 * near, 0.85);
+    this.noise(t, 0.3, { gain: 0.2 * near, freq: 1200, type: "lowpass" });
+    this.noise(t + 0.05, 0.35, { gain: 0.08 * near, freq: 6000, type: "highpass" });
   }
 
   /** v8 (B10): a chest's heavy lid swung open, and its hinge (`near` 0 … 1). */

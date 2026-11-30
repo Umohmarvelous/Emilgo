@@ -53,6 +53,10 @@ function unb64(s: string): Uint8Array {
   return out;
 }
 
+/** A mountain's tile is drawn inside this much of its half-size (a rounded cut), the stamp easing out beyond it. */
+export const MOUNTAIN_CUT = 0.72;
+const smooth01 = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
 const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
 
 export function buildMaxWorld(seed = 1957): OpenLayout {
@@ -96,12 +100,12 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     let sum = 0;
     let cnt = 0;
     for (let k = 0; k < 24; k++) {
-      const gx = x + dcos(k * 0.2618) * rad * 0.75;
-      const gz = z + dsin(k * 0.2618) * rad * 0.75;
+      const gx = x + dcos(k * 0.2618) * rad * MOUNTAIN_CUT;
+      const gz = z + dsin(k * 0.2618) * rad * MOUNTAIN_CUT;
       const y = at(gx, gz);
       if (y > 0.5) (sum += y), cnt++;
     }
-    const base = Math.max(0.4, cnt ? sum / cnt : at(x, z));
+    const base = Math.max(0.4, cnt ? sum / cnt : at(x, z)) - 1;
     // Raised (or lowered) to its summit's height in the game, its width kept.
     const sy = L.top && m.hm ? Math.max(0.3 * s, (L.top - base) / m.hm.top) : s;
     props.push({ m: L.model, x, y: base, z, rot, s, ...(sy !== s ? { sy } : {}) });
@@ -131,9 +135,14 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
         const k = iz * g.nx + ix;
         const hv = (data[k] * (1 - u) * (1 - v) + data[k + 1] * u * (1 - v) + data[k + g.nx] * (1 - u) * v + data[k + g.nx + 1] * u * v) * (g.top / 255);
         if (hv <= 0.05) continue;
+        // The tile drawn is cut round (CUT, world/africaProps.ts); out to its edge the stamp eases down into the land
+        // (the scans are squares of terrain with cut walls: those never become ground).
+        const nd = Math.hypot(lx / (m.size[0] / 2), lz / (m.size[2] / 2));
+        if (nd >= 1) continue;
+        const w = nd <= MOUNTAIN_CUT ? 1 : 1 - smooth01((nd - MOUNTAIN_CUT) / (1 - MOUNTAIN_CUT));
         // A hand under the model's own surface, so the mesh is what you see.
-        const top = base + hv * sy - 0.25;
         const i = r * n + q;
+        const top = h[i] + (base + hv * sy - 0.25 - h[i]) * w;
         if (top > h[i]) h[i] = top;
       }
     }
@@ -169,7 +178,9 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     let put = 0;
     for (let k = 0; k < N * 12 && put < N; k++) {
       const mud = rng.next() < V.mud;
-      const m = mud ? (rng.next() < 0.55 ? "mudhouse" : "oldmud") : "hut";
+      // The Sahel's flat-roofed earth houses (four of them), the old mud house with its tin roof, the thatched hut.
+      const u = rng.next();
+      const m = mud ? (u < 0.22 ? "mudA" : u < 0.44 ? "mudB" : u < 0.62 ? "mudC" : u < 0.75 ? "mudD" : "oldmud") : "hut";
       const mm = model(m);
       const s = 0.9 + rng.next() * 0.2;
       const size = mm ? mm.size : m === "hut" ? [3.6, 3.2, 3.6] : [4.4, 3.2, 4.4];

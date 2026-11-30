@@ -39,6 +39,8 @@ import { Match, settingsOf } from "../src/game/core/match";
 import type { ZoneModule } from "../src/game/modules/zone";
 import type { ItemsModule } from "../src/game/modules/items";
 import { Sound } from "../src/audio/sound";
+import { SpidersView } from "../src/world/spidersView";
+import { matchWorldOf } from "../src/maps/open/matchWorld";
 import { PlayHud } from "../src/ui/play";
 import { MatchScene } from "../src/world/matchScene";
 import type { MapMark } from "../src/ui/hud";
@@ -119,6 +121,7 @@ if (spec.tier === 0) {
 }
 const camera = new PerspectiveCamera(65, innerWidth / innerHeight, 0.1, world.view + 40);
 const rig = new CameraRig(camera);
+(window as unknown as { __rig: CameraRig }).__rig = rig;
 rig.wallX = Infinity;
 rig.dollZ = -1e6;
 rig.near = (x, z, rr) => world.space.camBoxes(x, z, rr);
@@ -144,6 +147,8 @@ if (playOn) {
   const ftf = BUILTIN_MANIFEST.modes.find((m) => m.id === "find-the-flag")!;
   const settings = settingsOf(ftf);
   settings.modules = { zone: settings.modules.zone, items: settings.modules.items, airfall: settings.modules.airfall };
+  // &spiders=1 (v10 row 6): the guns, and the spiders that ride with them.
+  if (q.get("spiders") === "1") settings.modules.guns = {};
   if (fast > 1) {
     const z = settings.modules.zone as { phases: number[][] };
     z.phases = z.phases.map(([s0, r0, o0, k0]) => [s0 / fast, r0, o0 / fast, k0]);
@@ -152,7 +157,7 @@ if (playOn) {
   }
   match = new Match({
     seed: Number(q.get("seed") ?? 1),
-    world: { space: world.space, spawns: layout.spawns, places: [...layout.landmarks.map((l) => ({ x: l.x, z: l.z, r: 18 })), ...layout.areas.map((a) => ({ x: a.x, z: a.z, r: a.r }))] },
+    world: q.get("spiders") === "1" ? matchWorldOf(layout, world.space, layout.id) : { space: world.space, spawns: layout.spawns, places: [...layout.landmarks.map((l) => ({ x: l.x, z: l.z, r: 18 })), ...layout.areas.map((a) => ({ x: a.x, z: a.z, r: a.r }))] },
     settings,
     contestants: Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, name: i ? `P${i}` : "You", bot: i > 0 })),
     countdown: 1,
@@ -207,6 +212,9 @@ hud.show(true);
 
 // play=1: the open world's HUD, its scene and its sounds.
 const sound = new Sound();
+const spidersView = match?.module("spiders") ? new SpidersView({ sound, tier: spec.tier, me: 0, arachnophobia: () => q.get("phobia") === "1" }) : null;
+if (spidersView) scene.add(spidersView.group);
+(window as unknown as { __spiders: unknown }).__spiders = spidersView;
 addEventListener("pointerdown", () => sound.unlock());
 addEventListener("keydown", () => sound.unlock());
 const play = new PlayHud();
@@ -346,7 +354,9 @@ function frame(now: number): void {
       match.setInput("p0", me.inX, me.inZ);
       match.setButtons("p0", me.inSprint, me.inStance, me.inJump);
       match.step(1 / 60);
-      ms!.events(match.drain(), match, camera.position);
+      const evs = match.drain();
+      spidersView?.events(evs, match, camera.position);
+      ms!.events(evs, match, camera.position);
     } else for (const c of people) moveContestant(c, 1 / 60, DEFAULT_COURSE, world.space);
     acc -= 1 / 60;
   }
@@ -393,6 +403,7 @@ function frame(now: number): void {
     drawMarks = [];
     for (let i = 1; i < 12; i++) drawMarks.push({ x: people[i].x, z: people[i].z, kind: people[i].status === "alive" ? "other" : "out" });
     pin = ms.update(dt, match, camera.position, drawMarks).pin;
+    spidersView?.update(dt, match, camera);
   }
   minimap.draw({ x: me.x, z: me.z, heading: me.heading, out: me.status !== "alive" }, drawMarks, null, rig.yaw);
   hud.setCompass(rig.yaw, me, null, layout.landmarks, pin);

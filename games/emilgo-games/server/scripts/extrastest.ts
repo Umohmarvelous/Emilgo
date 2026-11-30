@@ -32,8 +32,8 @@ import { matchXp } from "../../src/rank/xp";
 import { FfaGame } from "../src/ffa";
 import { buildNaijaWorld, SURFACE_OF } from "../../src/maps/open/naija";
 
-// v9: the stalkers hunt every player who stands about; this file tests other rules (stalkertest has theirs).
-FEATURES.stalkers = false;
+// v10: the spiders hunt players who stand about or near treasure; this file tests other rules (spidertest has theirs).
+FEATURES.spiders = false;
 
 // v6: vehicles are off in every mode (FEATURES.vehicles); this test keeps their code working for when they return.
 FEATURES.vehicles = true;

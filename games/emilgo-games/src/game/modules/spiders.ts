@@ -1,0 +1,399 @@
+// v10 (row 6, the owner): spiders in place of v9's stalkers. "One species, a 1.4 m leg span, lower than knee height;
+// melee only; varying speed; they multiply if ignored; near treasure only; they vanish when killed; they punish
+// players who stand idle. Killing one drops a random item." (And an arachnophobia toggle: the view's business.)
+//
+//   nests      a share of the treasure boxes (Treasure Hunt), else of the world's stash spots (a village's doors),
+//              seeded: the server and every phone know where they are. A player coming within `wake` m wakes the
+//              nest: a few crawl out (a brood mother now and then), and it sleeps `rest` s before it wakes again
+//   the chase  each spider runs at its quarry in legs (`leg` s each, a zig-zag, its own speed): the server decides a
+//              leg and sends where it ends and when; every phone moves it along the same straight line on the same
+//              clock (and the server rewinds along them to referee a shot), so nothing is sent per frame
+//   the bite   within `bite.r` m at a leg's end it bites (through armour, a little)
+//   ignored    one left unhurt `breed` s lays another beside it (capped)
+//   idle       a player who hasn't moved, turned or fired for `idle` s gets a few crawling at them from wherever they
+//              are, nest or none
+//   killed     it vanishes (no body), and leaves a random pickup (the brood mother two)
+//
+// Only players are hunted, never bots. The server decides everything; phones mirror the events.
+
+import type { Contestant } from "../core/body";
+import type { Match } from "../core/match";
+import type { MatchEvent, RuleModule } from "../core/module";
+import type { Rng } from "../../core/rng";
+import type { GunsModule } from "./guns";
+import type { ItemsModule } from "./items";
+import type { TreasureModule } from "./treasure";
+
+export type SpiderKind = "spider" | "runner" | "brood";
+export const SPIDER_KINDS: readonly SpiderKind[] = ["spider", "runner", "brood"];
+
+export const SPIDERS = {
+  /** Nests: this share of the boxes (or stash spots), at most `most`. */
+  nestShare: 0.35,
+  nests: 12,
+  wake: 17,
+  rest: 35,
+  /** Crawling out of a woken nest: this many (and a brood mother one time in `broodOdds`). */
+  wave: [2, 4] as const,
+  broodOdds: 4,
+  /** Most alive at once in the match, and per quarry. */
+  most: 24,
+  perTarget: 6,
+  /** A leg of its run (s, with jitter); how far it swerves off the line (m). */
+  leg: 0.7,
+  legJitter: 0.25,
+  swerve: 1.4,
+  /** The kinds: health, speed (m/s, from–to: each spider its own), its body's hit sphere (centre height, radius). */
+  kind: {
+    spider: { hp: 45, speed: [3.4, 5.6], y: 0.3, r: 0.42, bite: 7 },
+    runner: { hp: 25, speed: [6.2, 7.6], y: 0.18, r: 0.32, bite: 5 },
+    brood: { hp: 120, speed: [2.2, 3.0], y: 0.45, r: 0.7, bite: 13 },
+  } as const,
+  bite: { r: 1.35, every: 0.9 },
+  /** Unhurt this long: it lays another beside it. */
+  breed: 18,
+  /** Idle (no move, turn or shot) this long: they come for you; and again every `idleAgain` s you stay so. */
+  idle: 28,
+  idleAgain: 20,
+  /** Its quarry this far from it (or out, or seated): it stops and burrows away. */
+  leash: 48,
+} as const;
+
+/** What a dead spider leaves: pickups from the guns (rounds, plates) or the items (a med kit, a booster, a shield). */
+export const SPIDER_LOOT: readonly { what: "ammo" | "plate" | "med-kit" | "speed-booster" | "glyph-shield"; w: number }[] = [
+  { what: "ammo", w: 40 },
+  { what: "plate", w: 18 },
+  { what: "med-kit", w: 22 },
+  { what: "speed-booster", w: 8 },
+  { what: "glyph-shield", w: 12 },
+];
+
+export interface Spider {
+  readonly index: number;
+  readonly kind: SpiderKind;
+  /** Its quarry (contestant index). */
+  tg: number;
+  /** The leg it's on: from (x0, z0) at t0 to (x1, z1) at t1 (seconds of play). */
+  x0: number;
+  z0: number;
+  t0: number;
+  x1: number;
+  z1: number;
+  t1: number;
+  /** The leg before (the server rewinds into it to referee a shot). */
+  px: number;
+  pz: number;
+  pt: number;
+  speed: number;
+  alive: boolean;
+  hp: number;
+  /** Server: when it last bit, was last hurt, last bred (seconds of play). */
+  bitAt: number;
+  hurtAt: number;
+  goneAt: number;
+}
+
+export interface Nest {
+  readonly index: number;
+  readonly x: number;
+  readonly z: number;
+  readonly h: number;
+  /** Asleep until (seconds of play). */
+  wakes: number;
+}
+
+/** Where spider s is at time t (seconds of play), on the ground: the same on the server and every phone. */
+export function spiderAt(s: Spider, t: number, out: { x: number; z: number }): { x: number; z: number } {
+  if (t <= s.t0) {
+    // Into the leg before (a shot from someone lagging behind).
+    const u = s.t0 > s.pt ? Math.max(0, Math.min(1, (t - s.pt) / (s.t0 - s.pt))) : 1;
+    out.x = s.px + (s.x0 - s.px) * u;
+    out.z = s.pz + (s.z0 - s.pz) * u;
+    return out;
+  }
+  const u = s.t1 > s.t0 ? Math.min(1, (t - s.t0) / (s.t1 - s.t0)) : 1;
+  out.x = s.x0 + (s.x1 - s.x0) * u;
+  out.z = s.z0 + (s.z1 - s.z0) * u;
+  return out;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const _p = { x: 0, z: 0 };
+
+export class SpidersModule implements RuleModule {
+  readonly id = "spiders" as const;
+  readonly list: Spider[] = [];
+  readonly live: Spider[] = [];
+  readonly nests: Nest[] = [];
+  private rng!: Rng;
+  /** Per body: last active (seconds of play), its aim then, when the idle punishment next comes. */
+  private activeAt = new Float64Array(0);
+  private lastYaw = new Float64Array(0);
+  private idleNext = new Float64Array(0);
+  private readonly scan: Spider[] = [];
+
+  init(m: Match): void {
+    this.rng = m.rng("spiders");
+    const n = m.contestants.length;
+    this.activeAt = new Float64Array(n);
+    this.lastYaw = new Float64Array(n);
+    this.idleNext = new Float64Array(n).fill(Infinity);
+  }
+
+  /**
+   * The nests, from the public seed (a copy builds the same ones): made at the first step of play, once the treasure
+   * boxes stand where they will (the hunt gathers them round its centre as play starts).
+   */
+  nestsOf(m: Match): readonly Nest[] {
+    if (this.nestsMade) return this.nests;
+    this.nestsMade = true;
+    const seedRng = m.rng("spider-nests");
+    const boxes = m.module<TreasureModule>("treasure")?.boxes;
+    const spots: { x: number; z: number; h: number }[] = boxes?.length ? boxes.map((b) => ({ x: b.x, z: b.z, h: b.h })) : [...(m.world.stash ?? [])];
+    const want = Math.min(SPIDERS.nests, Math.ceil(spots.length * SPIDERS.nestShare));
+    for (let k = 0; k < want && spots.length; k++) {
+      const i = Math.floor(seedRng.next() * spots.length);
+      const s = spots.splice(i, 1)[0];
+      this.nests.push({ index: this.nests.length, x: s.x, z: s.z, h: s.h, wakes: 0 });
+    }
+    return this.nests;
+  }
+  private nestsMade = false;
+
+  private guns(m: Match): GunsModule | null {
+    return m.module<GunsModule>("guns");
+  }
+
+  private onTarget(tg: number): number {
+    let k = 0;
+    for (const s of this.live) if (s.tg === tg) k++;
+    return k;
+  }
+
+  step(m: Match): void {
+    const t = m.elapsed;
+    // Who's idle.
+    for (const c of m.contestants) {
+      const i = c.index;
+      if (c.bot || c.status !== "alive" || m.seated(c)) {
+        this.activeAt[i] = t;
+        continue;
+      }
+      const a = m.aims[i];
+      if (Math.hypot(c.inX, c.inZ) > 0.05 || a?.trigger || Math.abs((a?.yaw ?? 0) - this.lastYaw[i]) > 0.02) {
+        this.activeAt[i] = t;
+        this.idleNext[i] = Infinity;
+      }
+      this.lastYaw[i] = a?.yaw ?? 0;
+      if (t - this.activeAt[i] >= SPIDERS.idle && t >= (this.idleNext[i] === Infinity ? 0 : this.idleNext[i])) {
+        this.idleNext[i] = t + SPIDERS.idleAgain;
+        this.crawl(m, c, c.x, c.z, 2 + Math.floor(this.rng.next() * 2), 9);
+      }
+    }
+    // Nests wake.
+    for (const n of this.nestsOf(m)) {
+      if (t < n.wakes) continue;
+      let near: Contestant | null = null;
+      let best: number = SPIDERS.wake;
+      for (const c of m.contestants) {
+        if (c.bot || c.status !== "alive" || m.seated(c)) continue;
+        const d = Math.hypot(c.x - n.x, c.z - n.z);
+        if (d < best) [near, best] = [c, d];
+      }
+      if (!near) continue;
+      n.wakes = t + SPIDERS.rest;
+      const count = SPIDERS.wave[0] + Math.floor(this.rng.next() * (SPIDERS.wave[1] - SPIDERS.wave[0] + 1));
+      this.crawl(m, near, n.x, n.z, count, 0.8);
+    }
+    // Each one: run, bite, breed, give up.
+    const guns = this.guns(m);
+    const scan = this.scan;
+    scan.length = 0;
+    for (const s of this.live) scan.push(s);
+    for (const s of scan) {
+      if (!s.alive) continue;
+      const c = m.contestants[s.tg];
+      spiderAt(s, t, _p);
+      const d = Math.hypot(c.x - _p.x, c.z - _p.z);
+      if (c.status !== "alive" || m.seated(c) || d > SPIDERS.leash) {
+        this.end(m, s, null);
+        continue;
+      }
+      if (d < SPIDERS.bite.r && t - s.bitAt >= SPIDERS.bite.every) {
+        s.bitAt = t;
+        m.emit({ type: "spbite", s: s.index, tg: c.id });
+        if (guns) guns.hurt(m, c, SPIDERS.kind[s.kind].bite, null, false, "spider");
+        if (c.status !== "alive") continue;
+      }
+      if (t >= s.t1) this.leg(m, s, c);
+      if (t - s.hurtAt >= SPIDERS.breed && this.live.length < SPIDERS.most && this.onTarget(s.tg) < SPIDERS.perTarget) {
+        s.hurtAt = t;
+        this.spawn(m, s.kind === "brood" ? "runner" : s.kind, c, _p.x + (this.rng.next() - 0.5) * 1.6, _p.z + (this.rng.next() - 0.5) * 1.6);
+      }
+    }
+  }
+
+  /** n crawl out round (x, z) (within `spread` m) after c: open ground only. */
+  private crawl(m: Match, c: Contestant, x: number, z: number, n: number, spread: number): void {
+    for (let k = 0; k < n; k++) {
+      if (this.live.length >= SPIDERS.most || this.onTarget(c.index) >= SPIDERS.perTarget) return;
+      const brood = k === 0 && Math.floor(this.rng.next() * SPIDERS.broodOdds) === 0;
+      const kind: SpiderKind = brood ? "brood" : this.rng.next() < 0.3 ? "runner" : "spider";
+      for (let tries = 0; tries < 6; tries++) {
+        const a = this.rng.next() * Math.PI * 2;
+        const r = spread * (0.5 + this.rng.next() * 0.5);
+        const sx = x + Math.cos(a) * r;
+        const sz = z + Math.sin(a) * r;
+        const f = m.world.space.floorAt(sx, sz, c.h + 1);
+        if (f.deep || f.water > 0.4 || Math.abs(f.h - c.h) > 6) continue;
+        this.spawn(m, kind, c, sx, sz);
+        break;
+      }
+    }
+  }
+
+  private spawn(m: Match, kind: SpiderKind, c: Contestant, x: number, z: number): void {
+    const K = SPIDERS.kind[kind];
+    const speed = r2(K.speed[0] + this.rng.next() * (K.speed[1] - K.speed[0]));
+    const t = r3(m.elapsed);
+    const s = this.add(this.list.length, kind, c.index, r2(x), r2(z), t, speed);
+    m.emit({ type: "sp", s: s.index, sk: SPIDER_KINDS.indexOf(kind), tg: c.id, x: s.x0, z: s.z0, at: t, v: speed });
+    this.leg(m, s, c);
+  }
+
+  private add(index: number, kind: SpiderKind, tg: number, x: number, z: number, t: number, speed: number): Spider {
+    const s: Spider = { index, kind, tg, x0: x, z0: z, t0: t, x1: x, z1: z, t1: t, px: x, pz: z, pt: t, speed, alive: true, hp: SPIDERS.kind[kind].hp, bitAt: -Infinity, hurtAt: t, goneAt: -1 };
+    this.list[index] = s;
+    this.live.push(s);
+    return s;
+  }
+
+  /** The next leg: at its quarry (where they'll be), swerving, stopping short of them; open ground only. */
+  private leg(m: Match, s: Spider, c: Contestant): void {
+    const t = m.elapsed;
+    spiderAt(s, t, _p);
+    const dur = SPIDERS.leg + (this.rng.next() - 0.5) * 2 * SPIDERS.legJitter;
+    const lead = Math.min(0.5, dur);
+    const tx = c.x + c.vx * lead;
+    const tz = c.z + c.vz * lead;
+    let dx = tx - _p.x;
+    let dz = tz - _p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const go = Math.min(s.speed * dur, Math.max(0, d - 0.9));
+    const sw = d > 4 ? (this.rng.next() - 0.5) * 2 * SPIDERS.swerve : 0;
+    let x = _p.x + dx * go - dz * sw;
+    let z = _p.z + dz * go + dx * sw;
+    // A wall in the way: straight at them instead (or stay).
+    const space = m.world.space;
+    const f = space.floorAt(_p.x, _p.z, c.h + 1);
+    const span = Math.hypot(x - _p.x, z - _p.z);
+    if (span > 0.05 && space.ray(_p.x, f.h + 0.35, _p.z, (x - _p.x) / span, 0, (z - _p.z) / span, span) < span - 0.05) {
+      x = _p.x + dx * go;
+      z = _p.z + dz * go;
+      if (space.ray(_p.x, f.h + 0.35, _p.z, dx, 0, dz, go) < go - 0.05) {
+        x = _p.x;
+        z = _p.z;
+      }
+    }
+    s.px = s.x0;
+    s.pz = s.z0;
+    s.pt = s.t0;
+    s.x0 = r2(_p.x);
+    s.z0 = r2(_p.z);
+    s.t0 = r3(t);
+    s.x1 = r2(x);
+    s.z1 = r2(z);
+    s.t1 = r3(t + dur);
+    s.tg = c.index;
+    m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
+  }
+
+  /** A shot on spider s (GunsModule.fire): gone at 0, its loot left where it was. */
+  hurt(m: Match, s: Spider, amount: number, by: Contestant): void {
+    if (!s.alive || amount <= 0) return;
+    s.hp -= amount;
+    s.hurtAt = m.elapsed;
+    if (s.hp > 0) return;
+    spiderAt(s, m.elapsed, _p);
+    this.end(m, s, by);
+    const h = m.world.space.floorAt(_p.x, _p.z, m.contestants[s.tg].h + 1).h;
+    for (let k = 0; k < (s.kind === "brood" ? 2 : 1); k++) this.loot(m, _p.x + k * 0.8, _p.z, h);
+  }
+
+  private loot(m: Match, x: number, z: number, h: number): void {
+    let total = 0;
+    for (const l of SPIDER_LOOT) total += l.w;
+    let r = this.rng.next() * total;
+    let what: (typeof SPIDER_LOOT)[number]["what"] = "ammo";
+    for (const l of SPIDER_LOOT) {
+      r -= l.w;
+      if (r < 0) {
+        what = l.what;
+        break;
+      }
+    }
+    if (what === "ammo" || what === "plate") this.guns(m)?.gift(m, what, x, z, h);
+    else m.module<ItemsModule>("items")?.add(m, what, x, z, h, null) ?? this.guns(m)?.gift(m, "ammo", x, z, h);
+  }
+
+  private end(m: Match, s: Spider, by: Contestant | null): void {
+    this.remove(s, m.elapsed);
+    m.emit({ type: "spdie", s: s.index, by: by?.id ?? null });
+  }
+
+  private remove(s: Spider, t: number): void {
+    s.alive = false;
+    s.goneAt = t;
+    const k = this.live.indexOf(s);
+    if (k >= 0) this.live.splice(k, 1);
+  }
+
+  onEvent(m: Match, e: MatchEvent): void {
+    // Its quarry out: every one on them burrows away.
+    if (e.type !== "eliminated") return;
+    const c = m.get(e.id);
+    if (!c) return;
+    for (let k = this.live.length - 1; k >= 0; k--) if (this.live[k].tg === c.index) this.end(m, this.live[k], null);
+  }
+
+  // ── The online client's copy ──
+
+  apply(m: Match, e: MatchEvent): void {
+    switch (e.type) {
+      case "sp": {
+        const c = m.get(e.tg);
+        if (c && !this.list[e.s]) this.add(e.s, SPIDER_KINDS[e.sk] ?? "spider", c.index, e.x, e.z, e.at, e.v);
+        break;
+      }
+      case "spleg": {
+        const s = this.list[e.s];
+        const c = m.get(e.tg);
+        if (!s) break;
+        s.px = s.x0;
+        s.pz = s.z0;
+        s.pt = s.t0;
+        s.x0 = e.x0;
+        s.z0 = e.z0;
+        s.t0 = e.t0;
+        s.x1 = e.x;
+        s.z1 = e.z;
+        s.t1 = e.t;
+        if (c) s.tg = c.index;
+        break;
+      }
+      case "spbite": {
+        const s = this.list[e.s];
+        if (s) s.bitAt = m.elapsed;
+        break;
+      }
+      case "spdie": {
+        const s = this.list[e.s];
+        if (s?.alive) this.remove(s, m.elapsed);
+        break;
+      }
+    }
+  }
+}

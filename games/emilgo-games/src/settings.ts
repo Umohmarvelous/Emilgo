@@ -90,6 +90,8 @@ export interface Settings {
   autoFire: boolean;
   /** v10 (row 4): CODM-style aim assist (slowdown on a target, tracking while aiming or firing, a steadier kick). */
   aimAssist: boolean;
+  /** v10: the spiders drawn as round beetles (no legs). */
+  arachnophobia: boolean;
   /** The move stick: fixed in the corner (default) or wherever the thumb lands. */
   moveStick: "fixed" | "float";
   /** Desktop mouse: pointer lock (default) or a virtual look stick (SPEC-V3). */
@@ -229,6 +231,7 @@ export function defaults(host: Host): Settings {
     suitV5: true,
     autoFire: true,
     aimAssist: true,
+    arachnophobia: false,
     moveStick: "fixed",
     mouseLook: "lock",
     // Reduced sensitivity: 0.3 of the maximum (SPEC-V2 §4.2).

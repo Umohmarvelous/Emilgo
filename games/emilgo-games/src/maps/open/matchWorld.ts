@@ -3,6 +3,7 @@
 // Squad Rally's route and, for a mode on part of the world, its arena. Pure:
 // the server and the phones build the same one from the same layout.
 
+import { AFRICA_MODELS } from "../../content/africaModels";
 import { coastDistance } from "./africa";
 import { VEHICLES, ZIPS } from "../../config";
 import type { MatchWorld, Zip } from "../../game/core/match";
@@ -12,7 +13,7 @@ import { pondRadius, type OpenLayout } from "./naija";
 import { courtyardRooms, storeyP, type PrefabId } from "./prefabs";
 
 /** Where a flag can be hidden: inside a danfo, a water tank, under a stall, by the bell tower … */
-const STASH_PREFABS: ReadonlySet<PrefabId> = new Set<PrefabId>(["danfo", "kiosk", "wreck", "generator", "busstop", "borehole", "carriage", "okada", "hut", "watertower", "church", "market", "suya", "mechanic", "carpenter", "barber", "cabin", "stilt", "containers", "pipes", "rangertower"]);
+const STASH_PREFABS: ReadonlySet<PrefabId> = new Set<PrefabId>(["danfo", "kiosk", "wreck", "generator", "busstop", "borehole", "carriage", "okada", "hut", "watertower", "church", "market", "suya", "mechanic", "carpenter", "barber"]);
 
 /**
  * Squad Rally's route: down the middle of Naija World's main roads (the city
@@ -205,6 +206,13 @@ export function matchWorldOf(layout: OpenLayout, space: Space, map = layout.id):
   const inArena = (x: number, z: number, k = 1) => !arena || Math.hypot(x - arena.x, z - arena.z) <= arena.r * k;
   const places = [...layout.landmarks.map((l) => ({ x: l.x, z: l.z, r: 18 })), ...layout.areas.map((a) => ({ x: a.x, z: a.z, r: a.r }))].filter((p) => inArena(p.x, p.z));
   const stash = layout.placements.filter((p) => STASH_PREFABS.has(p.prefab) && inArena(p.x, p.z, 0.9)).map((p) => ({ x: p.x, z: p.z, h: 0 }));
+  // v10: the Africa world's stash spots: at the village houses' doors (a model's front is its +z).
+  for (const p of layout.props ?? []) {
+    const m = AFRICA_MODELS[p.m];
+    if (m?.cat !== "building" || !inArena(p.x, p.z, 0.9)) continue;
+    const out = (m.size[2] / 2) * p.s + 1;
+    stash.push({ x: p.x + Math.sin(p.rot) * out, z: p.z + Math.cos(p.rot) * out, h: p.y });
+  }
   // The starts: the city's own, those inside the arena first (a world's first start seeds its walk grid).
   let spawns = layout.spawns.filter(([x, z]) => inArena(x, z, 0.85));
   if (arena && spawns.length < 4) spawns = [...spawns, ...layout.spawns.filter(([x, z]) => !inArena(x, z, 0.85)).sort((a, b) => Math.hypot(a[0] - arena.x, a[1] - arena.z) - Math.hypot(b[0] - arena.x, b[1] - arena.z)).slice(0, 4 - spawns.length)];

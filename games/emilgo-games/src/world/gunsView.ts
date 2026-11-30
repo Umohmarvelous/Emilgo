@@ -406,10 +406,9 @@ export class GunsView {
               if (this.o.blood) this.puff(e.x, e.y, e.z, 0.35, 0.5, 0.55, 0.05, 0.04);
               else this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.45, 0.42, 0.36);
             }
-          } else if (hit === "stalker") {
-            // v9: a stalker: black ichor and a red spark.
-            this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.06, 0.02, 0.04);
-            this.puff(e.x, e.y, e.z, 0.12, 0.2, 1.8, 0.3, 0.15);
+          } else if (hit === "spider") {
+            // v10: a spider: dark green-black ichor.
+            this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.05, 0.08, 0.03);
             this.o.sound.impact(pv, "soil");
           } else if (hit === "car" || hit === "drum") {
             this.puff(e.x, e.y, e.z, 0.18, 0.18, 1.6, 1.1, 0.4);

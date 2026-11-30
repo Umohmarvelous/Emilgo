@@ -8,8 +8,7 @@
 //   VIEW=1024x1024 GPU=1 node dev/cdp.mjs http://localhost:5173/dev/facades.html <dir> tools/assets/facades.cdp.json
 //   node tools/assets/facades.mjs <dir>
 //
-// Out: assets-site/lib/tex/{aptFacade,facFacade}.{a,n}.{256,512,1024}.jpg (the library's texture names) and
-// chainFence.webp (a chain-link panel, 1.91 × 2.37 m, see-through), then
+// Out: assets-site/lib/tex/{aptFacade,facFacade}.{a,n}.{256,512,1024}.jpg (the library's texture names), then
 // `npx tsx tools/assets/atlases.ts` bakes them into the wall atlas's third row.
 
 import { join } from "node:path";
@@ -35,15 +34,4 @@ for (const [src, name] of [["apt", "aptFacade"], ["fac", "facFacade"]]) {
     }
   }
   console.log(name);
-}
-// v9 (B8): the chain-link panel: the 1k kit keeps the wire's see-through only as darkness, so the gaps' alpha comes
-// from brightness (dark → clear, the bright wire and frame stay).
-{
-  const { data, info } = await sharp(join(dir, "fenceA.png")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  for (let i = 0; i < data.length; i += 4) {
-    const l = 0.3 * data[i] + 0.59 * data[i + 1] + 0.11 * data[i + 2];
-    data[i + 3] = Math.round(Math.min(data[i + 3], Math.max(0, Math.min(1, (l - 38) / 40)) * 255));
-  }
-  await sharp(data, { raw: info }).webp({ quality: 82, alphaQuality: 90 }).toFile(join(TEX, "chainFence.webp"));
-  console.log("chainFence");
 }

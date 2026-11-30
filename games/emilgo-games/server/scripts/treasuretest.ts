@@ -20,8 +20,8 @@ import { BOUNTY_MAX, BOUNTY_XP, KILL_XP, KILL_XP_CAP, matchXp, xpParts, type Mat
 import { worldFor } from "../src/ffa";
 import { decodeEvent, encodeEvent } from "../../src/net/matchWire";
 
-// v9: the stalkers hunt every player who stands about; this file tests other rules (stalkertest has theirs).
-FEATURES.stalkers = false;
+// v10: the spiders hunt players who stand about or near treasure; this file tests other rules (spidertest has theirs).
+FEATURES.spiders = false;
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -80,7 +80,7 @@ console.log("the boxes and the machine:");
   check(b.every((x) => m.reach.at(x.x, x.z)), "every box stands on ground you can walk to");
   const named = m.world.named ?? [];
   const covered = named.filter((p) => b.some((x) => Math.hypot(x.x - p.x, x.z - p.z) <= Math.max(p.r, 30) + 4));
-  check(named.length > 0 && covered.length >= Math.ceil(named.length * 0.9), `boxes in ${covered.length} of ${named.length} places`);
+  check(named.length > 0 && covered.length >= Math.ceil(Math.min(named.length, TREASURE.boxes) * 0.9), `boxes in ${covered.length} of ${named.length} places`);
   check(tm.treasures.length === 5 && new Set(tm.treasures.map((t) => t.box)).size === 5 && tm.treasures.every((t) => t.box >= 0 && t.holder < 0), "five treasures, each in its own box");
   const p = tm.machine!;
   check(!!p && m.reach.at(p.x, p.z) && m.world.space.near(p.x, p.z, TREASURE.field).length === 0, `one machine, on open ground with nothing within ${TREASURE.field} m`);

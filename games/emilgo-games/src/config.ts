@@ -31,7 +31,7 @@ export const DOLL_Z = -131;
  *
  * v5: Free For All has a switch. v9: Free For All is the only game (Dead Streets and the runner deleted).
  */
-export const FEATURES: { freeForAll: boolean; vehicles: boolean; huntOnly: boolean; stalkers: boolean } = {
+export const FEATURES: { freeForAll: boolean; vehicles: boolean; huntOnly: boolean; spiders: boolean } = {
   freeForAll: true,
   /**
    * v7 (the owner: "hide every other mode in the free for all game mode just focusing and working with the treasure
@@ -48,10 +48,10 @@ export const FEATURES: { freeForAll: boolean; vehicles: boolean; huntOnly: boole
    */
   vehicles: false,
   /**
-   * v9 (the owner's "Stalker Creatures"): the PvE stalkers ride with the guns in every Free For All match
-   * (game/modules/stalkers.ts). false: none, anywhere (the server and phones must agree: a release).
+   * v10 (row 6): the PvE spiders ride with the guns in every Free For All match (game/modules/spiders.ts; v9's
+   * stalkers before them). false: none, anywhere (the server and phones must agree: a release).
    */
-  stalkers: true,
+  spiders: true,
 };
 
 /**

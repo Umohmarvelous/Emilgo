@@ -32,7 +32,7 @@ import type { MatchEvent, RuleModule } from "../core/module";
 import type { Rng } from "../../core/rng";
 import type { MeleeModule } from "./melee";
 import type { VehiclesModule } from "./vehicles";
-import { STALKERS, stalkerAt, type StalkersModule } from "./stalkers";
+import { SPIDERS, spiderAt, type SpidersModule } from "./spiders";
 
 export type PickupKind = "gun" | "ammo" | "plate" | "cash";
 
@@ -64,8 +64,8 @@ export interface Breakable {
 }
 
 /** What a shot hit, for the phone's tracer, puff and hit marker. */
-export type HitKind = "none" | "wall" | "body" | "head" | "car" | "crate" | "drum" | "prop" | "armour" | "limb" | "stalker";
-export const HIT_KINDS: readonly HitKind[] = ["none", "wall", "body", "head", "car", "crate", "drum", "prop", "armour", "limb", "stalker"];
+export type HitKind = "none" | "wall" | "body" | "head" | "car" | "crate" | "drum" | "prop" | "armour" | "limb" | "spider";
+export const HIT_KINDS: readonly HitKind[] = ["none", "wall", "body", "head", "car", "crate", "drum", "prop", "armour", "limb", "spider"];
 
 const PISTOL = 0;
 /** The slot a gun goes in: a pistol is the sidearm (0), anything else the primary (1). */
@@ -412,8 +412,8 @@ export class GunsModule implements RuleModule {
       } else if (hit.kind === "car") this.cars(m)?.hurt(m, this.cars(m)!.cars[hit.index], amount * GUNS.car.perDmg);
       else if (hit.kind === "crate" || hit.kind === "drum") this.hitThing(m, c, this.breakables[hit.index], amount);
       else if (hit.kind === "prop") m.module<MeleeModule>("melee")?.shatter(m, hit.index, c);
-      else if (hit.kind === "stalker") {
-        const sm = m.module<StalkersModule>("stalkers");
+      else if (hit.kind === "spider") {
+        const sm = m.module<SpidersModule>("spiders");
         if (sm) sm.hurt(m, sm.list[hit.index], amount, c);
       }
       if (p === 0 && (hit.kind === "body" || hit.kind === "head" || hit.kind === "limb" || hit.kind === "armour") && K.pellets > 1) first = hit.kind;
@@ -536,15 +536,17 @@ export class GunsModule implements RuleModule {
         index = p.index;
       }
     }
-    // v9: the stalkers, where they were as the shooter saw them (their path is the clock's: rewound exactly).
-    const sm = m.module<StalkersModule>("stalkers");
+    // v10: the spiders, where they were as the shooter saw them (along the legs they were sent: rewound exactly).
+    const sm = m.module<SpidersModule>("spiders");
     if (sm) {
       for (const st of sm.live) {
-        stalkerAt(st, m.elapsed - lag, _sp);
-        const ts = sphere(ox, oy, oz, dx, dy, dz, _sp.x, _sp.y, _sp.z, STALKERS.r);
+        spiderAt(st, m.elapsed - lag, _sp);
+        const K = SPIDERS.kind[st.kind];
+        const gy = m.world.space.floorAt(_sp.x, _sp.z, oy).h;
+        const ts = sphere(ox, oy, oz, dx, dy, dz, _sp.x, gy + K.y, _sp.z, K.r);
         if (ts >= 0 && ts < best) {
           best = ts;
-          kind = "stalker";
+          kind = "spider";
           index = st.index;
         }
       }
@@ -552,23 +554,7 @@ export class GunsModule implements RuleModule {
     return { t: best, kind, index, penetrated };
   }
 
-  /**
-   * v9: a stalker's drain: health through armour, no hit to show (the stalkers tell it as their own event); out at
-   * 0 as any hurt. Returns the health left.
-   */
-  drain(m: Match, c: Contestant, amount: number): number {
-    const i = c.index;
-    if (c.status !== "alive" || amount <= 0) return this.hp[i];
-    if (this.hp[i] - amount <= 0) {
-      this.hurt(m, c, amount, null, false, "stalker", true);
-      return 0;
-    }
-    this.hp[i] -= amount;
-    this.hurtAt[i] = m.elapsed;
-    return this.hp[i];
-  }
-
-  /** v9: a pickup left in the world by something else (a stalker's box of rounds). */
+  /** v9: a pickup left in the world by something else (a dead spider's loot). */
   gift(m: Match, kind: PickupKind, x: number, z: number, h: number): void {
     this.drop(m, kind, -1, 0, x, z, h);
   }

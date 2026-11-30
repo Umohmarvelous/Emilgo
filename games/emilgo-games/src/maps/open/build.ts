@@ -64,9 +64,8 @@ import type { TexKind } from "../kit";
 import { ATLAS_ROWS, emptyChunk, PrefabKit, TEX_KINDS, TEX_STRIDE, type OpenChunk, type TreeAt } from "./art";
 import { EDGE, GUTTER, layoutSpace, pondRadius, type GroundKind, type OpenLayout, type Pond } from "./naija";
 import { sky as librarySky, texAlbedo, texSet, texSize, type SkyName, type TexName } from "../../assets/library";
-import { modelFor, type CdnModel } from "../../assets/cdn";
-import { loadFence, loadHouses, type HouseSet } from "../../assets/houses";
-import { houseP, parts, type Placement } from "./prefabs";
+import { loadHouses, type HouseSet } from "../../assets/houses";
+import { houseP, type Placement } from "./prefabs";
 import type { TerrainShot } from "../../ui/minimap";
 
 export const CELL = 50;
@@ -179,12 +178,8 @@ export interface WorldLibrary {
   atlases?: { walls: { a: Texture; n: Texture | null } | null; ground: { a: Texture; n: Texture | null } | null };
   walls: ({ a: HTMLImageElement; n: HTMLImageElement | null } | null)[];
   ground: ({ a: HTMLImageElement; n: HTMLImageElement | null } | null)[];
-  /** The scanned CC0 rocks (Poly Haven, the pipeline's) for the "rock" prefab, Medium and up: mossy on grass, bare granite on sand. */
-  rocks: { grass: CdnModel | null; sand: CdnModel | null };
   /** v9: the Family House models for the "house" prefab (assets/houses.ts), when they came. */
   houses?: HouseSet | null;
-  /** v9 (B8): the chain-link panel's picture for the factory yards, when it came. */
-  fence?: Texture | null;
   /** The HDR sky (Poly Haven, CC0): its picture, its light, and the colour at its horizon (the haze matches it). */
   sky: { bg: Texture; env: DataTexture | null; horizon: Color; sun: Vector3 } | null;
 }
@@ -250,9 +245,6 @@ export async function loadWorldLibrary(spec: TierSpec, night: boolean): Promise<
     return s ? { a: s.a, n: s.n } : null;
   };
   const key = night ? "night" : "day";
-  const rockLod = spec.tier >= 2 ? 1 : 2;
-  // v7: Low too (the lightest LOD, ~40 KB a shape): the drawn rock is a faceted blob the owner asked gone.
-  const rockOf = (use: string) => modelFor(use, rockLod, spec.tier).catch(() => null);
   // v6 max (3.4): the baked atlases, compressed, first (all of a set or none of it); the pictures only where they didn't come.
   const baked = async (what: "walls" | "ground"): Promise<{ a: Texture; n: Texture | null } | null> => {
     const [a, nm] = await Promise.all([ktxAtlas(`${what}-${key}.a.${size}`, what === "ground" ? 8 : 4), spec.pbr ? ktxAtlas(`${what}-${key}.n.${size}`, what === "ground" ? 8 : 4) : Promise.resolve(null)]);
@@ -264,17 +256,14 @@ export async function loadWorldLibrary(spec: TierSpec, night: boolean): Promise<
     return { a, n: nm };
   };
   const [bw, bg, trees] = await Promise.all([baked("walls"), baked("ground"), loadImpostors(spec).catch(() => null)]);
-  const [walls, ground, sk, grassRock, sandRock, houses, fence] = await Promise.all([
+  const [walls, ground, sk, houses] = await Promise.all([
     bw ? Promise.resolve(WALL_LIB[key].map(() => null)) : Promise.all(WALL_LIB[key].map(get)),
     bg ? Promise.resolve(GROUND_LIB[key].map(() => null)) : Promise.all(GROUND_LIB[key].map(get)),
     librarySky(SKY_OF[key], spec.pbr),
-    rockOf("rocks"),
-    rockOf("rock"),
     loadHouses(spec.tier),
-    loadFence(),
   ]);
   if (!ground.some(Boolean) && !walls.some(Boolean) && !bw && !bg) return null;
-  return { walls, ground, atlases: { walls: bw, ground: bg }, trees, rocks: { grass: grassRock, sand: sandRock }, houses, fence, sky: sk.bg ? { bg: sk.bg, env: sk.env, horizon: horizonOf(sk.bg), sun: sunOf(sk.bg) } : null };
+  return { walls, ground, atlases: { walls: bw, ground: bg }, trees, houses, sky: sk.bg ? { bg: sk.bg, env: sk.env, horizon: horizonOf(sk.bg), sun: sunOf(sk.bg) } : null };
 }
 
 /**
@@ -494,7 +483,7 @@ function* bakeGroundLight(c: HTMLCanvasElement, L: OpenLayout, px: number, sun: 
     g.fillStyle = "rgba(0,0,0,0.09)";
     let n = 0;
     for (const p of L.placements) {
-      const r = p.prefab === "baobab" ? 4.2 : p.prefab === "pine" || p.prefab === "snowpine" ? 2.2 : p.prefab === "tree" || p.prefab === "palm" ? 2.6 : 0;
+      const r = p.prefab === "baobab" ? 4.2 : p.prefab === "tree" || p.prefab === "palm" ? 2.6 : 0;
       if (!r) continue;
       for (const rr of [r * 1.35, r * 0.75]) {
         g.beginPath();
@@ -626,31 +615,12 @@ function* paintGround(L: OpenLayout, px: number, forMap: boolean, neutral = fals
   }
   yield;
   if (forMap) {
-    // v6 max (3.3, "more detail on the map"): the dunes' crests and the trees' crowns, under the buildings.
-    for (const p of L.placements) {
-      if (p.prefab !== "ridge" && p.prefab !== "dune") continue;
-      const w = p.prefab === "ridge" ? 44 + (p.v % 4) * 8 : 18 + (p.v % 5) * 4;
-      const d = p.prefab === "ridge" ? 30 : 10;
-      g.save();
-      g.translate(p.x, p.z);
-      g.rotate(-p.rot);
-      g.fillStyle = "rgba(240,214,160,0.75)";
-      g.fillRect(-w / 2, -d / 2, w, d / 2);
-      g.fillStyle = "rgba(150,112,60,0.55)";
-      g.fillRect(-w / 2, 0, w, d / 2);
-      g.restore();
-    }
+    // v6 max (3.3, "more detail on the map"): the trees' crowns, under the buildings.
     const CROWN: Partial<Record<string, [number, string]>> = {
       tree: [3.2, "#3f6a2c"],
       palm: [3, "#4a7a34"],
       baobab: [5, "#355a28"],
-      pine: [2.6, "#24452a"],
-      snowpine: [2.6, "#8fa6a0"],
-      mangrove: [2.6, "#2f4d2a"],
-      deadtree: [1.6, "#3a332c"],
       bush: [1.2, "#5a7a3a"],
-      rock: [1.4, "#7a756c"],
-      turbine: [3, "#eef0f2"],
     };
     for (const p of L.placements) {
       const c = CROWN[p.prefab];
@@ -1332,14 +1302,10 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const kit = new PrefabKit(1957);
   kit.tier = spec.tier;
   kit.splitLeaves = spec.pbr && spec.tier >= 2;
-  // The scanned rocks stand in for the drawn ones (Medium and up, with the library).
-  const rockSet = lib && (lib.rocks.grass || lib.rocks.sand) ? lib.rocks : null;
-  if (rockSet) kit.skip = new Set(["rock"]);
   // v6 max (3.4): the scanned trees: the kit notes each tree for its impostor draw instead of building it.
   const treeSet = lib?.trees ?? null;
   kit.impostors = !!treeSet;
   const treesIn: TreeAt[][] = [];
-  const rocksIn: Placement[][] = [];
   // v9: the Family House models stand in for the drawn houses (their garden walls and gates still drawn).
   const houseSet = lib?.houses ?? null;
   kit.houses = !!houseSet;
@@ -1347,18 +1313,11 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   kit.facades = !!lib && (!!lib.atlases?.walls || !!lib.walls[TEX_KINDS.indexOf("apartment")]);
   const housesIn: Placement[][] = [];
   let houseMat: Material | null = null;
-  // v9 (B8): the factory yards' chain-link panels: one instanced draw per cell, a quad a panel.
-  const fenceTex = lib?.fence ?? null;
-  const fencesIn: Placement[][] = [];
-  let fenceMat: Material | null = null;
-  let fenceGeo: BufferGeometry | null = null;
   let drawn0 = 0;
   for (const p of L.placements) {
     // Small batches: the big landmarks take a few ms each.
     if (++drawn0 % 6 === 0) yield;
-    if (rockSet && p.prefab === "rock") (rocksIn[cellIndex(p.x, p.z)] ??= []).push(p);
     if (houseSet && p.prefab === "house") (housesIn[cellIndex(p.x, p.z)] ??= []).push(p);
-    if (fenceTex && p.prefab === "factory") (fencesIn[cellIndex(p.x, p.z)] ??= []).push(p);
     const { chunk, trees } = kit.draw(p, night);
     for (const t of trees) (treesIn[cellIndex(t.x, t.z)] ??= []).push(t);
     const c = chunks[cellIndex(p.x, p.z)];
@@ -1614,37 +1573,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
         group.add(im);
       }
     }
-    // The cell's rocks: an instanced draw per shape, each sized and turned as its drawn rock was.
-    const rs = rocksIn[i];
-    if (rockSet && rs?.length) {
-      const groups = new Map<BufferGeometry, { m: CdnModel; ps: Placement[] }>();
-      for (const p of rs) {
-        const m = (L.groundAt(p.x, p.z) === "sand" || L.groundAt(p.x, p.z) === "snow" ? rockSet.sand : rockSet.grass) ?? rockSet.grass ?? rockSet.sand!;
-        const g = m.parts.length ? m.parts[p.v % m.parts.length] : m.geometry;
-        const e = groups.get(g) ?? { m, ps: [] };
-        e.ps.push(p);
-        groups.set(g, e);
-      }
-      for (const [g, { m, ps }] of groups) {
-        g.computeBoundingBox();
-        const bb = g.boundingBox!;
-        const bw = Math.max(0.01, bb.max.x - bb.min.x, bb.max.z - bb.min.z);
-        const im = new InstancedMesh(g, m.material, ps.length);
-        ps.forEach((p, j) => {
-          const s = 1.2 + (p.v % 7) * 0.4;
-          const k = (s * 2.1) / bw;
-          _sc.set(k, k * (0.8 + ((p.v >> 3) % 5) * 0.1), k);
-          _q.setFromAxisAngle(_up, ((p.v >> 6) % 628) / 100 + p.rot);
-          _at.set(p.x, (p.y ?? 0) + bb.min.y * -_sc.y - 0.1 * s, p.z);
-          im.setMatrixAt(j, _m4.compose(_at, _q, _sc));
-        });
-        im.computeBoundingSphere();
-        im.receiveShadow = spec.shadows;
-        cell.objects.push(im);
-        cell.casters.push(im);
-        group.add(im);
-      }
-    }
     // v9: the cell's houses: one instanced draw per house shape, each in its finish (aSkin), a touch of its own tint.
     const hs = housesIn[i];
     if (houseSet && hs?.length) {
@@ -1686,36 +1614,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
         cell.casters.push(im);
         group.add(im);
       }
-    }
-    const fs = fencesIn[i];
-    if (fenceTex && fs?.length) {
-      fenceMat ??= new MeshLambertMaterial({ map: fenceTex, alphaTest: 0.35, side: DoubleSide });
-      fenceGeo ??= new PlaneGeometry(1, 1).translate(0, 0.5, 0);
-      const mats: Matrix4[] = [];
-      for (const p of fs) {
-        const c = Math.cos(p.rot);
-        const s = Math.sin(p.rot);
-        for (const q of parts(p.prefab, p.v).slice(1)) {
-          const along = q.hx > q.hz;
-          const len = (along ? q.hx : q.hz) * 2;
-          const n = Math.max(1, Math.round(len / 1.91));
-          for (let k = 0; k < n; k++) {
-            const t = -len / 2 + (len * (k + 0.5)) / n;
-            const lx = q.x + (along ? t : 0);
-            const lz = q.z + (along ? 0 : t);
-            _q.setFromAxisAngle(_up, p.rot + (along ? 0 : Math.PI / 2));
-            _at.set(p.x + lx * c + lz * s, p.y ?? 0, p.z - lx * s + lz * c);
-            _sc.set(len / n, q.y1 - q.y0, 1);
-            mats.push(new Matrix4().compose(_at, _q, _sc));
-          }
-        }
-      }
-      const im = new InstancedMesh(fenceGeo, fenceMat, mats.length);
-      mats.forEach((m, j) => im.setMatrixAt(j, m));
-      im.computeBoundingSphere();
-      im.receiveShadow = spec.shadows;
-      cell.objects.push(im);
-      group.add(im);
     }
     cells.push(cell);
   }

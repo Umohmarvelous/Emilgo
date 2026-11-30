@@ -27,8 +27,8 @@ import { buildNaijaWorld, SURFACE_OF } from "../../src/maps/open/naija";
 import { online } from "./ffanet";
 import { assignSquads } from "../src/ffa";
 
-// v9: the stalkers hunt every player who stands about; this file tests other rules (stalkertest has theirs).
-FEATURES.stalkers = false;
+// v10: the spiders hunt players who stand about or near treasure; this file tests other rules (spidertest has theirs).
+FEATURES.spiders = false;
 
 let failures = 0;
 export function check(ok: boolean, label: string): void {

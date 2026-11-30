@@ -275,14 +275,15 @@ export class TreasureModule implements RuleModule {
     const stash = rng.shuffle([...(m.world.stash ?? [])]);
     // Some in every named place first, so no part of the world is empty.
     const named = m.world.named ?? [];
-    for (const p of named) {
-      let put1 = 0;
+    // v10: one each first (the Africa world has more places than boxes), then a second where there's room.
+    for (const most of [1, 2]) for (const p of named) {
+      let put1 = this.boxes.filter((b) => Math.hypot(b.x - p.x, b.z - p.z) <= Math.max(p.r, 30) + 4).length;
       for (const s of stash) {
-        if (put1 >= 2 || this.boxes.length >= this.boxCount) break;
+        if (put1 >= most || this.boxes.length >= this.boxCount) break;
         if (Math.hypot(s.x - p.x, s.z - p.z) > Math.max(p.r, 30)) continue;
         if (put(s.x, s.z)) put1++;
       }
-      for (let k = 0; k < 12 && put1 < 1 && this.boxes.length < this.boxCount; k++) if (put(p.x + rng.range(-p.r, p.r) * 0.7, p.z + rng.range(-p.r, p.r) * 0.7)) put1++;
+      for (let k = 0; k < 12 && most === 1 && put1 < 1 && this.boxes.length < this.boxCount; k++) if (put(p.x + rng.range(-p.r, p.r) * 0.7, p.z + rng.range(-p.r, p.r) * 0.7)) put1++;
     }
     for (const s of stash) {
       if (this.boxes.length >= this.boxCount) break;

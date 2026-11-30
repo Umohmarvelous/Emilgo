@@ -75,7 +75,11 @@ export const MODELS = [
   ["peak", "46be1ec6b7694b35a59e2e534a34f3f7", "mountain", { w: 200, drop: "skybox" }],
   ["massif", "d8c7c59079c649bfb96ab31afa919378", "mountain", { w: 320 }],
   ["hut", "039b8d79561c4b81a9e36a5c8540e94e", "building", { h: 3.6 }],
-  ["mudhouse", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 4.2 }],
+  // HMM1 is a pack of twelve houses stood on shelves (grey and tan): the four tan ones, each its own model.
+  ["mudA", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 5.2, keep: "^Desert House_001" }],
+  ["mudB", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 5.2, keep: "^Desert House_006" }],
+  ["mudC", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 4.6, keep: "^Desert House_002" }],
+  ["mudD", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 3.4, keep: "^Desert House_003" }],
   ["oldmud", "ddea3946a47c40909ddca11ad8925a7b", "building", { h: 4.5 }],
   ["brood", "10bb4cf49d304d64afd2b829666f6caf", "spider", { w: 2.2 }],
   ["spider", "6392e4cfb64d407182fdad2cea9e0abe", "spider", { w: 1.4 }],
@@ -249,6 +253,8 @@ for (const [id, uid, cat, size] of MODELS) {
     const t0 = Date.now();
     const doc = await io.read(src);
     if (size.drop) for (const n of doc.getRoot().listNodes()) if (new RegExp(size.drop, "i").test(n.getName())) n.dispose();
+    // One piece of a pack: every other mesh node goes.
+    if (size.keep) for (const n of doc.getRoot().listNodes()) if (n.getMesh() && !new RegExp(size.keep).test(n.getName())) n.dispose();
     for (const c of doc.getRoot().listCameras()) c.dispose();
     // Whole (animated, or a pack of separate pieces) or merged into as few draws as its materials allow.
     // Old spec-gloss materials (three.js no longer reads them: they'd come out white) to metal-rough first.
@@ -258,7 +264,8 @@ for (const [id, uid, cat, size] of MODELS) {
     else await doc.transform(dedup(), flatten(), joinMeshes({ keepNamed: false }), weld(), prune(), resample());
     if (k === 0) entry.srcTris = tris(doc);
     const ratio = Math.min(1, C.tris[k] / entry.srcTris);
-    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio, error: [0.03, 0.015, 0.008, 0.004][k] }));
+    // Buildings and rocks keep their texture seams (simplified across them, the low levels came out smeared).
+    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio, error: [0.03, 0.015, 0.008, 0.004][k], lockBorder: cat === "building" || cat === "rock" }));
     if (!C.anim) {
       thin(doc, C.tris[k]);
       sloppy(doc, C.tris[k]);

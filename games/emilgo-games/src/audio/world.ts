@@ -1,10 +1,9 @@
 // The world's sound (v4 Phase 8): things you hear before you see them, and a
 // score that follows the fight.
 //
-//   Emitters  turbines (a whoosh every blade pass), the club (the bass through
-//             the walls, the whole mix at the door), generators, the
-//             refinery's flares, the harbour's water and gulls, birds in the
-//             forest, frogs in the swamp, the Arena's crowd. Each is a short
+//   Emitters  generators, the surf and the gulls on the coast, birds in the
+//             trees (v10: the old big world's turbines, club, flares, swamp
+//             and stadium went with it). Each is a short
 //             loop made here in code (nothing to download), through a
 //             low-pass that opens as you come near, into a panner. Only the
 //             nearest few play: 6 voices on Low, 12 above (pooled).
@@ -19,7 +18,7 @@
 import type { Sound } from "./sound";
 import { sampleBuffer } from "./samples";
 
-export type EmitterKind = "turbine" | "club" | "generator" | "flare" | "water" | "gulls" | "birds" | "frogs" | "crowd";
+export type EmitterKind = "generator" | "water" | "gulls" | "birds";
 
 export interface Emitter {
   kind: EmitterKind;
@@ -41,8 +40,8 @@ interface Voice {
 /** v9: "out" is knocked out for good (no comeback): the lament while you watch the rest. */
 export type MusicState = "off" | "explore" | "combat" | "final" | "low" | "out";
 
-const LOOP_S: Record<EmitterKind, number> = { turbine: 3.3, club: 1.935, generator: 1, flare: 2, water: 4, gulls: 7, birds: 6, frogs: 5, crowd: 4 };
-const GAIN: Record<EmitterKind, number> = { turbine: 0.5, club: 0.7, generator: 0.25, flare: 0.45, water: 0.3, gulls: 0.35, birds: 0.3, frogs: 0.3, crowd: 0.45 };
+const LOOP_S: Record<EmitterKind, number> = { generator: 1, water: 4, gulls: 7, birds: 6 };
+const GAIN: Record<EmitterKind, number> = { generator: 0.25, water: 0.3, gulls: 0.35, birds: 0.3 };
 
 /** Seeded noise for the loops (the same every time). */
 function rnd(seed: number): () => number {
@@ -58,40 +57,14 @@ function makeLoop(ctx: BaseAudioContext, kind: EmitterKind): AudioBuffer {
   const d = buf.getChannelData(0);
   const r = rnd(kind.length * 7919);
   let lp = 0;
-  let lp2 = 0;
   const TAU = Math.PI * 2;
   for (let i = 0; i < len; i++) {
     const t = i / sr;
     const n = r();
     let v = 0;
     switch (kind) {
-      case "turbine": {
-        // Low noise, swelling three times a turn as each blade sweeps past the tower.
-        lp += (n - lp) * 0.02;
-        const pass = Math.pow(0.5 + 0.5 * Math.cos(TAU * (t / LOOP_S.turbine) * 3), 3);
-        v = lp * (0.25 + 1.6 * pass) * 3;
-        break;
-      }
-      case "club": {
-        // Four on the floor at 124 bpm, a bass line, a hat on the off-beats.
-        const beat = 60 / 124;
-        const bt = t % beat;
-        const kick = Math.sin(TAU * (50 + 90 * Math.exp(-bt * 30)) * bt) * Math.exp(-bt * 9);
-        const notes = [41, 41, 44, 39];
-        const f = 440 * Math.pow(2, (notes[Math.floor(t / beat) % 4] - 69) / 12);
-        const bass = Math.sign(Math.sin(TAU * f * t)) * 0.25 * Math.exp(-((t + beat / 2) % beat) * 4);
-        const ht = (t + beat / 2) % beat;
-        lp2 += (n - lp2) * 0.6;
-        const hat = (n - lp2) * Math.exp(-ht * 60) * 0.5;
-        v = kick * 0.9 + bass + hat;
-        break;
-      }
       case "generator":
         v = Math.sin(TAU * 50 * t) * 0.5 + Math.sin(TAU * 100 * t) * 0.25 + Math.sin(TAU * 150 * t) * 0.12 + n * 0.08;
-        break;
-      case "flare":
-        lp += (n - lp) * 0.08;
-        v = lp * 2.4 * (0.8 + 0.2 * Math.sin(TAU * 7 * t + Math.sin(TAU * 1.3 * t)));
         break;
       case "water":
         lp += (n - lp) * 0.03;
@@ -118,18 +91,6 @@ function makeLoop(ctx: BaseAudioContext, kind: EmitterKind): AudioBuffer {
         }
         break;
       }
-      case "frogs": {
-        const croak = (t * 2.3) % 1;
-        v = croak < 0.15 ? Math.sign(Math.sin(TAU * 220 * t)) * Math.sin(TAU * 30 * t) * 0.3 * Math.sin((Math.PI * croak) / 0.15) : 0;
-        // Crickets above it.
-        v += Math.sin(TAU * 4800 * t) * (Math.sin(TAU * 18 * t) > 0.7 ? 0.08 : 0);
-        break;
-      }
-      case "crowd":
-        lp += (n - lp) * 0.25;
-        lp2 += (lp - lp2) * 0.15;
-        v = (lp - lp2) * 2.2 * (0.7 + 0.3 * Math.sin(TAU * (t / LOOP_S.crowd)));
-        break;
     }
     d[i] = v;
   }
@@ -229,7 +190,7 @@ export class WorldSound {
         const pan = ctx.createPanner();
         pan.panningModel = "equalpower";
         pan.distanceModel = "inverse";
-        pan.refDistance = e.kind === "turbine" ? 14 : e.kind === "club" ? 8 : 5;
+        pan.refDistance = 5;
         pan.maxDistance = e.range;
         pan.rolloffFactor = 1.1;
         pan.positionX.value = e.x;
@@ -243,8 +204,8 @@ export class WorldSound {
     for (const v of this.voices) {
       const d = Math.hypot(v.e.x - cam.x, v.e.z - cam.z);
       const near = Math.max(0, 1 - d / v.e.range);
-      // Far off only the low end carries (the club's bass through the walls); close, all of it.
-      const open = v.e.kind === "club" ? 160 + 9000 * Math.pow(Math.max(0, 1 - d / 26), 2) : 400 + 9000 * near * near;
+      // Far off only the low end carries; close, all of it.
+      const open = 400 + 9000 * near * near;
       v.filter.frequency.setTargetAtTime(open, t, 0.15);
       v.gain.gain.setTargetAtTime(GAIN[v.e.kind] * Math.min(1, near * 3), t, 0.2);
     }

@@ -1,17 +1,15 @@
-// The big world's moving scenery (v4 Phase 8): the wind turbines' rotors turning (one instanced draw for every rotor
-// in sight), and the places' sound emitters (audio/world.ts) taken from the layout.
+// The open worlds' moving scenery (v4 Phase 8), and the places' sound emitters (audio/world.ts) from the layout.
 //
-// v9 (row 17, the owner: "living props (smoke, flags, turbines, debris)", and the pictures' snow-capped ranges):
-//   - the mountains round the world (mountains.ts), hazed in the day's air;
-//   - smoke: black columns off the refinery's flare stacks, thin smoke off some burnt-out cars,
-//     pale wisps off cooking fires in the villages: billboards whose rise, spread and fade the GPU works out from the
-//     clock (one draw for every plume; nothing per frame on the CPU but the clock);
+// v9 (row 17, the owner: "living props (smoke, flags, debris)"; v10: the old big world's turbines, refinery and
+// ring of mountains are gone with it):
+//   - smoke: thin smoke off some burnt-out cars, pale wisps off cooking fires in the villages (the city's, and
+//     Africa's): billboards whose rise, spread and fade the GPU works out from the clock (one draw for every plume;
+//     nothing per frame on the CPU but the clock);
 //   - flags on poles by every place's heart and round the city, rippling in the shared wind;
 //   - litter blowing over the ground round you (paper, plastic, dry leaves), tumbling with the gusts.
 // Everything stands on the ground where it is (the hills).
 
 import {
-  BoxGeometry,
   BufferGeometry,
   CanvasTexture,
   type Camera,
@@ -36,29 +34,16 @@ import {
 import type { Emitter } from "../audio/world";
 import { WIND_DIR, WIND_GLSL } from "../maps/open/grass";
 import type { OpenLayout } from "../maps/open/naija";
-import { merge, part } from "./geo";
-import { mountainRing } from "./mountains";
+import { AFRICA_MODELS } from "../content/africaModels";
+import { coastDistance } from "../maps/open/africa";
 import { canvasTexture, glow } from "./tex";
 
-const HUB_Y = 46.8;
 const _m = new Matrix4();
 const _q = new Quaternion();
-const _r = new Quaternion();
 const _p = new Vector3();
 const _s = new Vector3(1, 1, 1);
-const _z = new Vector3(0, 0, 1);
 const _y = new Vector3(0, 1, 0);
 const _e = new Euler();
-
-/** A rotor: the hub and three blades, turning about its own +z. */
-function rotorGeometry() {
-  const parts = [part(new CylinderGeometry(0.9, 1.1, 1.6, 8), "#e0e0da", { r: [Math.PI / 2, 0, 0] })];
-  for (let k = 0; k < 3; k++) {
-    const a = (k * Math.PI * 2) / 3;
-    parts.push(part(new BoxGeometry(1.4, 21, 0.25), "#ececea", { p: [Math.sin(a) * 11, Math.cos(a) * 11, 0.4], r: [0, 0, -a] }));
-  }
-  return merge(parts);
-}
 
 /** A plume's kind: puffs, seconds a puff lives, rise (m/s), size at birth and at death (m), darkness. */
 const PLUMES = {
@@ -132,8 +117,6 @@ interface Litter {
 
 export class Scenery {
   readonly group = new Group();
-  private readonly rotors: InstancedMesh | null;
-  private readonly turbines: { x: number; y: number; z: number; rot: number; phase: number }[];
   private time = 0;
   private readonly smoke: InstancedMesh | null;
   private readonly smokeMat: ShaderMaterial | null;
@@ -141,34 +124,28 @@ export class Scenery {
   private readonly flagTime = { value: 0 };
   private readonly litter: InstancedMesh;
   private readonly bits: Litter[] = [];
-  private readonly mountains: ReturnType<typeof mountainRing> | null;
   private readonly ground: (x: number, z: number) => number;
 
   constructor(layout: OpenLayout, tier = 1) {
     const T = layout.terrain;
     this.ground = T ? (x, z) => T.at(x, z) : () => 0;
-    this.turbines = layout.placements.filter((p) => p.prefab === "turbine").map((p, i) => ({ x: p.x, y: p.y ?? 0, z: p.z, rot: p.rot, phase: i * 1.7 }));
-    this.rotors = this.turbines.length ? new InstancedMesh(rotorGeometry(), new MeshLambertMaterial({ vertexColors: true }), this.turbines.length) : null;
-    if (this.rotors) {
-      this.rotors.frustumCulled = false;
-      this.group.add(this.rotors);
-    }
-
-    // ── The mountains (the big world only: a world with hills has ranges round it) ──
-    this.mountains = T ? mountainRing(layout.half, tier === 0) : null;
-    if (this.mountains) this.group.add(this.mountains.mesh);
-
     // ── Smoke ──
     const plumes: { x: number; y: number; z: number; kind: PlumeKind }[] = [];
     let k = 0;
     for (const p of layout.placements) {
       const y = p.y ?? 0;
-      if (p.prefab === "flarestack") plumes.push({ x: p.x, y: y + 37.5, z: p.z, kind: "black" });
-      else if (p.prefab === "wreck" && k++ % 3 === 0) plumes.push({ x: p.x, y: y + 1, z: p.z, kind: "wreck" });
-      else if ((p.prefab === "hut" || p.prefab === "mudhouse" || p.prefab === "cabin" || p.prefab === "stilt") && (p.v % 4 === 0)) {
+      if (p.prefab === "wreck" && k++ % 3 === 0) plumes.push({ x: p.x, y: y + 1, z: p.z, kind: "wreck" });
+      else if ((p.prefab === "hut" || p.prefab === "mudhouse") && p.v % 4 === 0) {
         // A cooking fire beside the door.
         plumes.push({ x: p.x + Math.sin(p.rot) * 3.4, y: y + 0.4, z: p.z + Math.cos(p.rot) * 3.4, kind: "cook" });
       }
+    }
+    // v10: the Africa world's villages: a cooking fire by every fourth house's door.
+    let h = 0;
+    for (const p of layout.props ?? []) {
+      if (AFRICA_MODELS[p.m]?.cat !== "building" || h++ % 4 !== 0) continue;
+      const out = (AFRICA_MODELS[p.m].size[2] / 2) * p.s + 1.6;
+      plumes.push({ x: p.x + Math.sin(p.rot) * out, y: p.y + 0.4, z: p.z + Math.cos(p.rot) * out, kind: "cook" });
     }
     const keep = plumes.slice(0, tier === 0 ? 14 : 40);
     const total = keep.reduce((n, pl) => n + PLUMES[pl.kind].n, 0);
@@ -328,21 +305,6 @@ export class Scenery {
       if (fog) (this.smokeMat.uniforms.uFogColor.value as Color).copy(fog);
       this.smokeMat.uniforms.uFogFar.value = far;
     }
-    if (this.mountains && fog) this.mountains.haze.copy(fog);
-    if (this.rotors) {
-      this.turbines.forEach((t, i) => {
-        // In front of the nacelle (its +z faces into the wind), a turn about every 3.3 s.
-        _q.setFromAxisAngle(_y, t.rot);
-        _r.setFromAxisAngle(_z, this.time * 1.9 + t.phase);
-        _p.set(0, HUB_Y, 2.6).applyQuaternion(_q);
-        _p.x += t.x;
-        _p.y += t.y;
-        _p.z += t.z;
-        _m.compose(_p, _q.multiply(_r), _s.set(1, 1, 1));
-        this.rotors!.setMatrixAt(i, _m);
-      });
-      this.rotors.instanceMatrix.needsUpdate = true;
-    }
     if (cam) this.blow(dt, cam);
   }
 
@@ -393,41 +355,15 @@ export class Scenery {
 /** What the places sound like, where (from the layout's placements). */
 export function emittersOf(layout: OpenLayout): Emitter[] {
   const out: Emitter[] = [];
-  let pine = 0;
-  let mangrove = 0;
-  let arena = false;
   for (const p of layout.placements) {
     // v9 (row 17): at their height (the hills).
     const y = p.y ?? 0;
-    switch (p.prefab) {
-      case "turbine":
-        out.push({ kind: "turbine", x: p.x, y: y + HUB_Y, z: p.z, range: 170 });
-        break;
-      case "club":
-        out.push({ kind: "club", x: p.x, y: y + 2, z: p.z, range: 95 });
-        break;
-      case "generator":
-        out.push({ kind: "generator", x: p.x, y: y + 0.6, z: p.z, range: 26 });
-        break;
-      case "flarestack":
-        out.push({ kind: "flare", x: p.x, y: y + 35, z: p.z, range: 160 });
-        break;
-      case "crane":
-        out.push({ kind: "water", x: p.x + 40, y: 0, z: p.z, range: 110 }, { kind: "gulls", x: p.x + 20, y: 20, z: p.z, range: 140 });
-        break;
-      case "pine":
-        if (pine++ % 30 === 0) out.push({ kind: "birds", x: p.x, y: y + 8, z: p.z, range: 55 });
-        break;
-      case "mangrove":
-        if (mangrove++ % 22 === 0) out.push({ kind: "frogs", x: p.x, y: y + 0.3, z: p.z, range: 45 });
-        break;
-      case "stand":
-        if (!arena) {
-          arena = true;
-          out.push({ kind: "crowd", x: p.x - Math.sin(p.rot) * 52, y: y + 4, z: p.z - Math.cos(p.rot) * 52, range: 150 });
-        }
-        break;
-    }
+    if (p.prefab === "generator") out.push({ kind: "generator", x: p.x, y: y + 0.6, z: p.z, range: 26 });
   }
+  // v10: the surf and the gulls by the coastal villages.
+  if (layout.sea !== undefined) for (const a of layout.areas) if (coastDistance(a.x, a.z) < 40) out.push({ kind: "water", x: a.x, y: 0, z: a.z, range: 90 }, { kind: "gulls", x: a.x, y: 14, z: a.z, range: 110 });
+  // v10: birdsong in the Africa world's trees (one in twenty-five of them).
+  let tree = 0;
+  for (const p of layout.props ?? []) if (AFRICA_MODELS[p.m]?.cat === "tree" && tree++ % 25 === 0) out.push({ kind: "birds", x: p.x, y: p.y + 6, z: p.z, range: 55 });
   return out;
 }

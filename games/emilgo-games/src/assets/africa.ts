@@ -113,3 +113,37 @@ function lambert(m: MeshStandardMaterial): Material {
   l.name = m.name;
   return l;
 }
+
+/** v10: an animated model whole (the spiders): its scene and clips, to clone (SkeletonUtils) per creature. */
+export interface AfricaRig {
+  scene: import("three").Group;
+  clips: import("three").AnimationClip[];
+}
+const rigs = new Map<string, Promise<AfricaRig | null>>();
+
+export function africaRig(id: string, level: AfricaLevel): Promise<AfricaRig | null> {
+  const key = `${id}.${level}`;
+  let p = rigs.get(key);
+  if (!p) {
+    p = (async () => {
+      const ktx = ktx2Loader();
+      if (!ktx) return null;
+      const man = (await libJson("africa/africa.json")) as Manifest | null;
+      const e = man?.models?.[id];
+      if (!e?.tiers?.length) return null;
+      const t = e.tiers[Math.min(level, e.tiers.length - 1)];
+      try {
+        const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import("three/examples/jsm/loaders/GLTFLoader.js"), import("three/examples/jsm/libs/meshopt_decoder.module.js")]);
+        const loader = new GLTFLoader();
+        loader.setMeshoptDecoder(MeshoptDecoder);
+        loader.setKTX2Loader(ktx);
+        const gltf = await loader.loadAsync(`${LIB_BASE}${t.file}`);
+        return { scene: gltf.scene, clips: gltf.animations };
+      } catch {
+        return null;
+      }
+    })();
+    rigs.set(key, p);
+  }
+  return p;
+}
