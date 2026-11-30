@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operator: Jungle Beaded Warrior</title>
+<style>
+html,body{margin:0;height:100%;background:#15161a;color:#e8e6e1;font:13px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#ui{position:fixed;top:12px;left:12px;width:270px;max-height:calc(100% - 24px);overflow:auto;background:rgba(18,19,23,.86);border:1px solid #2c2e35;border-radius:10px;padding:12px}
+h1{font-size:15px;margin:0 0 4px}.sub{color:#9a978f;font-size:12px}h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#c9a45c;margin:12px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:5px}button{background:#24262d;color:#e8e6e1;border:1px solid #3a3d46;border-radius:6px;padding:4px 8px;font:inherit;font-size:12px;cursor:pointer}
+button.on{background:#5a3a1a;border-color:#c9a45c}#stats div{display:flex;justify-content:space-between;color:#bdb9b0}#stats b{color:#fff}
+label{display:flex;gap:8px;align-items:center;padding:2px 0}a{color:#c9a45c}
+#clipname{color:#fff;font-weight:600}
+@media (max-width:640px){#ui{width:auto;right:12px;max-height:45%}}
+</style></head>
+<body><canvas id="c"></canvas>
+<div id="ui"><h1>African warrior operator</h1>
+<div class="sub">"Jungle Beaded Warrior" by kmkrtchyan70 (CC BY 4.0, made with Meshy AI). Your rig and walks untouched; her locs, earrings, armband beads, drape, sash tie and necklaces now move on their own. Painted. Not in the game yet.</div>
+<h2>Moves</h2><div id="clipname">—</div><div class="row" id="clips"></div>
+<h2>View</h2><div class="row" id="views"></div>
+<h2>Show</h2><div id="shows"></div>
+<h2>Numbers</h2><div id="stats"></div>
+</div>
+<script type="module" src="./warrior.ts"></script></body></html>

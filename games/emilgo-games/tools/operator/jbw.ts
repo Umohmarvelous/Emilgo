@@ -1,6 +1,6 @@
 // Dev only: the owner's rigged "Jungle Beaded Warrior", upgraded — her body rig and walk clips stay
 // exactly as the auto-rigger made them; on top of that, ~140 "bones" of dynamics (locs, earrings,
-// armband beads, the waist drape, the sash tie, the back tassel, necklaces, breasts) as ADDITIVE
+// armband beads, the waist drape, the sash tie, necklaces, breasts) as ADDITIVE
 // corrections after skinning. At rest every correction is the identity, so with dynamics off (or still)
 // she is the original rig, vertex for vertex.
 //   tsx tools/operator/jbw.ts   → dev/operator/out/jbw-rig.glb
@@ -65,7 +65,7 @@ keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J
 }
 
 // ---- particles and chains
-interface Feel { stiff: number; damp: number; hang: number; collide: number }
+interface Feel { stiff: number; damp: number; hang: number; collide: number; max: number } // max: the most a link may swing off its goal, degrees
 const part = { rest: [] as number[], parent: [] as number[], hostJ: [] as number[], hostW: [] as number[], chain: [] as number[] };
 const chains: { name: string; first: number; count: number; feel: Feel }[] = [];
 // per-vertex dynamic weights: up to 8 (particle, weight) gathered, the 4 biggest kept
@@ -136,18 +136,18 @@ const ofLabel = (name: string, f: (v: number) => boolean = () => true) => { cons
   for (let k = 0; k < K; k++) {
     const s = sel.filter((_, i) => asg[i] === k);
     if (s.length < 300) continue;
-    vchain(`locs${k}`, s, 5, { stiff: 0.1, damp: 0.08, hang: 0.35, collide: 1 }, 0.05);
+    vchain(`locs${k}`, s, 5, { stiff: 0.1, damp: 0.08, hang: 0.35, collide: 1, max: 70 }, 0.05);
   }
 }
 // earrings: two pendulums, hung from the lobe
-for (const side of [-1, 1]) vchain(`earring_${side < 0 ? "r" : "l"}`, ofLabel("earring", (v) => X(v) * side > 0), 2, { stiff: 0.06, damp: 0.04, hang: 0.6, collide: 0 }, 0.008);
+for (const side of [-1, 1]) vchain(`earring_${side < 0 ? "r" : "l"}`, ofLabel("earring", (v) => X(v) * side > 0), 2, { stiff: 0.12, damp: 0.08, hang: 0.5, collide: 0, max: 35 }, 0.008);
 // armband beads: each loose piece, a pendulum from its top
 {
   const { comp, size } = pieces(NV, I);
   const bead = L("armbead"), by = new Map<number, number[]>();
   for (let v = 0; v < NV; v++) if (lab[v] === bead) { const a = by.get(comp[v]) ?? []; a.push(v); by.set(comp[v], a); }
   let k = 0;
-  for (const [c, s] of by) if ((size.get(c) ?? 0) > 150) vchain(`bead${k++}`, s, 1, { stiff: 0.08, damp: 0.05, hang: 0.7, collide: 0 }, 0.004);
+  for (const [c, s] of by) if ((size.get(c) ?? 0) > 150) vchain(`bead${k++}`, s, 1, { stiff: 0.08, damp: 0.05, hang: 0.7, collide: 0, max: 50 }, 0.004);
 }
 // waist drape: 12 chains round the waist, each vertex blended between the two nearest by angle
 {
@@ -156,16 +156,15 @@ for (const side of [-1, 1]) vchain(`earring_${side < 0 ? "r" : "l"}`, ofLabel("e
   for (let s = 0; s < S; s++) {
     const own = sel.filter((v) => { const d = Math.abs(((ang(v) - s + S * 1.5) % S) - S / 2); return d <= 0.5; });
     const bind = sel.filter((v) => { const d = Math.abs(((ang(v) - s + S * 1.5) % S) - S / 2); return d < 1; });
-    vchain(`drape${s}`, own, 4, { stiff: 0.14, damp: 0.08, hang: 0.4, collide: 1 }, 0.1, bind, (v) => 1 - Math.abs(((ang(v) - s + S * 1.5) % S) - S / 2));
+    vchain(`drape${s}`, own, 4, { stiff: 0.32, damp: 0.14, hang: 0.2, collide: 1, max: 25 }, 0.1, bind, (v) => 1 - Math.abs(((ang(v) - s + S * 1.5) % S) - S / 2));
   }
 }
-// the sash tie (front) and the tassel hanging at the back between her legs
-vchain("tie", ofLabel("tie"), 4, { stiff: 0.14, damp: 0.06, hang: 0.5, collide: 1 }, 0.05);
-vchain("tassel", ofLabel("tail", (v) => X(v) > -0.12 && X(v) < 0.08 && Y(v) < 0.62 && Z(v) < -0.03), 4, { stiff: 0.12, damp: 0.06, hang: 0.5, collide: 1 }, 0.08);
+// the sash tie at the front (the back tassel's cord is fused into the trousers: it stays on the rig)
+vchain("tie", ofLabel("tie"), 4, { stiff: 0.14, damp: 0.06, hang: 0.5, collide: 1, max: 45 }, 0.05);
 // necklaces: the strands and pendants on her chest, five stiff chains across, from under the collar
 for (let s = 0; s < 5; s++) {
   const xa = -0.1 + s * 0.05;
-  vchain(`necklace${s}`, ofLabel("necklace", (v) => Y(v) < 1.5 && X(v) >= xa && X(v) < xa + 0.05 && Z(v) > 0.05), 3, { stiff: 0.35, damp: 0.15, hang: 0.2, collide: 0 }, 0.04);
+  vchain(`necklace${s}`, ofLabel("necklace", (v) => Y(v) < 1.5 && X(v) >= xa && X(v) < xa + 0.05 && Z(v) > 0.05), 3, { stiff: 0.35, damp: 0.15, hang: 0.2, collide: 0, max: 20 }, 0.04);
 }
 // breasts: one soft link each, pivoting behind the chest wall
 {
@@ -175,7 +174,7 @@ for (let s = 0; s < 5; s++) {
     for (let v = 0; v < NV; v++) if ((lab[v] === L("skin") || lab[v] === L("top")) && X(v) * side > 0.05 && X(v) * side < 0.11 && Y(v) > 1.33 && Y(v) < 1.46 && (tip < 0 || Z(v) > Z(tip))) tip = v;
     const tp = [X(tip), Y(tip), Z(tip)], anchor = [tp[0], tp[1], tp[2] - 0.11], ci = chains.length;
     const a = addParticle(anchor, -1, tip, ci), b = addParticle(tp, a, tip, ci);
-    chains.push({ name: `breast_${side < 0 ? "r" : "l"}`, first: a, count: 2, feel: { stiff: 0.22, damp: 0.12, hang: 0, collide: 0 } });
+    chains.push({ name: `breast_${side < 0 ? "r" : "l"}`, first: a, count: 2, feel: { stiff: 0.22, damp: 0.12, hang: 0, collide: 0, max: 8 } });
     for (let v = 0; v < NV; v++) {
       if (!chest.includes(lab[v])) continue;
       const d = Math.hypot(X(v) - tp[0], (Y(v) - tp[1]) * 1.2, (Z(v) - tp[2]) * 0.6);
