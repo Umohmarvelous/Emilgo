@@ -26,6 +26,7 @@ import { itemName, type PlayHud, type PlayHudState } from "../ui/play";
 import { t } from "../ui/i18n";
 import type { Crowd } from "./crowd";
 import { Footprints, type Ground } from "./footprints";
+import { Glyphs } from "./glyphs";
 import { glowOf, ItemsView, type ItemsState } from "./items";
 import { PickupFx, styleOf } from "./pickupFx";
 import { SkyLaser } from "./skyLaser";
@@ -48,7 +49,12 @@ export interface MatchSceneOptions {
   me: number;
   /** What a footstep lands on at a point (prints only where they'd show). */
   printsAt?: (x: number, z: number, feet: number) => boolean;
+  /** v10: the ground's height (the glyphs and their arrows lie on it). */
+  groundAt?: (x: number, z: number) => number;
 }
+
+/** v10: glyphs further than this from the camera aren't cast (nobody would see them). */
+const GLYPH_RANGE = 90;
 
 export class MatchScene {
   readonly group = new Group();
@@ -58,6 +64,8 @@ export class MatchScene {
   readonly prints: Footprints;
   /** v6: the pickup light round whoever picks something up. */
   readonly pickFx: PickupFx;
+  /** v10 (row 2): the glyph reveals and the guide arrows. */
+  readonly glyphs: Glyphs;
   private readonly o: MatchSceneOptions;
   /** v8 (B6): the match last drawn (the pickup FX's pose hook reads its bodies). */
   private lastMatch: Match | null = null;
@@ -74,6 +82,7 @@ export class MatchScene {
     this.items = new ItemsView(o.tier);
     this.prints = new Footprints(o.ground);
     this.pickFx = new PickupFx(o.tier);
+    this.glyphs = new Glyphs(o.tier, o.groundAt);
     // v8 (B6): the orbit's absorption pose, once the scoop is done (standing still only: a running body keeps its
     // stride); the fire skin through the suit's cracks.
     this.pickFx.onAbsorb = (who) => {
@@ -82,7 +91,7 @@ export class MatchScene {
     };
     this.pickFx.onSkin = (who, a, rgb, time) => o.crowd.setFx(who, 0, 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, a, time);
     // v5: no footprints (the owner: "remove foot prints that traces any player"). `prints` stays for its callers' wipes.
-    this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group);
+    this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group, this.glyphs.group);
     this.laser.setViewport(innerHeight);
     // Everyone alive wears their backpack.
     o.crowd.setPacks(true);
@@ -130,6 +139,8 @@ export class MatchScene {
           if (!c) break;
           this.o.crowd.revive(c.index);
           this.o.crowd.setPack(c.index, true);
+          // v10: every drop-in lands on the Ancestral war-circle.
+          if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(3, e.x, this.groundY(e.x, e.z, c.h), e.z);
           if (c === me) this.prints.wipe();
           break;
         }
@@ -170,6 +181,15 @@ export class MatchScene {
         case "open":
           if (e.id === me.id) this.o.sound?.crate();
           break;
+        // v10: a treasure rising out of its chest wakes the Celestial circle; the winner stands in the Shatter.
+        case "tre":
+          if (e.how === "find" && near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(2, e.x, e.h, e.z);
+          break;
+        case "won": {
+          const w = e.id ? m.get(e.id) : null;
+          if (w && w.status === "alive") this.glyphs.cast(4, w.x, this.groundY(w.x, w.z, w.h), w.z);
+          break;
+        }
         default:
           break;
       }
@@ -206,6 +226,10 @@ export class MatchScene {
       return true;
     });
     this.laser.update(dt, cam);
+    // v10: outside the zone, glyph arrows on the ground point the way back in.
+    const back = zone && alive && !zone.inside(me.x, me.z) ? zone.now : null;
+    this.glyphs.arrows(back ? me : null, back);
+    this.glyphs.update(dt);
 
     // ── The zone on the HUD ──
     let zoneHud: PlayHudState["zone"] = null;
@@ -300,7 +324,13 @@ export class MatchScene {
     return { pin };
   }
 
+  /** The ground under a point: the terrain if the world has one, else the body's own height. */
+  private groundY(x: number, z: number, h: number): number {
+    return this.o.groundAt ? this.o.groundAt(x, z) : h;
+  }
+
   dispose(): void {
+    this.glyphs.dispose();
     this.laser.dispose();
     this.wall.dispose();
     this.items.dispose();
