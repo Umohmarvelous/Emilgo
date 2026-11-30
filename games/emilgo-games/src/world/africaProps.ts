@@ -33,8 +33,15 @@ const FADE: [number, number] = [28, 46];
  * square tiles of terrain with walls at their edges: past the cut, the ground's stamp eases down instead).
  */
 const faded = new Map<string, Material>();
-function fadeNear(m: Material, half: [number, number]): Material {
-  const key = `${m.uuid}|${half[0]}|${half[1]}`;
+/**
+ * How far each scan's greens go to dry straw (the scans come from wet places: the inselberg is a green moor hill,
+ * which read as a bright green mottle in the Sahel). Kilimanjaro keeps more of its green flanks.
+ */
+const DRY: Record<string, number> = { kibo: 0.35 };
+const DRY_DEFAULT = 0.8;
+
+function fadeNear(m: Material, half: [number, number], dry: number): Material {
+  const key = `${m.uuid}|${half[0]}|${half[1]}|${dry}`;
   let f = faded.get(key);
   if (f) return f;
   f = m.clone();
@@ -58,9 +65,19 @@ function fadeNear(m: Material, half: [number, number]): Material {
             float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             if (d < mix(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, n)) discard;
           }`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        {
+          float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          // Greenish (even a grey sage): green above red. All of it warms a little; the greens go most of the way.
+          float g = clamp((diffuseColor.g - diffuseColor.r) * 8.0 + (diffuseColor.g - diffuseColor.b) * 2.0, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.28, 1.0, 0.7), (0.45 + 0.55 * g) * ${dry.toFixed(2)});
+        }`,
       );
   };
-  f.customProgramCacheKey = () => `af-fade-${m.type}-${half[0]}-${half[1]}`;
+  f.customProgramCacheKey = () => `af-fade-${m.type}-${half[0]}-${half[1]}-${dry}`;
   faded.set(key, f);
   return f;
 }
@@ -197,7 +214,7 @@ export class PropField {
           const am = AFRICA_MODELS[b.p.m];
           const fade = am?.hm !== undefined;
           for (const part of m.parts) {
-            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2]) : part.material);
+            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2], DRY[b.p.m] ?? DRY_DEFAULT) : part.material);
             _q.setFromAxisAngle(_up, b.p.rot);
             mesh.matrix.compose(_p.set(b.p.x, b.p.y, b.p.z), _q, _s.set(b.p.s, b.p.sy ?? b.p.s, b.p.s));
             mesh.matrixAutoUpdate = false;
