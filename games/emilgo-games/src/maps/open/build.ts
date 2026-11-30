@@ -170,6 +170,8 @@ const GRASS_K = GROUND_KINDS.indexOf("grass");
 const GROUND_REP = [7, 6, 4, 5, 6, 7, 6, 6];
 /** How much of each kind's own colour shows (the photo dirt and gravel are warm; a city's verges are grey). */
 const GROUND_SAT = [1, 0.45, 1, 1.05, 0.4, 1, 1, 1.4];
+/** v10: the Africa world's: laterite and bare earth keep their red-brown (no grey city verges there). */
+const GROUND_SAT_AFRICA = [1, 1.1, 1, 1.05, 0.9, 1, 1, 1.4];
 
 export interface WorldLibrary {
   /** v6 max (3.4): the scanned trees as impostors (impostors.ts), when they came. */
@@ -540,8 +542,8 @@ function* paintGround(L: OpenLayout, px: number, forMap: boolean, neutral = fals
     for (let x = -L.half; x < L.half; x += 3) {
       const kind = L.groundAt(x + 1.5, z + 1.5);
       if (kind === "asphalt" || kind === "laterite") continue;
-      if (neutral) g.fillStyle = rnd() < 0.5 ? "#848484" : "#7a7a7a";
-      else g.fillStyle = kind === "grass" ? (rnd() < 0.5 ? "#6c8248" : "#627a42") : kind === "paving" ? (rnd() < 0.5 ? "#a8a8a2" : "#9e9e98") : kind === "sand" ? "#c8b48c" : kind === "snow" ? "#e4e8ee" : rnd() < 0.5 ? "#857a6a" : "#7c7262";
+      // (Neutral: the photo textures carry the kinds; random squares here read as a chessboard from the air.)
+      if (neutral) continue; g.fillStyle = kind === "grass" ? (rnd() < 0.5 ? "#6c8248" : "#627a42") : kind === "paving" ? (rnd() < 0.5 ? "#a8a8a2" : "#9e9e98") : kind === "sand" ? "#c8b48c" : kind === "snow" ? "#e4e8ee" : rnd() < 0.5 ? "#857a6a" : "#7c7262";
       g.fillRect(x - 0.4, z - 0.4, 3.8, 3.8);
     }
     if (row % 10 === 9) yield;
@@ -753,7 +755,7 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
   const m = spec.pbr ? new MeshStandardMaterial({ map: macro, roughness: 0.93, alphaTest: 0.5 }) : new MeshLambertMaterial({ map: macro, alphaTest: 0.5 });
   const taps = spec.tier === 0 ? 1 : 4;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uKind: { value: kinds }, uGA: { value: atlas.a }, uGN: { value: atlas.n }, uHalf: { value: half }, uKN: { value: kpx }, uRep: { value: GROUND_REP }, uSat: { value: GROUND_SAT } });
+    Object.assign(sh.uniforms, { uKind: { value: kinds }, uGA: { value: atlas.a }, uGN: { value: atlas.n }, uHalf: { value: half }, uKN: { value: kpx }, uRep: { value: GROUND_REP }, uSat: { value: shaped ? GROUND_SAT_AFRICA : GROUND_SAT } });
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vGround;\nvarying vec3 vTN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvTN = normal;");
@@ -765,6 +767,9 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
         varying vec2 vGround;
         varying vec3 vTN;
         vec3 gN = vec3(0.0, 0.0, 1.0);
+        // v10: value noise to rag the kinds' edges (the kind map steps in squares).
+        float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gHash(i), gHash(i + vec2(1, 0)), f.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), f.x), f.y); }
         // v9 (row 17): a tile of the atlas at a repeat of its own (the rock's coarser grain).
         vec3 tileAt(int k, float rep) {
           vec2 w = vGround / rep;
@@ -790,12 +795,15 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
           vec3 acc = vec3(0.0); vec3 nacc = vec3(0.0);
           ${
             taps === 1
-              ? `{ int k = int(texture2D(uKind, kt).r * 255.0 / 30.0); vec2 dx, dy; vec2 uv = tileUv(k, dx, dy); acc = desat(textureGrad(uGA, uv, dx, dy).rgb, k); ${atlas.n ? "nacc = textureGrad(uGN, uv, dx, dy).xyz;" : ""} }`
-              : `vec2 f = kt * uKN - 0.5; vec2 i0 = floor(f); vec2 fw = fract(f);
+              ? `{ int k = int(texture2D(uKind, kt + (vec2(gNoise(vGround * 0.31), gNoise(vGround * 0.31 + 13.7)) - 0.5) * 3.2 / (2.0 * uHalf)).r * 255.0 / 30.0); vec2 dx, dy; vec2 uv = tileUv(k, dx, dy); acc = desat(textureGrad(uGA, uv, dx, dy).rgb, k); ${atlas.n ? "nacc = textureGrad(uGN, uv, dx, dy).xyz;" : ""} }`
+              : `// v10: the edges ragged by noise (±1.6 m) and blended over two texels, so no squares show from the air.
+                 vec2 wp = vGround * 0.31;
+                 vec2 warp = vec2(gNoise(wp) + 0.5 * gNoise(wp * 2.7 + 7.1), gNoise(wp + 13.7) + 0.5 * gNoise(wp * 2.7 - 3.3)) / 1.5 - 0.5;
+                 vec2 f = (kt * uKN + warp * 3.2 * uKN / (2.0 * uHalf)) * 0.5 - 0.5; vec2 i0 = floor(f); vec2 fw = smoothstep(0.0, 1.0, fract(f));
                  for (int j = 0; j < 4; j++) {
                    vec2 off = vec2(float(j - (j / 2) * 2), float(j / 2));
                    float w = (off.x > 0.5 ? fw.x : 1.0 - fw.x) * (off.y > 0.5 ? fw.y : 1.0 - fw.y);
-                   int k = int(texture2D(uKind, (i0 + off + 0.5) / uKN).r * 255.0 / 30.0);
+                   int k = int(texture2D(uKind, ((i0 + off) * 2.0 + 0.5) / uKN).r * 255.0 / 30.0);
                    vec2 dx, dy; vec2 uv = tileUv(k, dx, dy);
                    acc += desat(textureGrad(uGA, uv, dx, dy).rgb, k) * w;
                    ${atlas.n ? "nacc += textureGrad(uGN, uv, dx, dy).xyz * w;" : ""}
@@ -818,7 +826,12 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
               : ""
           }
           // The neutral picture (0.5 = as is) lightens and darkens: lines, wear, patches.
-          diffuseColor.rgb = acc * clamp(diffuseColor.rgb * 2.0, 0.0, 1.6);
+          ${
+            shaped
+              ? `// v10: the picture is sRGB, read back linear (0.5 grey → 0.21): undo that, so neutral really is "as is".
+          diffuseColor.rgb = acc * clamp(pow(diffuseColor.rgb, vec3(0.4545)) * 2.0, 0.0, 1.6);`
+              : "diffuseColor.rgb = acc * clamp(diffuseColor.rgb * 2.0, 0.0, 1.6);"
+          }
           gN = nacc * 2.0 - 1.0;
         }`,
       );
