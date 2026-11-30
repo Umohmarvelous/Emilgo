@@ -27,6 +27,7 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   Quaternion,
+  Vector2,
   Vector3,
   type Group,
   type Material,
@@ -156,22 +157,53 @@ export function farTuftGeometry(): BufferGeometry {
 }
 
 /**
- * v9: the wind every swaying thing shares (GLSL, needs `uTime`): a steady push along WIND_DIR, gusts that travel
- * across the ground as broad waves, and a quick flutter. `org` is the plant's root (world xz); returns the
- * horizontal bend at the tip, metres.
+ * v9: the wind every swaying thing shares (GLSL, needs `uTime` and the WIND_U uniforms): gusts that travel across
+ * the ground as broad waves, and a quick flutter. `org` is the plant's root (world xz); returns the horizontal bend
+ * at the tip, metres.
+ *
+ * v10 (row 7, the owner: "wind should blow randomly after some time of no wind ... in any direction randomly"):
+ * the wind has a clock (windStep): a calm spell of 18–40 s (a breath of breeze only), then a gust of 5–11 s from a
+ * new direction, rising, rolling and dying away. uWindDir is where it blows to, uGust 0 calm … 1 full gust.
  */
 export const WIND_DIR = [0.82, 0.57] as const;
+export const WIND_U = { uWindDir: { value: new Vector2(WIND_DIR[0], WIND_DIR[1]) }, uGust: { value: 0 } };
 export const WIND_GLSL = `
+uniform vec2 uWindDir; uniform float uGust;
 vec2 windBend(vec2 org, float t) {
-  vec2 dir = vec2(${WIND_DIR[0]}, ${WIND_DIR[1]});
+  vec2 dir = uWindDir;
   float wave = dot(org, dir) * 0.07 - t * 1.25;
-  float gust = 0.5 + 0.5 * sin(wave) * sin(wave * 0.37 + 1.3);
-  gust = gust * gust;
+  float roll = 0.5 + 0.5 * sin(wave) * sin(wave * 0.37 + 1.3);
+  roll = roll * roll;
+  float gust = uGust * (0.5 + 0.5 * roll);
   float flutter = sin(t * 5.3 + org.x * 1.7 + org.y * 2.3) * 0.25 + sin(t * 8.1 + org.y * 3.1) * 0.12;
   vec2 side = vec2(-dir.y, dir.x);
-  return dir * (0.05 + 0.22 * gust) + side * flutter * (0.04 + 0.06 * gust);
+  return dir * (0.03 + 0.32 * gust) + side * flutter * (0.025 + 0.08 * gust);
 }
 `;
+
+let windT = 0;
+let windK = 0;
+let windAt = 0;
+const windHash = (k: number, s: number) => {
+  let h = Math.imul(k + 1, 374761393) ^ Math.imul(s, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+const calmOf = (k: number) => 18 + 22 * windHash(k, 1);
+const gustOf = (k: number) => 5 + 6 * windHash(k, 2);
+/** Advance the wind's clock (once a frame, by the world): spell k is a calm then a gust. */
+export function windStep(dt: number): void {
+  windT += dt;
+  while (windT - windAt >= calmOf(windK) + gustOf(windK)) {
+    windAt += calmOf(windK) + gustOf(windK);
+    windK++;
+    const a = windHash(windK, 3) * Math.PI * 2;
+    WIND_U.uWindDir.value.set(Math.cos(a), Math.sin(a));
+  }
+  const g = windT - windAt - calmOf(windK);
+  const env = g <= 0 ? 0 : Math.min(1, g / 1.2) * Math.min(1, Math.max(0, (gustOf(windK) - g) / 2.2));
+  WIND_U.uGust.value = env * (0.8 + 0.2 * Math.sin(windT * 3.1));
+}
 
 /**
  * The blades' material: vertex colours, lit as the ground; v9.2: each blade sways on its own (its own direction,
@@ -182,6 +214,7 @@ export function grassMaterial(pbr: boolean, time: { value: number }, reach: numb
   const m = pbr ? new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.9 }) : new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
+    Object.assign(sh.uniforms, WIND_U);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nattribute float aTip;\nattribute float aSeed;" + WIND_GLSL).replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>

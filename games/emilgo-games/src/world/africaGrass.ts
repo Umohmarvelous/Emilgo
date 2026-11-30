@@ -21,7 +21,7 @@ import { AFRICA_MODELS } from "../content/africaModels";
 import type { Space } from "../game/core/space";
 import type { TierSpec } from "../graphics/tiers";
 import { biomeAt } from "../maps/open/africa";
-import { patchTint, WIND_GLSL } from "../maps/open/grass";
+import { patchTint, WIND_GLSL, WIND_U } from "../maps/open/grass";
 import type { OpenLayout } from "../maps/open/naija";
 import { patchField } from "../maps/open/patches";
 
@@ -87,6 +87,7 @@ export class AfricaGrass {
     const reach = this.reach;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = this.time;
+      Object.assign(sh.uniforms, WIND_U);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;" + WIND_GLSL).replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>

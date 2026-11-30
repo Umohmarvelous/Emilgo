@@ -40,6 +40,8 @@ import type { ZoneModule } from "../src/game/modules/zone";
 import type { ItemsModule } from "../src/game/modules/items";
 import { Sound } from "../src/audio/sound";
 import { SpidersView } from "../src/world/spidersView";
+import { Scenery } from "../src/world/scenery";
+import { WIND_U } from "../src/maps/open/grass";
 import { matchWorldOf } from "../src/maps/open/matchWorld";
 import { PlayHud } from "../src/ui/play";
 import { MatchScene } from "../src/world/matchScene";
@@ -212,6 +214,10 @@ hud.show(true);
 
 // play=1: the open world's HUD, its scene and its sounds.
 const sound = new Sound();
+// v10 (row 7): the moving scenery (smoke, flags, the litter and leaves on the wind); window.__wind the wind now.
+const scenery = new Scenery(layout, spec.tier);
+scene.add(scenery.group);
+(window as unknown as { __wind: typeof WIND_U }).__wind = WIND_U;
 const spidersView = match?.module("spiders") ? new SpidersView({ sound, tier: spec.tier, me: 0, arachnophobia: () => q.get("phobia") === "1" }) : null;
 if (spidersView) scene.add(spidersView.group);
 (window as unknown as { __spiders: unknown }).__spiders = spidersView;
@@ -367,6 +373,7 @@ function frame(now: number): void {
   // (With a fixed eye, the world updates for it alone: what's made round the camera, the grass, follows one camera.)
   if (!eye) world.update(dt, focus, camera.position);
   crowd.update(dt, people, camera.position);
+  scenery.update(dt, camera, world.fog.color, world.view);
   if (eye) {
     camera.position.set(eye[0], eye[1], eye[2]);
     camera.lookAt(eye[3], eye[4], eye[5]);

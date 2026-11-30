@@ -32,7 +32,7 @@ import {
 } from "three";
 
 import type { Emitter } from "../audio/world";
-import { WIND_DIR, WIND_GLSL } from "../maps/open/grass";
+import { WIND_DIR, WIND_GLSL, WIND_U } from "../maps/open/grass";
 import type { OpenLayout } from "../maps/open/naija";
 import { AFRICA_MODELS } from "../content/africaModels";
 import { coastDistance } from "../maps/open/africa";
@@ -80,7 +80,7 @@ function flagTexture(): CanvasTexture {
 
 /** Paper, plastic and leaves: four little pictures in a strip. */
 function litterTexture(): CanvasTexture {
-  return canvasTexture("litter-v9", 128, (g, s) => {
+  return canvasTexture("litter-v10", 128, (g, s) => {
     const w = s / 4;
     g.clearRect(0, 0, s, s);
     // Paper: a crumpled off-white sheet.
@@ -93,12 +93,34 @@ function litterTexture(): CanvasTexture {
     g.beginPath();
     g.ellipse(w * 1.5, 34, 12, 16, 0.3, 0, Math.PI * 2);
     g.fill();
-    // Two dry leaves.
-    for (const [k, c] of [[2, "#8a6a32"], [3, "#a0522d"]] as const) {
-      g.fillStyle = c;
+    // Two dry leaves (v10: a leaf's outline, shaded down its length, a midrib and veins, a stalk).
+    for (const [k, c0, c1] of [[2, "#9a7838", "#6e5226"], [3, "#b0603a", "#7a3a1e"]] as const) {
+      const cx = w * (k + 0.5);
+      g.save();
+      g.translate(cx, 32);
+      g.rotate(0.5);
+      const grd = g.createLinearGradient(0, -15, 0, 15);
+      grd.addColorStop(0, c0);
+      grd.addColorStop(1, c1);
+      g.fillStyle = grd;
       g.beginPath();
-      g.ellipse(w * (k + 0.5), 32, 7, 14, 0.6, 0, Math.PI * 2);
+      g.moveTo(0, -15);
+      g.bezierCurveTo(9, -9, 8, 8, 0, 14);
+      g.bezierCurveTo(-8, 8, -9, -9, 0, -15);
       g.fill();
+      g.strokeStyle = "rgba(60,38,18,0.75)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(0, -14);
+      g.lineTo(0, 18);
+      for (let v = -9; v <= 8; v += 4.5) {
+        g.moveTo(0, v);
+        g.lineTo(5, v - 4);
+        g.moveTo(0, v);
+        g.lineTo(-5, v - 4);
+      }
+      g.stroke();
+      g.restore();
     }
   }, false);
 }
@@ -124,6 +146,8 @@ export class Scenery {
   private readonly flagTime = { value: 0 };
   private readonly litter: InstancedMesh;
   private readonly bits: Litter[] = [];
+  /** How far round you the litter lies (a piece further off is laid down again near you). */
+  private readonly reach: number;
   private readonly ground: (x: number, z: number) => number;
 
   constructor(layout: OpenLayout, tier = 1) {
@@ -237,6 +261,7 @@ export class Scenery {
       const mat = new MeshLambertMaterial({ map: flagTexture(), side: DoubleSide });
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uTime = this.flagTime;
+        Object.assign(sh.uniforms, WIND_U);
         sh.vertexShader = sh.vertexShader
           .replace("#include <common>", `#include <common>\nuniform float uTime;\nattribute float aStrip;\n${WIND_GLSL}`)
           .replace(
@@ -275,7 +300,10 @@ export class Scenery {
     } else this.flags = null;
 
     // ── Litter on the wind round you ──
-    const n = tier === 0 ? 14 : tier === 1 ? 30 : 48;
+    // v10 (row 7): the Africa world's are dry leaves, more of them (the city keeps its paper and bags).
+    const leafy = !!layout.props?.length;
+    const n = leafy ? (tier === 0 ? 30 : tier === 1 ? 70 : 110) : tier === 0 ? 14 : tier === 1 ? 30 : 48;
+    this.reach = leafy ? 20 : 34;
     const lg = new PlaneGeometry(1, 1);
     const lmat = new MeshBasicMaterial({ map: litterTexture(), transparent: true, alphaTest: 0.3, side: DoubleSide });
     lmat.onBeforeCompile = (sh) => {
@@ -287,8 +315,9 @@ export class Scenery {
     this.litter = new InstancedMesh(lg, lmat, n);
     const kinds = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      kinds[i] = i % 4;
-      this.bits.push({ x: 0, z: 0, y: -999, vx: 0, vz: 0, spin: 0, a: Math.random() * 6.28, kind: i % 4, size: i % 4 === 1 ? 0.45 : 0.22 + Math.random() * 0.12 });
+      const kind = leafy ? 2 + (i % 2) : i % 4;
+      kinds[i] = kind;
+      this.bits.push({ x: 0, z: 0, y: -999, vx: 0, vz: 0, spin: 0, a: Math.random() * 6.28, kind, size: kind === 1 ? 0.45 : leafy ? 0.2 + Math.random() * 0.12 : 0.22 + Math.random() * 0.12 });
     }
     lg.setAttribute("aKind", new InstancedBufferAttribute(kinds, 1));
     this.litter.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -308,35 +337,52 @@ export class Scenery {
     if (cam) this.blow(dt, cam);
   }
 
-  /** The litter: blown along the wind (faster in the gusts), tumbling, hopping; one that's left behind comes back upwind. */
+  /**
+   * The litter (v10, row 7: "when wind blows it swims leafs around moving randomly in the direction of the wind ...
+   * the leafs remain where ever they are thrown"): still on the ground in the calm; in a gust each piece goes its own
+   * way round the wind's (its own lightness, a drift of its own), skipping and tumbling, then slides to a stop and
+   * lies where it landed. Only a piece you've left far behind is laid down again somewhere round you.
+   */
   private blow(dt: number, cam: Camera): void {
     const cx = cam.position.x;
     const cz = cam.position.z;
-    const gust = 0.5 + 0.5 * Math.sin(this.time * 0.9) * Math.sin(this.time * 0.37 + 1.3);
+    const gust = WIND_U.uGust.value;
+    const wd = WIND_U.uWindDir.value;
     for (let i = 0; i < this.bits.length; i++) {
       const b = this.bits[i];
       const dx = b.x - cx;
       const dz = b.z - cz;
-      if (b.y < -100 || dx * dx + dz * dz > 34 * 34) {
-        // Back in upwind of you, somewhere ahead of the wind.
+      if (b.y < -100 || dx * dx + dz * dz > this.reach * this.reach) {
         const a = Math.random() * Math.PI * 2;
-        const r = 8 + Math.random() * 24;
-        b.x = cx + Math.cos(a) * r - WIND_DIR[0] * 12;
-        b.z = cz + Math.sin(a) * r - WIND_DIR[1] * 12;
-        b.y = this.ground(b.x, b.z) + 0.05;
+        const r = 2 + Math.random() * (this.reach - 3);
+        b.x = cx + Math.cos(a) * r;
+        b.z = cz + Math.sin(a) * r;
         b.vx = b.vz = 0;
+        b.spin = 0.6 + Math.random() * 0.8;
       }
-      const push = (b.kind === 1 ? 2.6 : 1.6) * (0.35 + gust * 1.4);
-      b.vx += (WIND_DIR[0] * push - b.vx) * Math.min(1, dt * 1.5);
-      b.vz += (WIND_DIR[1] * push - b.vz) * Math.min(1, dt * 1.5);
+      if (gust > 0.04) {
+        const dev = (((i * 0.6180339) % 1) - 0.5) * 0.9 + Math.sin(this.time * 0.7 + i * 1.3) * 0.35;
+        const c = Math.cos(dev);
+        const sn = Math.sin(dev);
+        const push = (b.kind === 1 ? 2.2 : 1.2) * b.spin * gust;
+        b.vx += ((wd.x * c - wd.y * sn) * push - b.vx) * Math.min(1, dt * 1.8);
+        b.vz += ((wd.x * sn + wd.y * c) * push - b.vz) * Math.min(1, dt * 1.8);
+      } else {
+        // Sliding to a stop.
+        const f = Math.exp(-dt * 3.5);
+        b.vx *= f;
+        b.vz *= f;
+      }
       b.x += b.vx * dt;
       b.z += b.vz * dt;
-      const g = this.ground(b.x, b.z);
-      // Skipping along: up off the ground in the gusts, the plastic bag highest.
-      const hop = Math.abs(Math.sin(this.time * (2.2 + (i % 5) * 0.4) + i)) * gust * (b.kind === 1 ? 1.4 : 0.35);
-      b.y = g + 0.04 + hop;
-      b.a += dt * (1.5 + gust * 5) * (i % 2 ? 1 : -1);
-      _q.setFromEuler(_e.set(-Math.PI / 2 + Math.sin(b.a) * (0.4 + hop), b.a * 0.7, Math.cos(b.a * 1.3) * (0.3 + hop * 0.5)));
+      const sp = Math.hypot(b.vx, b.vz);
+      const moving = Math.min(1, sp / 1.5);
+      const hop = Math.abs(Math.sin(this.time * (2.2 + (i % 5) * 0.4) + i)) * moving * gust * (b.kind === 1 ? 1.4 : 0.5);
+      b.y = this.ground(b.x, b.z) + 0.02 + hop;
+      b.a += dt * sp * 2.2 * (i % 2 ? 1 : -1);
+      // Lying flat when still; tipping and tumbling as it goes.
+      const tilt = moving * (0.4 + hop);
+      _q.setFromEuler(_e.set(-Math.PI / 2 + Math.sin(b.a) * tilt, b.a * 0.7, Math.cos(b.a * 1.3) * tilt * 0.75));
       this.litter.setMatrixAt(i, _m.compose(_p.set(b.x, b.y, b.z), _q, _s.setScalar(b.size)));
     }
     this.litter.instanceMatrix.needsUpdate = true;

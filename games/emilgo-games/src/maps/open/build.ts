@@ -11,7 +11,7 @@
 import { EDGE_BAND } from "../../game/modules/edge";
 import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
-import { GrassField } from "./grass";
+import { GrassField, windStep } from "./grass";
 import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
 import { moonDir, nightSky } from "../../world/nightSky";
@@ -1712,6 +1712,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     pvs: { mean: sum / pvs.length, max, ms: pvsMs },
     update(dt, focus, cam) {
       uTime.value += dt;
+      windStep(dt);
       sky.update(dt, cam);
       grass?.update(cam);
       props?.update(cam);
