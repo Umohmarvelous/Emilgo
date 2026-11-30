@@ -55,6 +55,11 @@ export async function ktxFile(path: string, anisotropy = 4): Promise<Texture | n
   }
 }
 
+/** v10: the loader itself (the African set's GLBs carry KTX2 textures), or null when this phone has none. */
+export function ktx2Loader(): KTX2Loader | null {
+  return loader;
+}
+
 /** Can this phone take the library's KTX2 files at all (a renderer was given and it set up)? */
 export function ktxOn(): boolean {
   return !!loader;

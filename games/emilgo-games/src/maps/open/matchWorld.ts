@@ -3,6 +3,7 @@
 // Squad Rally's route and, for a mode on part of the world, its arena. Pure:
 // the server and the phones build the same one from the same layout.
 
+import { coastDistance } from "./africa";
 import { VEHICLES, ZIPS } from "../../config";
 import type { MatchWorld, Zip } from "../../game/core/match";
 import type { Space } from "../../game/core/space";
@@ -212,5 +213,7 @@ export function matchWorldOf(layout: OpenLayout, space: Space, map = layout.id):
   const court = layout.placements.find((p) => p.prefab === "courtyard");
   const rooms = court ? courtyardRooms(court) : [];
   const named = [...layout.landmarks.map((l) => ({ id: l.id, x: l.x, z: l.z, r: 18 })), ...layout.areas.map((a) => ({ id: a.id, x: a.x, z: a.z, r: a.r }))];
-  return { space, spawns, places, stash, route: NAIJA_ROUTE, roads, fuel: fuelStands(layout), generators, named, rooms, ...(arena ? { arena } : { zips: zipLines(layout, space), docks: boatDocks(layout, space) }) };
+  // v10: the Africa world's coast (the edge's band runs along it, out in the shallows).
+  const coast = layout.sea !== undefined ? coastDistance : undefined;
+  return { space, spawns, places, stash, route: NAIJA_ROUTE, roads, fuel: fuelStands(layout), generators, named, rooms, ...(coast ? { coast } : {}), ...(arena ? { arena } : { zips: zipLines(layout, space), docks: boatDocks(layout, space) }) };
 }

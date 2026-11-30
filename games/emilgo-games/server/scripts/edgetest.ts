@@ -7,7 +7,8 @@
 import { BUILTIN_MANIFEST } from "../../src/content/modes";
 import { Match, settingsOf } from "../../src/game/core/match";
 import type { MatchEvent } from "../../src/game/core/module";
-import { EDGE_BAND, type EdgeModule } from "../../src/game/modules/edge";
+import { EDGE_BAND, SEA_WADE, type EdgeModule } from "../../src/game/modules/edge";
+import { coastDistance, geo } from "../../src/maps/open/africa";
 import { buildMaxWorld, MAX_HALF } from "../../src/maps/open/max";
 import { matchWorldOf } from "../../src/maps/open/matchWorld";
 import { buildNaijaWorld, layoutSpace } from "../../src/maps/open/naija";
@@ -21,7 +22,9 @@ function check(ok: boolean, label: string): void {
 const DT = 1 / 60;
 const L = buildMaxWorld();
 const space = layoutSpace(L);
-const world = matchWorldOf(L, space, "max-world");
+const africa = matchWorldOf(L, space, "max-world");
+// The bounds' band on its own (Africa's coast never comes near the square's edge: its own band is the sea's, below).
+const world = { ...africa, coast: undefined };
 const def = BUILTIN_MANIFEST.modes.find((m) => m.id === "max-royale")!;
 function newMatch(): Match {
   const s = settingsOf(def);
@@ -90,6 +93,35 @@ console.log("the band:");
       check(furthest < MAX_HALF, `running at the edge: never past it (furthest ${furthest.toFixed(1)} of ${MAX_HALF})`);
     }
   }
+}
+
+console.log("the sea (v10, the Africa world):");
+{
+  const s0 = settingsOf(def);
+  s0.time = 900;
+  const m = new Match({ seed: 7, world: africa, settings: s0, countdown: 0.1, contestants: Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, bot: false, squad: i })) });
+  while (m.phase !== "play") m.step(DT);
+  const e = m.module<EdgeModule>("edge")!;
+  const c = m.get("p0")!;
+  // West from Dakar: the shore, then the Atlantic.
+  const [dx, dz] = geo(14.7, -17.2);
+  let shore = dx;
+  while (coastDistance(shore, dz) > 0 && shore > -MAX_HALF + 60) shore -= 1;
+  const put = (x: number) => {
+    c.x = x;
+    c.z = dz;
+    c.h = space.floorAt(x, dz, 5).h;
+    e.until[c.index] = -1;
+  };
+  put(shore - SEA_WADE * 0.5);
+  const ev = run(m, 0.3);
+  check(!ev.some((x) => x.type === "edge" && x.id === "p0"), `wading ${(SEA_WADE * 0.5).toFixed(0)} m out: no countdown`);
+  put(shore - SEA_WADE - 6);
+  const ev2 = run(m, 0.3);
+  check(ev2.some((x) => x.type === "edge" && x.id === "p0" && x.until > 0), `${SEA_WADE + 6} m out to sea: the countdown starts`);
+  const ev3 = run(m, EDGE_BAND.grace);
+  const back = ev3.find((x) => x.type === "edge" && x.id === "p0" && x.x !== undefined);
+  check(!!back && coastDistance(c.x, c.z) > 0 && m.reach.at(c.x, c.z) && e.depth(m, c.x, c.z) >= EDGE_BAND.band, `at zero: put back on the land, out of the band (${coastDistance(c.x, c.z).toFixed(0)} m inland)`);
 }
 
 console.log("the city keeps its walls; the phone's copy:");

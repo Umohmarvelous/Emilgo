@@ -128,7 +128,7 @@ const BLOCK = 8;
 
 // ── Noise: gradient noise on an integer lattice, hashed (deterministic everywhere) ──
 
-function hash(ix: number, iz: number, seed: number): number {
+export function hash(ix: number, iz: number, seed: number): number {
   let h = (Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iz, 0x165667b1) ^ Math.imul(seed, 0x9e3779b1)) | 0;
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
@@ -139,7 +139,7 @@ const GX = [1, -1, 0, 0, 0.7071, -0.7071, 0.7071, -0.7071];
 const GZ = [0, 0, 1, -1, 0.7071, 0.7071, -0.7071, -0.7071];
 
 /** Gradient noise, about −1 … 1. */
-function noise(x: number, z: number, seed: number): number {
+export function noise(x: number, z: number, seed: number): number {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
   const fx = x - ix;
@@ -158,7 +158,7 @@ function noise(x: number, z: number, seed: number): number {
 }
 
 /** Fractal noise: octaves, each twice as fine and half as strong. */
-function fbm(x: number, z: number, seed: number, oct: number): number {
+export function fbm(x: number, z: number, seed: number, oct: number): number {
   let s = 0;
   let amp = 1;
   let norm = 0;
@@ -173,7 +173,7 @@ function fbm(x: number, z: number, seed: number, oct: number): number {
 }
 
 /** Ridged noise, 0 … 1: sharp crests (peaks, ridges). */
-function ridged(x: number, z: number, seed: number, oct: number): number {
+export function ridged(x: number, z: number, seed: number, oct: number): number {
   let s = 0;
   let amp = 1;
   let norm = 0;
@@ -188,7 +188,7 @@ function ridged(x: number, z: number, seed: number, oct: number): number {
   return s / norm;
 }
 
-const smooth = (e0: number, e1: number, x: number): number => {
+export const smooth = (e0: number, e1: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 };

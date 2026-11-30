@@ -84,6 +84,11 @@ export interface MatchWorld {
   readonly generators?: readonly { x: number; z: number }[];
   /** Rooftop zip-lines (§10.21): from a roof (x0, z0 on a roof at `roof`; cable height h0) down to the street (x1, z1, h1). One way. */
   readonly zips?: readonly Zip[];
+  /**
+   * v10: how far (m) x, z is inside the land: negative out at sea (the Africa world). The edge's band starts this far
+   * out from the shore (you may wade the shallows); absent: no coast.
+   */
+  readonly coast?: (x: number, z: number) => number;
   /** A mode played on part of the world (the Flag Duel): that circle is the zone's first. */
   readonly arena?: { x: number; z: number; r: number };
   /**

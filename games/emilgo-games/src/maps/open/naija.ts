@@ -128,6 +128,22 @@ export interface OpenLayout {
   groundAt(x: number, z: number): GroundKind;
   /** v9 (row 17): the ground's shape (the big world's hills); absent: level at 0. */
   terrain?: Terrain;
+  /** v10: the African set's models standing in the world (assets/africa.ts draws them; their solids are in `solids`). */
+  props?: Prop[];
+  /** v10: the sea's level: water wherever the ground is below it (one sheet), and no fields drawn past the edge. */
+  sea?: number;
+}
+
+/** v10: one of the African set's models (content/africaModels.ts) where it stands: its foot at y, turned, scaled. */
+export interface Prop {
+  m: string;
+  x: number;
+  y: number;
+  z: number;
+  rot: number;
+  s: number;
+  /** Its height scaled by this instead (a mountain raised to its real place among the peaks). */
+  sy?: number;
 }
 
 export const SURFACE_OF: Record<GroundKind, Surface> = {

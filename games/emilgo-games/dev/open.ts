@@ -104,6 +104,7 @@ const scene = new Scene();
 scene.fog = world.fog;
 scene.background = world.clear;
 scene.add(world.group);
+(window as unknown as { __world: typeof world }).__world = world;
 if (boardView) scene.add(boardView.group);
 
 // The film look (graphics/grade.ts): Naija World's Harmattan grade on every tier.

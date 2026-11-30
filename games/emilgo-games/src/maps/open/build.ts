@@ -12,6 +12,9 @@ import { EDGE_BAND } from "../../game/modules/edge";
 import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
+import { PropField } from "../../world/africaProps";
+import { seaMesh } from "../../world/sea";
+import { coastDistance } from "./africa";
 import { terrainGroup } from "./terrainMesh";
 import { patchField } from "./patches";
 import { impostorMesh, loadImpostors, speciesOf, type ImpostorSet, type Species } from "./impostors";
@@ -1233,6 +1236,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const space = layoutSpace(L);
   // v6 max (3.3/3.4): grass tufts round the camera, Medium and up (grass.ts: made as the camera comes near).
   const grass = spec.tier >= 1 ? new GrassField(L, space, spec, uTime, group) : null;
+  // v10: the Africa world's models, streamed in by distance (world/africaProps.ts).
+  const props = L.props?.length ? new PropField(L.props, L.half, spec, group, view) : null;
 
   // ── Light (v4 rework): with the HDR sky, a clear afternoon whose haze is its horizon; without it, the old warm haze. ──
   const photo = lib?.sky ?? null;
@@ -1425,6 +1430,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     }
     // Beyond: fields to the haze (v4 rework: no red earth), and a ragged line of trees.
     // Four strips round the wall, none under the city: the drains and the river show their own floors.
+    // (v10: a world with a sea has the sea past its edge instead.)
+    if (L.sea === undefined) {
     const fk = new PrefabKit(13);
     fk.scratch = emptyChunk();
     const F = 700;
@@ -1451,6 +1458,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     const beyond = new Mesh(merge(fk.scratch.mass), new MeshLambertMaterial({ vertexColors: true }));
     beyond.receiveShadow = false;
     group.add(beyond);
+    }
   }
 
   // The river's water, one plane per stretch.
@@ -1500,6 +1508,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     m.renderOrder = 2;
     water.add(m);
   }
+  // v10: the sea, the lakes and the rivers of the Africa world: one sheet at the sea's level.
+  if (L.sea !== undefined && L.terrain) water.add(seaMesh(L.terrain, L.sea, (x, z) => Math.min(1, Math.max(0, coastDistance(x, z) / 8)), view, uTime, haze, sunDir, spec.tier > 0));
   group.add(water);
 
   // Merge each cell into its LOD and its atlas, foliage and glow draws.
@@ -1782,6 +1792,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       uTime.value += dt;
       sky.update(dt, cam);
       grass?.update(cam);
+      props?.update(cam);
       const here = cellIndex(cam.x, cam.z);
       const usePvs = cam.y < PVS_EYE;
       drawn = 0;
@@ -1819,6 +1830,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     },
     dispose() {
       grass?.dispose();
+      props?.dispose();
       sky.dispose();
       gtex.dispose();
       group.traverse((o) => (o as Mesh).geometry?.dispose?.());

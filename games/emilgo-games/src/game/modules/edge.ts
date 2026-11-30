@@ -1,6 +1,7 @@
 // v10 (row 5, the owner: no walls at the world's edge; "a warning ribbon like CODM"): the restricted band.
 //
-// The last EDGE_BAND.band metres inside the big world's bounds are the restricted area. Step into it and a
+// The last EDGE_BAND.band metres inside the big world's bounds are the restricted area (v10: and on the Africa
+// world, the sea more than SEA_WADE m out from the shore). Step into it and a
 // countdown starts (EDGE_BAND.grace seconds, the ribbon on your screen, the arrows pointing back); still in it at
 // zero and the server puts you back inside, on open ground, EDGE_BAND.back metres in from the band. The world's
 // last metre is an invisible limit nobody passes (the edge's solids, drawn as nothing but dust). Only the big world
@@ -11,6 +12,8 @@ import type { Match } from "../core/match";
 import type { MatchEvent, RuleModule } from "../core/module";
 
 export const EDGE_BAND = { band: 45, grace: 5, back: 12, minHalf: 600 } as const;
+/** v10: how far past the shore (m) you may wade before the band starts (the Africa world's sea). */
+export const SEA_WADE = 10;
 
 export class EdgeModule implements RuleModule {
   readonly id = "edge" as const;
@@ -32,10 +35,25 @@ export class EdgeModule implements RuleModule {
     const dr = b.x1 - x;
     const dn = z - b.z0;
     const ds = b.z1 - z;
-    const d = Math.min(dl, dr, dn, ds);
+    let d = Math.min(dl, dr, dn, ds);
     if (out) {
       out.x = d === dl ? 1 : d === dr ? -1 : 0;
       out.z = out.x !== 0 ? 0 : d === dn ? 1 : -1;
+    }
+    // v10: out to sea, the band starts SEA_WADE m past the shore; the way back is up the coast's slope.
+    const coast = m.world.coast;
+    if (coast) {
+      const c = coast(x, z) + SEA_WADE + EDGE_BAND.band;
+      if (c < d) {
+        d = c;
+        if (out) {
+          const gx = coast(x + 4, z) - coast(x - 4, z);
+          const gz = coast(x, z + 4) - coast(x, z - 4);
+          const l = Math.hypot(gx, gz) || 1;
+          out.x = gx / l;
+          out.z = gz / l;
+        }
+      }
     }
     return d;
   }
@@ -70,11 +88,11 @@ export class EdgeModule implements RuleModule {
       const d = this.depth(m, c.x, c.z);
       let x = c.x;
       let z = c.z;
-      for (let k = 0; k < 12; k++) {
+      for (let k = 0; k < 40; k++) {
         const go = EDGE_BAND.band - d + EDGE_BAND.back + k * 6;
         x = c.x + _in.x * go;
         z = c.z + _in.z * go;
-        if (m.reach.at(x, z)) break;
+        if (m.reach.at(x, z) && this.depth(m, x, z) >= EDGE_BAND.band + 4) break;
       }
       c.x = x;
       c.z = z;
