@@ -3,12 +3,19 @@
 // skirt as physics-style chains, weapon and IK sockets — skins the sculpt to it, then poses her out
 // of the archer stance into a standing rest pose that matches the game's (arms hanging, palms in,
 // facing +z), so the game's motion-captured clips drive her core bones directly.
-//   tsx tools/operator/rig.ts [hero|lod0|lod1]  → dev/operator/out/archer-rig-<lod>.json
+// The bones and weights are worked out on the 120k lobby mesh, then carried over to the mesh being
+// rigged (closest point on the lobby surface), so every detail level shares one skin.
+//   tsx tools/operator/rig.ts [full|hero|lod0|lod1]  → dev/operator/out/archer-rig-<lod>.json
 import { readFileSync, writeFileSync } from "node:fs";
 import { PROPORTIONS, restPositions, type BoneName } from "../../src/world/human/skeleton";
 import { GUESS, type V } from "./rigfit";
+import { loadLod, neighbours, thickness, wrapBind, wrapApply, bvhOf } from "./mesh";
+import { Vector3 } from "three";
+import { drape } from "./drape";
+import { fillHole } from "./fill";
+import { writeRig } from "./rigpack";
 
-const LOD = process.argv[2] ?? "hero";
+const LOD = process.argv[2] ?? "full";
 const J0 = JSON.parse(readFileSync("dev/operator/rig/joints.json", "utf8")) as Record<string, V>;
 const J: Record<string, V> = { ...GUESS, ...J0 };
 
@@ -43,10 +50,10 @@ function axisAngle(a: V, t: number): M3 {
 }
 
 // ── The mesh ─────────────────────────────────────────────────────────────────
-const MJ = JSON.parse(readFileSync(`dev/operator/out/archer-${LOD}.json`, "utf8"));
-const P = new Float32Array(Uint8Array.from(Buffer.from(MJ.pos, "base64")).buffer);
-const IDX = new Uint32Array(Uint8Array.from(Buffer.from(MJ.idx, "base64")).buffer);
-const NV = P.length / 3;
+const MJ = JSON.parse(readFileSync("dev/operator/out/archer-hero.json", "utf8"));
+let P = new Float32Array(Uint8Array.from(Buffer.from(MJ.pos, "base64")).buffer);
+let IDX = new Uint32Array(Uint8Array.from(Buffer.from(MJ.idx, "base64")).buffer);
+let NV = P.length / 3;
 const vp = (i: number): V => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
 const nbr: number[][] = Array.from({ length: NV }, () => []);
 for (let t = 0; t < IDX.length; t += 3) for (let k = 0; k < 3; k++) { const a = IDX[t + k], b = IDX[t + ((k + 1) % 3)]; nbr[a].push(b); nbr[b].push(a); }
@@ -132,6 +139,47 @@ for (const s of ["l", "r"]) {
   B(`ball_${s}`, `foot_${s}`, Bl, { r: 0.04, tail: To });
 }
 
+// ── The sculpt's parts (tools/operator/seg.ts on the full mesh), carried to this mesh ──────────
+const SEG = JSON.parse(readFileSync("dev/operator/out/archer-seg-lab.json", "utf8")) as { labels: string[]; lab: string };
+const L = Object.fromEntries(SEG.labels.map((n, i) => [n, i])) as Record<string, number>;
+const FULL = await loadLod("full");
+const FULL_LAB = Uint8Array.from(Buffer.from(SEG.lab, "base64"));
+let LAB = new Uint8Array(NV);
+{
+  const bvh = bvhOf(FULL.P, FULL.I), hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, v = new Vector3();
+  for (let i = 0; i < NV; i++) {
+    v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+    bvh.closestPointToPoint(v, hit as never);
+    const f = hit.faceIndex;
+    let best = FULL.I[f * 3], bd = 1e9;
+    for (let k = 0; k < 3; k++) { const c = FULL.I[f * 3 + k], d = Math.hypot(FULL.P[c * 3] - hit.point.x, FULL.P[c * 3 + 1] - hit.point.y, FULL.P[c * 3 + 2] - hit.point.z); if (d < bd) { bd = d; best = c; } }
+    LAB[i] = FULL_LAB[best];
+  }
+}
+// what moves free: the dreads (not the cornrows on her scalp) and, below the belt, the skirt, the
+// sash's tails and the bead strands
+const hangs = (lab: number, p: V) =>
+  lab === L.hair ? len(sub(p, [J.head[0], J.head[1] + 0.07, J.head[2]])) > 0.15
+  : (lab === L.skirt || lab === L.sash || lab === L.beads) && p[1] < Number(process.env.BELT_Y ?? 0.86);
+
+// ── How thick the sculpt is at each vertex (a ray straight in, to the far side) ────────────────
+// Dreads, beads, tassels and skirt flaps are thin; limbs and torso are thick. The hair and cloth
+// regions grow from sure seeds along thin geometry only, so a dread lying on the shoulder or a bead
+// strand hanging by the thigh is still hair or cloth, and the growth stops where it meets a limb.
+const THICK = thickness(P, IDX);
+function grow(region: Uint8Array, ok: (i: number) => boolean): number {
+  const queue: number[] = [];
+  for (let i = 0; i < NV; i++) if (region[i]) queue.push(i);
+  let added = 0;
+  for (let h = 0; h < queue.length; h++) for (const j of nbr[queue[h]]) {
+    if (region[j] || !ok(j)) continue;
+    region[j] = 1;
+    added++;
+    queue.push(j);
+  }
+  return added;
+}
+
 // ── Hair: the ponytail, its dreads in five chains ────────────────────────────
 const tie: V = [J.head[0] - 0.005, J.headTop[1] - 0.02, J.head[2] - 0.08];
 const ponyPath: V[] = [tie, [-0.18, 1.6, -0.25], [-0.3, 1.5, -0.4], [-0.42, 1.38, -0.5], [-0.5, 1.25, -0.57]];
@@ -150,16 +198,9 @@ function pathDist(p: V, path: V[]): [number, number] { // distance, arc length
   }
   return [best, s];
 }
-const isHair = new Uint8Array(NV);
-for (let i = 0; i < NV; i++) {
-  const p = vp(i);
-  if (p[1] < 1.08) continue;
-  const dHead = len(sub(p, hc));
-  const [dp] = pathDist(p, ponyPath);
-  const dArmR = Math.min(segDist(p, J.upperarm_r, J.lowerarm_r)[0] - 0.065, segDist(p, J.lowerarm_r, J.hand_r)[0] - 0.05);
-  if (dArmR < 0.01) continue;
-  if ((dp < Number(process.env.HAIR_R ?? 0.24) && dHead > 0.105) || (dHead > 0.1 && p[1] > J.headTop[1] - 0.08)) isHair[i] = 1;
-}
+let isHair = new Uint8Array(NV);
+for (let i = 0; i < NV; i++) if (LAB[i] === L.hair && hangs(LAB[i], vp(i))) isHair[i] = 1;
+const hairGrown = 0;
 // five dread chains: hair points grouped by angle round the ponytail's mid axis, joints at the
 // mean of each group's points in steps along the path
 const ponyAxis = nrm(sub(ponyPath[4], ponyPath[1]));
@@ -168,11 +209,51 @@ const NCH = 5, NSEG = 5;
 let ponyLen = 0;
 for (let i = 0; i < ponyPath.length - 1; i++) ponyLen += len(sub(ponyPath[i + 1], ponyPath[i]));
 B("hair_root", "head", tie, { r: 0.05, kind: "hair" });
+// how far along the hair each hair vertex is from where it leaves the scalp, walking over the hair
+// only (Dijkstra): a dread's tip is far along it wherever it happens to lie, even on her shoulder
+const hairS = new Float32Array(NV).fill(Infinity);
+{
+  const heap: [number, number][] = [];
+  const push = (d: number, i: number) => {
+    heap.push([d, i]);
+    for (let k = heap.length - 1; k > 0;) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; }
+  };
+  const pop = (): [number, number] => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let k = 0; ;) {
+        const l = 2 * k + 1, r = l + 1;
+        let m = k;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === k) break;
+        [heap[m], heap[k]] = [heap[k], heap[m]]; k = m;
+      }
+    }
+    return top;
+  };
+  for (let i = 0; i < NV; i++) if (isHair[i] && nbr[i].some((j) => !isHair[j] && len(sub(vp(j), hc)) < 0.16)) { hairS[i] = 0; push(0, i); }
+  while (heap.length) {
+    const [d, i] = pop();
+    if (d > hairS[i]) continue;
+    for (const j of nbr[i]) {
+      if (!isHair[j]) continue;
+      const nd = d + len(sub(vp(i), vp(j)));
+      if (nd < hairS[j]) { hairS[j] = nd; push(nd, j); }
+    }
+  }
+  // hair not joined to the scalp (a loose piece): its distance along the ponytail's path
+  for (let i = 0; i < NV; i++) if (isHair[i] && !Number.isFinite(hairS[i])) hairS[i] = pathDist(vp(i), ponyPath)[1];
+}
+const hairSorted = Array.from(hairS.filter((x, i) => isHair[i])).sort((a, b) => a - b);
+const hairLen = hairSorted[Math.floor(hairSorted.length * 0.97)];
+console.log(`hair: ${(hairLen * 100).toFixed(0)} cm from the scalp to the dread tips (97th percentile)`);
 const hairSum = Array.from({ length: NCH }, () => Array.from({ length: NSEG + 1 }, () => [0, 0, 0, 0]));
 for (let i = 0; i < NV; i++) {
   if (!isHair[i]) continue;
   const p = vp(i);
-  const [, s] = pathDist(p, ponyPath);
+  const s = (hairS[i] / hairLen) * ponyLen;
   const q = sub(p, tie);
   const ang = Math.atan2(dot(q, ref2), dot(q, ref));
   const ch = Math.min(NCH - 1, Math.floor(((ang + Math.PI) / (2 * Math.PI)) * NCH));
@@ -194,18 +275,13 @@ for (let c = 0; c < NCH; c++) {
 }
 
 // ── Skirt: the free cloth (away from the legs) in eight chains round the hips ─
-const isCloth = new Uint8Array(NV);
+let isCloth = new Uint8Array(NV);
 const clothAxis = J.pelvis;
 const legD = (p: V) => Math.min(
   ...["l", "r"].flatMap((s) => [segDist(p, J[`thigh_${s}`], J[`calf_${s}`])[0] - 0.09, segDist(p, J[`calf_${s}`], J[`foot_${s}`])[0] - 0.07]),
 );
-for (let i = 0; i < NV; i++) {
-  const p = vp(i);
-  if (p[1] > 0.93 || p[1] < 0.05) continue;
-  const armD = Math.min(...["l", "r"].flatMap((s) => [segDist(p, J[`upperarm_${s}`], J[`lowerarm_${s}`])[0] - 0.07, segDist(p, J[`lowerarm_${s}`], J[`hand_${s}`])[0] - 0.06, segDist(p, J[`hand_${s}`], J[`handTip_${s}`])[0] - 0.07]));
-  if (armD < 0.02) continue;
-  if (legD(p) > 0.025 && len(sub([p[0], 0, p[2]], [clothAxis[0], 0, clothAxis[2]])) > 0.1) isCloth[i] = 1;
-}
+for (let i = 0; i < NV; i++) if (LAB[i] !== L.hair && hangs(LAB[i], vp(i))) isCloth[i] = 1;
+const clothGrown = 0;
 const NSK = 8, KSK = 4;
 const skirt = Array.from({ length: NSK }, () => [] as V[]);
 for (let i = 0; i < NV; i++) {
@@ -257,7 +333,7 @@ for (const b of bones) {
   b.tail = c ? c.pos : add(b.pos, [0, 0.03, 0]);
 }
 console.log(`bones: ${bones.length} (${bones.filter((b) => b.deform).length} deforming); kinds:`, Object.entries(bones.reduce((a, b) => ({ ...a, [b.kind]: (a[b.kind] ?? 0) + 1 }), {} as Record<string, number>)).map(([k, n]) => `${k} ${n}`).join(", "));
-console.log(`hair verts ${isHair.reduce((a, b) => a + b, 0)}, cloth verts ${isCloth.reduce((a, b) => a + b, 0)}, skirt chains ${skirtChains.length}`);
+console.log(`hair verts ${isHair.reduce((a, b) => a + b, 0)} (${hairGrown} grown along thin dreads), cloth verts ${isCloth.reduce((a, b) => a + b, 0)} (${clothGrown} grown), skirt chains ${skirtChains.length}`);
 
 // ── Skin weights ─────────────────────────────────────────────────────────────
 // each vertex scores every allowed bone by its distance to the bone's segment over the bone's radius;
@@ -286,6 +362,28 @@ for (let i = 0; i < NV; i++) {
   for (const [s, bi] of sc.slice(0, 4)) if (s < s0 * 1.25 + 0.05) W[i * bones.length + bi] = Math.exp(-(s - s0) * 6);
 }
 const NB = bones.length;
+// hair: by how far along the hair, not by distance — the link over that stretch, blending into the
+// next at its ends; the first 3 cm on the head. The chain (round the ponytail) by the nearest one.
+for (let i = 0; i < NV; i++) {
+  if (!isHair[i]) continue;
+  const o = i * NB;
+  // each chain's share: by how near its links pass (soft, 4 cm), so chains blend where they meet
+  const share: number[] = [];
+  for (let c = 1; c <= NCH; c++) {
+    let best = 1e9;
+    for (let k = 1; k <= NSEG; k++) { const b = bones[BI[`hair_${c}_${k}`]]; best = Math.min(best, segDist(vp(i), b.pos, b.tail!)[0]); }
+    share.push(Math.exp(-((best / 0.04) ** 2)));
+  }
+  const top2 = share.map((x, c) => [x, c]).sort((a, b) => b[0] - a[0]).slice(0, 2);
+  const ssum = top2.reduce((a, x) => a + x[0], 0) || 1;
+  for (let b = 0; b < NB; b++) W[o + b] = 0;
+  const u = Math.min(1, hairS[i] / hairLen) * NSEG, root = Math.max(0, 1 - hairS[i] / 0.03);
+  for (const [sh, c] of top2) for (let k = 1; k <= NSEG; k++) {
+    const t = k === NSEG && u > NSEG - 0.5 ? 1 : Math.max(0, 1 - Math.abs(u - (k - 0.5)));
+    W[o + BI[`hair_${c + 1}_${k}`]] += t * (1 - root) * (sh / ssum);
+  }
+  W[o + BI.head] = root;
+}
 const tmp = new Float32Array(NV * NB);
 for (let it = 0; it < 6; it++) {
   for (let i = 0; i < NV; i++) {
@@ -298,7 +396,87 @@ for (let it = 0; it < 6; it++) {
   }
   W.set(tmp);
 }
-const skinI = new Uint16Array(NV * 4), skinW = new Float32Array(NV * 4);
+// The dagger at her back and the sheath on her hip are rigid, carried by the pelvis.
+for (let i = 0; i < NV; i++) if (LAB[i] === L.blade || LAB[i] === L.sheath) { const o = i * NB; for (let b = 0; b < NB; b++) W[o + b] = 0; W[o + BI.pelvis] = 1; }
+// Elbows and knees: a folded limb's two halves touch (the drawing arm's forearm lies against its
+// biceps), so distance alone hands one half's skin to the other's bone, which tears when the limb
+// straightens. Near each of these joints the split is the plane through the hinge that bisects the
+// two bones: one side to the upper bone (and its twists), the other to the lower, 1.5 cm blend.
+{
+  const JOINTS: [string, string, string, string[], string[]][] = ["l", "r"].flatMap((s) => [
+    [`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, [`upperarm_${s}`, `upperarm_twist_01_${s}`, `upperarm_twist_02_${s}`], [`lowerarm_${s}`, `lowerarm_twist_01_${s}`, `lowerarm_twist_02_${s}`]],
+    [`thigh_${s}`, `calf_${s}`, `foot_${s}`, [`thigh_${s}`, `thigh_twist_01_${s}`], [`calf_${s}`, `calf_twist_01_${s}`]],
+  ] as [string, string, string, string[], string[]][]);
+  let moved = 0;
+  for (const [a, m, z, upN, loN] of JOINTS) {
+    const A = J[a], E = J[m], Z = J[z];
+    const toA = nrm(sub(A, E)), toZ = nrm(sub(Z, E));
+    const sep = nrm(sub(toZ, toA)); // positive on the lower bone's side
+    const reach = 0.6 * Math.min(len(sub(A, E)), len(sub(Z, E)));
+    const up = upN.map((n) => BI[n]), lo = loN.map((n) => BI[n]), fam = new Set([...up, ...lo]);
+    for (let i = 0; i < NV; i++) {
+      if (isHair[i] || isCloth[i]) continue;
+      const p = vp(i);
+      if (len(sub(p, E)) > reach) continue;
+      const o = i * NB;
+      let famW = 0, upW = 0, loW = 0;
+      for (const b of fam) famW += W[o + b];
+      let tot = 0;
+      for (let b = 0; b < NB; b++) tot += W[o + b];
+      if (famW < 0.5 * tot) continue; // not this limb's skin
+      for (const b of up) upW += W[o + b];
+      for (const b of lo) loW += W[o + b];
+      const t = Math.min(1, Math.max(0, (dot(sub(p, E), sep) + 0.015) / 0.03)), lf = t * t * (3 - 2 * t);
+      // the new split, each side shared among its bones as before (or all on the main bone)
+      for (const b of up) W[o + b] = upW > 1e-6 ? (W[o + b] / upW) * famW * (1 - lf) : b === up[0] ? famW * (1 - lf) : 0;
+      for (const b of lo) W[o + b] = loW > 1e-6 ? (W[o + b] / loW) * famW * lf : b === lo[0] ? famW * lf : 0;
+      moved++;
+    }
+  }
+  console.log(`elbows and knees split at their bisecting planes: ${moved} vertices`);
+}
+// The head is one rigid piece above a cut along the jaw line: from the nape, 3.5 cm under the head
+// joint, down to under the chin (in the head's own forward direction), blending into the neck over
+// the next 2 cm below it. The jaw keeps no skin (the sculpt's mouth is closed).
+{
+  const hb = BI.head, jb = BI.jaw;
+  for (let i = 0; i < NV; i++) {
+    const p = vp(i);
+    if (isHair[i] || len(sub(p, hc)) > 0.2) continue;
+    const q = sub(p, J.head), f = dot(q, headFace), v = q[1];
+    const cut = -0.035 - 0.54 * (f + 0.07);
+    const h = Math.min(1, Math.max(0, (v - (cut - 0.02)) / 0.03));
+    const o = i * NB;
+    const hs = h * h * (3 - 2 * h);
+    W[o + hb] += W[o + jb];
+    W[o + jb] = 0;
+    for (let b = 0; b < NB; b++) W[o + b] *= 1 - hs;
+    W[o + hb] += hs;
+  }
+}
+// Cloth near a thigh follows it in part (as game skirts do), so a flap lying on the thigh moves
+// with it instead of letting the leg through: up to 70% at the thigh, none 7 cm away, and only
+// above the knee (below it a flap would swing round with the shin).
+{
+  const legBones = ["thigh_l", "thigh_r"];
+  for (let i = 0; i < NV; i++) {
+    if (!isCloth[i]) continue;
+    const p = vp(i);
+    let best = 1e9, lb = "";
+    for (const n of legBones) {
+      const s = n.endsWith("_l") ? "l" : "r", r = n.startsWith("thigh") ? 0.09 : 0.07;
+      const d = n.startsWith("thigh") ? segDist(p, J[`thigh_${s}`], J[`calf_${s}`])[0] - r : segDist(p, J[`calf_${s}`], J[`foot_${s}`])[0] - r;
+      if (d < best) { best = d; lb = n; }
+    }
+    const s = lb.endsWith("_l") ? "l" : "r", knee = segDist(p, J[`thigh_${s}`], J[`calf_${s}`])[1];
+    const inf = 0.7 * Math.min(1, Math.max(0, 1 - best / Number(process.env.LEG_REACH ?? 0.07))) * Math.min(1, Math.max(0, (0.92 - knee) / 0.2));
+    if (inf <= 0) continue;
+    const o = i * NB;
+    for (let b = 0; b < NB; b++) W[o + b] *= 1 - inf;
+    W[o + BI[lb]] += inf;
+  }
+}
+let skinI = new Uint16Array(NV * 4), skinW = new Float32Array(NV * 4);
 for (let i = 0; i < NV; i++) {
   const o = i * NB;
   const top: [number, number][] = [];
@@ -372,6 +550,7 @@ for (const b of bones) {
   const pa = bones[BI[b.parent]];
   NP[b.name] = add(NP[pa.name], mv(R[pa.name], sub(b.pos, pa.pos)));
 }
+const hairLevelR: M3[] = [];
 // hair & cloth: each chain bone turned so its segment hangs down (blend), FK down the chain
 const hang = (b: Bone, gravity: number) => {
   const dA = nrm(sub(b.tail!, b.pos));
@@ -379,8 +558,31 @@ const hang = (b: Bone, gravity: number) => {
   const want = nrm(lerp(dP, [0, -1, 0], gravity));
   R[b.name] = mmul(rotBetween(dP, want), R[b.parent!]);
 };
-for (const b of bones) if (b.kind === "hair" && b.name !== "hair_root") hang(b, Number(process.env.HAIR_G ?? 0.85));
-for (const b of bones) if (b.kind === "cloth") hang(b, Number(process.env.CLOTH_G ?? 0.45));
+{
+  // every chain's k-th link takes the same turn (from the ponytail path's k-th stretch), so the
+  // dreads keep their places among each other and the bundle bends smoothly from the crown down
+  const G = Number(process.env.HAIR_G ?? 0.6);
+  const at = (sArc: number): V => { // direction of the ponytail path at arc length s
+    let acc = 0;
+    for (let i = 0; i < ponyPath.length - 1; i++) {
+      const L = len(sub(ponyPath[i + 1], ponyPath[i]));
+      if (sArc <= acc + L || i === ponyPath.length - 2) return nrm(sub(ponyPath[i + 1], ponyPath[i]));
+      acc += L;
+    }
+    return [0, -1, 0];
+  };
+  let Rl = R.hair_root ?? R.head;
+  hairLevelR.length = 0;
+  hairLevelR.push(Rl);
+  for (let k = 1; k <= NSEG; k++) {
+    const dA = at(((k - 0.5) / NSEG) * ponyLen), dP = mv(Rl, dA);
+    const g = G * [0, 0.25, 0.55, 0.8, 1, 1, 1][Math.min(6, k)];
+    Rl = mmul(rotBetween(dP, nrm(lerp(dP, [0, -1, 0], g))), Rl);
+    for (let c = 1; c <= NCH; c++) R[`hair_${c}_${k}`] = Rl;
+    hairLevelR.push(Rl);
+  }
+}
+for (const b of bones) if (b.kind === "cloth") hang(b, Number(process.env.CLOTH_G ?? 0));
 for (const b of bones) {
   if (!b.parent) continue;
   const pa = bones[BI[b.parent]];
@@ -388,7 +590,7 @@ for (const b of bones) {
 }
 // stand her on the ground, centred
 let minY = 1e9;
-const posed = new Float32Array(NV * 3);
+let posed = new Float32Array(NV * 3);
 // dual-quaternion-style blend (rotation matrices averaged then re-orthonormalised would collapse;
 // use the per-vertex blend of the bones' transformed positions, LBS, then correct volume by
 // blending rotations with the dominant bone's quaternion where weights are split)
@@ -430,6 +632,284 @@ for (let i = 0; i < NV; i++) {
   posed[i * 3] = v[0] + t[0]; posed[i * 3 + 1] = v[1] + t[1]; posed[i * 3 + 2] = v[2] + t[2];
   minY = Math.min(minY, posed[i * 3 + 1]);
 }
+// ── The standing shape of the hair and cloth (their weights are for moving from it) ────────────
+// Hair: one smooth bend of the whole ponytail — joints along its path at equal arc lengths, each
+// stretch turned by its level's rotation, every hair vertex blended by how far along the hair it is
+// (so neighbouring dreads, fused or not, move together and nothing tears); the first 3 cm with the
+// head. Cloth: hangs from the pelvis as sculpted, blending into the body's own skinning over the
+// first rows next to it (the belt).
+const hairJ: V[] = [], hairJP: V[] = [];
+{
+  const pathAt = (sArc: number): V => {
+    let acc = 0;
+    for (let i = 0; i < ponyPath.length - 1; i++) {
+      const L = len(sub(ponyPath[i + 1], ponyPath[i]));
+      if (sArc <= acc + L || i === ponyPath.length - 2) return lerp(ponyPath[i], ponyPath[i + 1], Math.min(1, (sArc - acc) / L));
+      acc += L;
+    }
+    return ponyPath[ponyPath.length - 1];
+  };
+  const headT = (x: V): V => add(NP.head, mv(R.head, sub(x, J.head)));
+  for (let k = 0; k <= NSEG; k++) hairJ.push(pathAt((k / NSEG) * ponyLen));
+  hairJP.push(headT(hairJ[0]));
+  for (let k = 1; k <= NSEG; k++) hairJP.push(add(hairJP[k - 1], mv(hairLevelR[k], sub(hairJ[k], hairJ[k - 1]))));
+  // where along the ponytail a point is: a soft projection onto its path (samples every 1 cm,
+  // weighted by closeness, 6 cm wide) so the answer changes smoothly through space
+  const samples: [V, number][] = [];
+  for (let sArc = 0; sArc <= ponyLen; sArc += 0.01) samples.push([pathAt(sArc), sArc]);
+  const along = (x: V): number => {
+    let best = 1e9;
+    for (const [p] of samples) best = Math.min(best, len(sub(x, p)));
+    let num = 0, den = 0;
+    for (const [p, sArc] of samples) { const d = len(sub(x, p)) - best, w = Math.exp(-((d / 0.06) ** 2)); num += w * sArc; den += w; }
+    return num / den;
+  };
+  const hairT = (x: V, sHair: number): V => {
+    const sp = along(x), u = Math.min(1, sp / ponyLen) * NSEG;
+    const r0 = Math.max(0, 1 - sHair / 0.03), r1 = Math.min(1, Math.max(0, 1 - sp / 0.07)), root = Math.max(r0, r1 * r1 * (3 - 2 * r1));
+    let acc: V = [0, 0, 0], wsum = 0;
+    for (let k = 1; k <= NSEG; k++) {
+      const w = k === NSEG && u > NSEG - 0.5 ? 1 : Math.max(0, 1 - Math.abs(u - (k - 0.5)));
+      if (!w) continue;
+      acc = add(acc, mul(add(hairJP[k - 1], mv(hairLevelR[k], sub(x, hairJ[k - 1]))), w));
+      wsum += w;
+    }
+    const bundle = wsum ? mul(acc, 1 / wsum) : headT(x);
+    return lerp(bundle, headT(x), root);
+  };
+  // hops from the body over the cloth, for the blend at the belt
+  const hop = new Int32Array(NV).fill(99), q: number[] = [];
+  for (let i = 0; i < NV; i++) if (!isCloth[i] && !isHair[i]) { hop[i] = 0; q.push(i); }
+  for (let h = 0; h < q.length; h++) for (const j of nbr[q[h]]) if (hop[j] > hop[q[h]] + 1) { hop[j] = hop[q[h]] + 1; q.push(j); }
+  for (let i = 0; i < NV; i++) {
+    let x: V | null = null;
+    if (isHair[i]) x = hairT(vp(i), hairS[i]);
+    else if (isCloth[i]) {
+      const rigid = add(NP.pelvis, mv(R.pelvis, sub(vp(i), J.pelvis))), f = Math.max(0, 1 - hop[i] / 6);
+      x = lerp(rigid, [posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2]], f * f);
+    }
+    if (x) posed.set(x, i * 3);
+  }
+  // the hair chain joints where their hair now is
+  for (const b of bones) if (b.kind === "hair" && b.name !== "hair_root") {
+    NP[b.name] = hairT(b.pos, 1);
+  }
+  minY = 1e9;
+  for (let i = 0; i < NV; i++) minY = Math.min(minY, posed[i * 3 + 1]);
+}
+// ── Delta mush at the body's joints ──────────────────────────────────────────────────────────
+// Skinning alone pinches and bulges where a joint turns far (the drawing arm, the lunge). The
+// mesh's fine detail (the difference between it and a heavily smoothed copy, in the smoothed
+// surface's own frame) is carried onto a smoothed copy of the posed mesh, which has no kinks.
+// Only where a vertex is shared between body bones; hair and cloth keep their skinned shape.
+if (process.env.MUSH !== "0") {
+  const t0 = Date.now();
+  const { off, nb } = neighbours(NV, IDX);
+  const IT = Number(process.env.MUSH_IT ?? 60);
+  const smooth = (X: Float32Array): Float32Array => {
+    let a = X.slice(), b = new Float32Array(X.length);
+    for (let it = 0; it < IT; it++) {
+      for (let i = 0; i < NV; i++) {
+        const o0 = off[i], o1 = off[i + 1], n = o1 - o0;
+        if (!n) { b[i * 3] = a[i * 3]; b[i * 3 + 1] = a[i * 3 + 1]; b[i * 3 + 2] = a[i * 3 + 2]; continue; }
+        let x = 0, y = 0, z = 0;
+        for (let k = o0; k < o1; k++) { const j = nb[k] * 3; x += a[j]; y += a[j + 1]; z += a[j + 2]; }
+        b[i * 3] = 0.5 * a[i * 3] + (0.5 * x) / n; b[i * 3 + 1] = 0.5 * a[i * 3 + 1] + (0.5 * y) / n; b[i * 3 + 2] = 0.5 * a[i * 3 + 2] + (0.5 * z) / n;
+      }
+      [a, b] = [b, a];
+    }
+    return a;
+  };
+  // per-vertex frame of a smoothed surface: normal (area-weighted), tangent towards the first neighbour
+  const frames = (S: Float32Array): Float32Array => {
+    const N = new Float32Array(NV * 3), F = new Float32Array(NV * 9);
+    for (let t = 0; t < IDX.length; t += 3) {
+      const a = IDX[t] * 3, b = IDX[t + 1] * 3, c = IDX[t + 2] * 3;
+      const e1x = S[b] - S[a], e1y = S[b + 1] - S[a + 1], e1z = S[b + 2] - S[a + 2];
+      const e2x = S[c] - S[a], e2y = S[c + 1] - S[a + 1], e2z = S[c + 2] - S[a + 2];
+      const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+      for (const v of [a, b, c]) { N[v] += nx; N[v + 1] += ny; N[v + 2] += nz; }
+    }
+    for (let i = 0; i < NV; i++) {
+      let n: V = nrm([N[i * 3], N[i * 3 + 1], N[i * 3 + 2]]);
+      const j = nb[off[i]] ?? i;
+      let tg: V = [S[j * 3] - S[i * 3], S[j * 3 + 1] - S[i * 3 + 1], S[j * 3 + 2] - S[i * 3 + 2]];
+      tg = sub(tg, mul(n, dot(tg, n)));
+      if (len(tg) < 1e-9) tg = perp(Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], n);
+      tg = nrm(tg);
+      if (len(n) < 0.5) n = [0, 1, 0];
+      const bt = cross(n, tg);
+      F.set([...tg, ...bt, ...n], i * 9);
+    }
+    return F;
+  };
+  // the mask: body vertices whose two strongest bones are both body bones, by how evenly they share
+  const body = (b: number) => ["core", "twist", "soft", "face"].includes(bones[b].kind);
+  let mask = new Float32Array(NV);
+  for (let i = 0; i < NV; i++) {
+    if (isHair[i] || isCloth[i] || !body(skinI[i * 4]) || !body(skinI[i * 4 + 1])) continue;
+    mask[i] = Math.min(1, Math.max(0, (1 - skinW[i * 4]) * 3));
+  }
+  for (let it = 0; it < 8; it++) { // soften the mask's edge
+    const m2 = new Float32Array(NV);
+    for (let i = 0; i < NV; i++) { let s = mask[i], n = 1; for (let k = off[i]; k < off[i + 1]; k++) { s += mask[nb[k]]; n++; } m2[i] = s / n; }
+    for (let i = 0; i < NV; i++) if (!isHair[i] && !isCloth[i]) mask[i] = Math.max(mask[i], m2[i]);
+  }
+  const S0 = smooth(P), S1 = smooth(posed);
+  const F0 = frames(S0), F1 = frames(S1);
+  let moved = 0;
+  for (let i = 0; i < NV; i++) {
+    const m = mask[i];
+    if (m <= 0) continue;
+    const d: V = [P[i * 3] - S0[i * 3], P[i * 3 + 1] - S0[i * 3 + 1], P[i * 3 + 2] - S0[i * 3 + 2]];
+    const f0 = F0.subarray(i * 9, i * 9 + 9), f1 = F1.subarray(i * 9, i * 9 + 9);
+    const lx = d[0] * f0[0] + d[1] * f0[1] + d[2] * f0[2], ly = d[0] * f0[3] + d[1] * f0[4] + d[2] * f0[5], lz = d[0] * f0[6] + d[1] * f0[7] + d[2] * f0[8];
+    for (let k = 0; k < 3; k++) {
+      const mushed = S1[i * 3 + k] + lx * f1[k] + ly * f1[3 + k] + lz * f1[6 + k];
+      posed[i * 3 + k] += (mushed - posed[i * 3 + k]) * m;
+    }
+    moved++;
+  }
+  minY = 1e9;
+  for (let i = 0; i < NV; i++) minY = Math.min(minY, posed[i * 3 + 1]);
+  console.log(`delta mush: ${IT} rounds, ${moved} joint vertices, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+}
+// ── Hair and cloth pushed out of her body ─────────────────────────────────────────────────────
+// The body as capsules (each core bone's segment in the pose, its radius the median distance of the
+// body vertices it carries); a hair or cloth vertex inside one is pushed out along the capsule's
+// normal, and the push spreads to its neighbours so dreads and flaps bend round her as a whole.
+if (process.env.PUSH !== "0") {
+  const t0 = Date.now();
+  // [bone, from joint, to joint, the bones whose vertices measure it]
+  const SEG: [string, string, string, string[]][] = [
+    ["pelvis", "pelvis", "spine01", ["pelvis"]], ["spine01", "spine01", "spine02", ["spine01"]], ["spine02", "spine02", "spine03", ["spine02"]],
+    ["spine03", "spine03", "chest", ["spine03"]], ["chest", "chest", "neck01", ["chest", "breast_l", "breast_r"]], ["neck01", "neck01", "head", ["neck01", "neck02"]],
+    ...(["l", "r"].flatMap((s) => [
+      [`upperarm_${s}`, `upperarm_${s}`, `lowerarm_${s}`, [`upperarm_${s}`, `upperarm_twist_01_${s}`, `upperarm_twist_02_${s}`]],
+      [`lowerarm_${s}`, `lowerarm_${s}`, `hand_${s}`, [`lowerarm_${s}`, `lowerarm_twist_01_${s}`, `lowerarm_twist_02_${s}`]],
+      [`thigh_${s}`, `thigh_${s}`, `calf_${s}`, [`thigh_${s}`, `thigh_twist_01_${s}`]],
+      [`calf_${s}`, `calf_${s}`, `foot_${s}`, [`calf_${s}`, `calf_twist_01_${s}`]],
+    ]) as [string, string, string, string[]][]),
+  ];
+  const caps = SEG.map(([n, a, b, fam]) => {
+    const ids = new Set(fam.map((x) => BI[x]));
+    const A = bones[BI[a]].pos, Bp = bones[BI[b]].pos;
+    const ds: number[] = [];
+    for (let i = 0; i < NV; i++) if (!isHair[i] && !isCloth[i] && ids.has(skinI[i * 4]) && skinW[i * 4] > 0.3) ds.push(segDist(vp(i), A, Bp)[0]);
+    ds.sort((x, y) => x - y);
+    const r = ds.length > 20 ? ds[Math.floor(ds.length * 0.55)] : 0.04;
+    if (ds.length <= 20) console.log(`capsule ${n}: only ${ds.length} vertices`);
+    return { n, a: NP[a], b: NP[b], r };
+  });
+  const free = new Uint8Array(NV);
+  for (let i = 0; i < NV; i++) free[i] = isHair[i] || isCloth[i] ? 1 : 0;
+  const hops = new Int32Array(NV).fill(1 << 20), queue: number[] = [];
+  for (let i = 0; i < NV; i++) if (!free[i]) { hops[i] = 0; queue.push(i); }
+  for (let h = 0; h < queue.length; h++) for (const j of nbr[queue[h]]) if (hops[j] > hops[queue[h]] + 1) { hops[j] = hops[queue[h]] + 1; queue.push(j); }
+  const margin = 0.006;
+  let last = 0;
+  for (let round = 0; round < 6; round++) {
+    const D = new Float32Array(NV * 3);
+    let n = 0;
+    for (let i = 0; i < NV; i++) {
+      if (!free[i] || hops[i] < 4) continue;
+      const p: V = [posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2]];
+      let best = 0, dir: V = [0, 0, 0];
+      for (const c of caps) {
+        const [d, t] = segDist(p, c.a, c.b), pen = c.r + margin - d;
+        if (pen > best) { best = pen; dir = nrm(sub(p, lerp(c.a, c.b, t))); }
+      }
+      if (best > 0) { D.set(mul(dir, best), i * 3); n++; }
+    }
+    last = n;
+    if (!n) break;
+    for (let it = 0; it < 12; it++) { // spread the push to the neighbours, never weakening it
+      const E = D.slice();
+      for (let i = 0; i < NV; i++) {
+        if (!free[i] || hops[i] < 2) continue;
+        let x = 0, y = 0, z = 0, k = 0;
+        for (const j of nbr[i]) { x += D[j * 3]; y += D[j * 3 + 1]; z += D[j * 3 + 2]; k++; }
+        if (!k) continue;
+        x /= k; y /= k; z /= k;
+        const fade = Math.min(1, hops[i] / 8);
+        if (Math.hypot(x, y, z) * fade > Math.hypot(D[i * 3], D[i * 3 + 1], D[i * 3 + 2])) E.set([x * fade, y * fade, z * fade], i * 3);
+      }
+      D.set(E);
+    }
+    for (let i = 0; i < NV * 3; i++) posed[i] += D[i];
+  }
+  // nothing below her soles
+  let sole = 1e9;
+  for (let i = 0; i < NV; i++) if (!free[i]) sole = Math.min(sole, posed[i * 3 + 1]);
+  for (let i = 0; i < NV; i++) if (free[i] && posed[i * 3 + 1] < sole + 0.003) posed[i * 3 + 1] = sole + 0.003;
+  minY = sole;
+  console.log(`push-out: ${caps.map((c) => `${c.n} ${(c.r * 100).toFixed(1)}`).join(", ")} cm; ${last} still inside after the last round (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
+// ── Hair and cloth settle under gravity, resting on her body ────────────────────────────────────
+if (process.env.DRAPE === "1") {
+  const before = posed.slice();
+  const free = new Uint8Array(NV);
+  for (let i = 0; i < NV; i++) free[i] = isHair[i] || isCloth[i] ? 1 : 0;
+  // the ponytail's root (the gathered hair at the crown) stays as the head holds it
+  for (let i = 0; i < NV; i++) if (isHair[i] && pathDist(P.subarray(i * 3, i * 3 + 3) as unknown as V, ponyPath)[1] < Number(process.env.HAIR_HOLD ?? 0.07)) free[i] = 0;
+  drape(posed, P, IDX, free, { steps: Number(process.env.DRAPE_STEPS ?? 160), bend: Number(process.env.DRAPE_BEND ?? 0.6), rootHops: 3 });
+  // the chain joints follow the vertices they carry
+  const sum = new Map<number, number[]>();
+  for (let i = 0; i < NV; i++) {
+    const b = skinI[i * 4];
+    if (!["hair", "cloth"].includes(bones[b].kind) || skinW[i * 4] < 0.5) continue;
+    const s0 = sum.get(b) ?? [0, 0, 0, 0];
+    for (let k = 0; k < 3; k++) s0[k] += posed[i * 3 + k] - before[i * 3 + k];
+    s0[3]++;
+    sum.set(b, s0);
+  }
+  for (const [b, s0] of sum) NP[bones[b].name] = add(NP[bones[b].name], [s0[0] / s0[3], s0[1] / s0[3], s0[2] / s0[3]]);
+  minY = 1e9;
+  for (let i = 0; i < NV; i++) minY = Math.min(minY, posed[i * 3 + 1]);
+}
+
+// ── The mesh being rigged: wrapped on this posed lobby mesh, its weights carried the same way ───
+if (LOD !== "hero") {
+  const t0 = Date.now();
+  const tg = await loadLod(LOD);
+  const wb = wrapBind(P, IDX, tg.P);
+  const tNV = tg.P.length / 3;
+  const tI = new Uint16Array(tNV * 4), tW = new Float32Array(tNV * 4), tH = new Uint8Array(tNV), tC = new Uint8Array(tNV);
+  const acc = new Map<number, number>();
+  for (let i = 0; i < tNV; i++) {
+    const f = wb.face[i], c = [IDX[f * 3], IDX[f * 3 + 1], IDX[f * 3 + 2]], bw = [wb.bary[i * 3], wb.bary[i * 3 + 1], wb.bary[i * 3 + 2]];
+    acc.clear();
+    let h = 0, cl = 0;
+    for (let k = 0; k < 3; k++) {
+      h += bw[k] * isHair[c[k]];
+      cl += bw[k] * isCloth[c[k]];
+      for (let j = 0; j < 4; j++) {
+        const w = skinW[c[k] * 4 + j] * bw[k];
+        if (w > 0) acc.set(skinI[c[k] * 4 + j], (acc.get(skinI[c[k] * 4 + j]) ?? 0) + w);
+      }
+    }
+    const top = [...acc].sort((x, y) => y[1] - x[1]).slice(0, 4);
+    const s = top.reduce((x, y) => x + y[1], 0) || 1;
+    top.forEach(([b, w], k) => { tI[i * 4 + k] = b; tW[i * 4 + k] = w / s; });
+    tH[i] = h > 0.5 ? 1 : 0;
+    tC[i] = cl > 0.5 ? 1 : 0;
+  }
+  const tPosed = wrapApply(wb, IDX, P, posed);
+  const tI0 = IDX;
+  console.log(`${LOD}: ${tNV} verts wrapped on the posed lobby mesh, weights carried (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  P = tg.P; IDX = tg.I; NV = tNV; skinI = tI; skinW = tW; isHair = tH; isCloth = tC; posed = tPosed;
+  if (LOD === "full") {
+    LAB = FULL_LAB.slice();
+    for (let i = 0; i < NV; i++) { const h = hangs(LAB[i], vp(i)); isHair[i] = h && LAB[i] === L.hair ? 1 : 0; isCloth[i] = h && LAB[i] !== L.hair ? 1 : 0; }
+  } else {
+    const lab2 = new Uint8Array(NV);
+    for (let i = 0; i < NV; i++) { const f = wb.face[i], c = [tI0[f * 3], tI0[f * 3 + 1], tI0[f * 3 + 2]], b = [wb.bary[i * 3], wb.bary[i * 3 + 1], wb.bary[i * 3 + 2]]; lab2[i] = LAB[c[b.indexOf(Math.max(...b))]]; }
+    LAB = lab2;
+  }
+  minY = 1e9;
+  for (let i = 0; i < NV; i++) minY = Math.min(minY, posed[i * 3 + 1]);
+}
 // centre on the hips over the feet, feet on the ground
 const cx = NP.pelvis[0], cz = NP.pelvis[2];
 for (let i = 0; i < NV; i++) { posed[i * 3] -= cx; posed[i * 3 + 1] -= minY; posed[i * 3 + 2] -= cz; }
@@ -456,59 +936,157 @@ if (process.env.PROBE) {
     console.log(vp(i).map((x) => x.toFixed(3)).join(","), "→", [posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2]].map((x) => x.toFixed(3)).join(","), ws);
   }
 }
-// ── Paint: a material per vertex, from the archer-pose geometry and the skin weights ──────────
-// 0 skin · 1 dreadlocks · 2 crop top & scarf · 3 skirt · 4 leather wraps · 5 fur cuffs · 6 boot leather
-// 7 belt & props (wood, dark leather) · 8 face (skin, with the paint in the shader)
-const MAT = new Uint8Array(NV);
-const dom = (i: number) => bones[skinI[i * 4]];
-const domIs = (i: number, ...names: string[]) => names.some((n) => dom(i).name.startsWith(n));
-for (let i = 0; i < NV; i++) {
-  const p = vp(i);
-  const b = dom(i);
-  let m = 0;
-  if (isHair[i] || b.kind === "hair") m = 1;
-  else if (isCloth[i] || b.kind === "cloth") m = 3;
-  else if (domIs(i, "head", "jaw")) {
-    // the face: the front of the head below the hairline; the rest of the scalp is braided
-    const q = nrm(sub(p, hc));
-    const front = dot(q, headFace);
-    m = (front > 0.35 && p[1] < hc[1] + 0.085) || p[1] < hc[1] - 0.03 ? 8 : 1;
+// ── Cut where hair or cloth only touches her ──────────────────────────────────────────────────
+// The sculpt is one fused surface: where a dread lies on her shoulder or a flap on her leg, the two
+// are joined by a seam of triangles that would stretch as soon as they part. Those seams go (the
+// hair stays joined at the scalp, the cloth at the belt), and so does any triangle the standing
+// pose stretched to more than 2.5 times its sculpted size.
+let keptIdx: Uint32Array;
+let tornMark = new Uint8Array(0);
+{
+  const kept: number[] = [];
+  let seams = 0, torn = 0;
+  const tornBy: Record<string, number> = {}, tornY = new Array(10).fill(0);
+  tornMark = new Uint8Array(NV);
+  const cls = (i: number) => (isHair[i] ? 1 : isCloth[i] ? 2 : 0);
+  // body parts, for telling a fused contact (two parts pulled apart) from skin that just stretched
+  const part = (i: number): string => {
+    if (isHair[i]) return "hair";
+    if (isCloth[i]) return "cloth";
+    const n = bones[skinI[i * 4]].name.replace(/_twist_0\d/, "");
+    const limb = /^(index|middle|ring|pinky|thumb|hand)/.test(n) ? `hand${n.slice(-2)}` : /^(head|jaw|neck)/.test(n) ? "head" : /^(pelvis|spine|chest|breast|clavicle)/.test(n) ? "torso" : n;
+    return `${SEG.labels[LAB[i]]}:${limb}`;
+  };
+  const el = (X: Float32Array, a: number, b: number) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2]);
+  for (let t = 0; t < IDX.length; t += 3) {
+    const v = [IDX[t], IDX[t + 1], IDX[t + 2]], c = v.map(cls);
+    if (c[0] !== c[1] || c[1] !== c[2]) {
+      const hairSeam = c.includes(1) && v.some((i, k) => c[k] !== 1 && len(sub(vp(i), hc)) > 0.16);
+      const clothSeam = c.includes(2) && v.some((i, k) => c[k] !== 2 && vp(i)[1] < 0.85 && legD(vp(i)) < 0.03);
+      if (hairSeam || clothSeam) { seams++; for (const x of v) tornMark[x] = 1; continue; }
+    }
+    let worst = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = v[k], b = v[(k + 1) % 3], r = el(P, a, b) * SCALE;
+      if (r > 1e-5) worst = Math.max(worst, el(posed, a, b) / r);
+    }
+    const parts = new Set(v.map(part));
+    if ((worst > 2 && parts.size > 1) || worst > Number(process.env.TEAR ?? 4)) {
+      torn++;
+      for (const x of v) tornMark[x] = 1;
+      if (process.env.TORN) { const k = c.join(""); tornBy[k] = (tornBy[k] ?? 0) + 1; const y = vp(v[0])[1]; tornY[Math.min(9, Math.floor(y * 5))]++; }
+      continue;
+    }
+    kept.push(...v);
   }
-  else if (domIs(i, "neck")) m = segDist(p, J.neck01, J.head)[0] > 0.062 ? 2 : 0;
-  else if (domIs(i, "chest", "breast", "spine03", "clavicle")) m = 2;
-  else if (domIs(i, "spine02", "spine01")) m = p[1] > 1.0 && p[1] < 1.045 ? 0 : p[1] >= 1.045 ? 2 : 7;
-  else if (domIs(i, "pelvis")) m = 7;
-  else if (domIs(i, "upperarm")) m = 0;
-  else if (domIs(i, "lowerarm")) m = 4;
-  else if (domIs(i, "hand", "index", "middle", "ring", "pinky", "thumb")) m = 0;
-  else if (domIs(i, "thigh")) m = 0;
-  else if (domIs(i, "calf")) {
-    // the fur cuff: the boot's rolled top, a band above the ankle
-    const s = b.name.endsWith("_l") ? "l" : "r";
-    const t = segDist(p, J[`calf_${s}`], J[`foot_${s}`])[1];
-    m = t > 0.62 && t < 0.86 ? 5 : 4;
-  } else if (domIs(i, "foot", "ball")) m = 6;
-  MAT[i] = m;
+  keptIdx = Uint32Array.from(kept);
+  console.log(`cut: ${seams} seam triangles where hair or cloth touches her, ${torn} stretched past 2× between two parts or 4× anywhere`);
+  if (process.env.TORN) console.log("torn by class (0 body 1 hair 2 cloth):", JSON.stringify(tornBy), "by sculpt height (0.2 m bands):", tornY.join(" "));
 }
-// the belt line: a band round the waist in the archer pose, whatever bone it follows
-for (let i = 0; i < NV; i++) {
-  const p = vp(i);
-  if (MAT[i] !== 1 && p[1] > 0.93 && p[1] < 1.0 && len(sub([p[0], 0, p[2]], [J.spine01[0], 0, J.spine01[2]])) < 0.2) MAT[i] = 7;
+
+// ── Close the holes the cuts left, each side on its own ────────────────────────────────────────
+// A cut seam leaves a hole whose rim may run along two parts that have since moved apart (the fist
+// and the scarf it was fused to). The rim is split into runs by body part and each run is closed
+// with a fan round its centre, so each part is sealed without a skin stretched between them.
+{
+  const region = (i: number): string => {
+    if (isHair[i]) return "hair";
+    if (isCloth[i]) return "cloth";
+    const n = bones[skinI[i * 4]].name;
+    const side = n.endsWith("_l") ? "l" : n.endsWith("_r") ? "r" : "";
+    if (/^(upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)/.test(n)) return `arm_${side}`;
+    if (/^(thigh|calf|foot|ball)/.test(n)) return `leg_${side}`;
+    if (/^(head|jaw|neck)/.test(n)) return "head";
+    return "torso";
+  };
+  // the rim: edges used by one kept triangle, joined into loops
+  const use = new Map<number, number>(), key = (a: number, b: number) => (a < b ? a * NV + b : b * NV + a);
+  for (let t = 0; t < keptIdx.length; t += 3) for (let k = 0; k < 3; k++) { const e = key(keptIdx[t + k], keptIdx[t + (k + 1) % 3]); use.set(e, (use.get(e) ?? 0) + 1); }
+  const next = new Map<number, number[]>();
+  for (let t = 0; t < keptIdx.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = keptIdx[t + k], b = keptIdx[t + (k + 1) % 3];
+    if (use.get(key(a, b)) === 1) { const l = next.get(b) ?? []; l.push(a); next.set(b, l); } // walk the rim against the winding
+  }
+  const seen = new Set<number>(), loops: number[][] = [];
+  for (const start of next.keys()) {
+    if (seen.has(start)) continue;
+    const loop = [start];
+    seen.add(start);
+    let cur = start;
+    for (let guard = 0; guard < 20000; guard++) {
+      const n = (next.get(cur) ?? []).find((x) => !seen.has(x) || (x === start && loop.length > 2));
+      if (n === undefined || n === start) break;
+      loop.push(n); seen.add(n); cur = n;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  const extraL: number[] = [], extraP: number[] = [], extraR: number[] = [], extraI: number[] = [], extraW: number[] = [], extraH: number[] = [], extraC: number[] = [], add2: number[] = [];
+  let fans = 0;
+  const MASKJ = JSON.parse(readFileSync("tools/operator/archer-mask.json", "utf8")) as { nofill?: [V, number][] };
+  const deferred = (MASKJ.nofill ?? []).map(([c, r]) => [[c[0], c[1] + 0.95, c[2]] as V, r] as const);
+  // the rim vertices' neighbours on the surface
+  const rimNb = new Map<number, Set<number>>();
+  for (let t = 0; t < keptIdx.length; t += 3) for (let k = 0; k < 3; k++) {
+    const v = keptIdx[t + k];
+    if (!next.has(v)) continue;
+    const s2 = rimNb.get(v) ?? rimNb.set(v, new Set()).get(v)!;
+    s2.add(keptIdx[t + (k + 1) % 3]); s2.add(keptIdx[t + (k + 2) % 3]);
+  }
+  for (const loop of loops) {
+    // only holes the cuts made, and those the clean-up left for here
+    if (!loop.some((v) => tornMark[v]) && !loop.some((v) => deferred.some(([c, r]) => len(sub(vp(v), c)) < r))) continue;
+    const regs = loop.map(region);
+    // split into runs of one region (rotated so a run does not wrap round the end)
+    let s0 = regs.findIndex((r, k) => r !== regs[(k + regs.length - 1) % regs.length]);
+    if (s0 < 0) s0 = 0;
+    const runs: number[][] = [];
+    for (let k = 0; k < loop.length; k++) {
+      const v = loop[(s0 + k) % loop.length], r = regs[(s0 + k) % loop.length];
+      if (!runs.length || region(runs[runs.length - 1][0]) !== r) runs.push([]);
+      runs[runs.length - 1].push(v);
+    }
+    for (const run of runs) {
+      if (run.length < 3) continue;
+      // a run closes on itself; the patch's new vertices take the run's weights, averaged
+      const patch = fillHole(run, NV + extraP.length / 3, [P, posed], (x) => [...(rimNb.get(x) ?? [])]);
+      extraP.push(...patch.verts[0]); extraR.push(...patch.verts[1]);
+      const acc = new Map<number, number>();
+      for (const v of run) for (let j = 0; j < 4; j++) acc.set(skinI[v * 4 + j], (acc.get(skinI[v * 4 + j]) ?? 0) + skinW[v * 4 + j]);
+      const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), ts = top.reduce((a, x) => a + x[1], 0) || 1;
+      for (let k = 0; k < patch.count; k++) {
+        for (let j = 0; j < 4; j++) extraW.push(top[j] ? top[j][0] : 0, top[j] ? top[j][1] / ts : 0);
+        extraH.push(isHair[run[0]]); extraC.push(isCloth[run[0]]); extraL.push(LAB[run[0]]);
+      }
+      extraI.push(...patch.tris);
+      fans++;
+    }
+    add2.push(loop.length);
+  }
+  if (fans) {
+    const n2 = NV + extraP.length / 3;
+    const grow = <T extends Float32Array | Uint8Array | Uint16Array>(a: T, per: number, extra: number[], C: new (n: number) => T): T => { const b = new C(n2 * per); b.set(a); b.set(extra, NV * per); return b; };
+    P = grow(P, 3, extraP, Float32Array);
+    posed = grow(posed, 3, extraR, Float32Array);
+    skinI = grow(skinI, 4, extraW.filter((_, k) => k % 2 === 0), Uint16Array);
+    skinW = grow(skinW, 4, extraW.filter((_, k) => k % 2 === 1), Float32Array);
+    isHair = grow(isHair, 1, extraH, Uint8Array);
+    isCloth = grow(isCloth, 1, extraC, Uint8Array);
+    tornMark = grow(tornMark, 1, new Array(n2 - NV).fill(0), Uint8Array);
+    LAB = grow(LAB, 1, extraL, Uint8Array);
+    keptIdx = Uint32Array.from([...keptIdx, ...extraI]);
+    NV = n2;
+  }
+  console.log(`holes: ${add2.length} cut holes closed with ${fans} faired patches (${extraI.length / 3} triangles)`);
 }
-const matCount = Array.from({ length: 9 }, (_, m) => MAT.reduce((a, x) => a + (x === m ? 1 : 0), 0));
-console.log("paint:", ["skin", "hair", "top", "skirt", "wraps", "fur", "boots", "belt", "face"].map((n, m) => `${n} ${matCount[m]}`).join(", "));
-const out = {
+
+// ── Paint: each vertex's material is the sculpt's part (archer-parts.json labels, in order) ───────
+const MAT = Uint8Array.from({ length: NV }, (_, i) => (LAB[i] === 255 ? 0 : LAB[i]));
+console.log("paint:", SEG.labels.map((n, m) => `${n} ${MAT.reduce((a, x) => a + (x === m ? 1 : 0), 0)}`).join(", "));
+writeRig(`dev/operator/out/archer-rig-${LOD}.json`, {
   lod: LOD,
-  mat: Buffer.from(MAT.buffer).toString("base64"),
-  head: NP.head, 
+  head: NP.head,
   bones: bones.map((b) => ({ name: b.name, parent: b.parent, kind: b.kind, deform: b.deform, rest: NP[b.name].map((x) => +x.toFixed(5)), archer: b.pos.map((x) => +x.toFixed(5)) })),
-  pos: Buffer.from(posed.buffer).toString("base64"),
-  archerPos: MJ.pos,
-  idx: MJ.idx,
-  skinIndex: Buffer.from(skinI.buffer).toString("base64"),
-  skinWeight: Buffer.from(skinW.buffer).toString("base64"),
-  hair: Buffer.from(isHair.buffer).toString("base64"),
-  cloth: Buffer.from(isCloth.buffer).toString("base64"),
-};
-writeFileSync(`dev/operator/out/archer-rig-${LOD}.json`, JSON.stringify(out));
-console.log(`rest height ${(Math.max(...Array.from({ length: NV }, (_, i) => posed[i * 3 + 1]))).toFixed(3)} m → dev/operator/out/archer-rig-${LOD}.json`);
+}, { rest: posed, archer: P, index: keptIdx, skinIndex: skinI, skinWeight: skinW, mat: MAT, hair: isHair, cloth: isCloth, mark: tornMark });
+let top = 0;
+for (let i = 0; i < NV; i++) top = Math.max(top, posed[i * 3 + 1]);
+console.log(`rest height ${top.toFixed(3)} m → dev/operator/out/archer-rig-${LOD}.json`);

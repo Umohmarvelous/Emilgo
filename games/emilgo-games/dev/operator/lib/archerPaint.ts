@@ -1,9 +1,6 @@
-// Dev only: the archer's paint — one MeshPhysicalMaterial whose colour, roughness and fine relief
-// come from a per-vertex material id (tools/operator/rig.ts) and the rest-pose position, so the
-// patterns ride with the skin when she moves. No textures: the sculpt has no UVs.
-//   0 skin · 1 dreadlocks (red-ochre tinted) · 2 crop top & scarf (terracotta, woven, zigzag bands)
-//   3 skirt (indigo adire: resist-dyed circles, red border) · 4 linen wraps · 5 fur cuffs
-//   6 boot leather · 7 belt & props (leather, red/white beads) · 8 face (skin + white nzu dots)
+// Dev only: the archer's paint — one MeshPhysicalMaterial whose colour, roughness and metalness come
+// from each vertex's part of the sculpt (tools/operator/seg.ts) and its rest-pose position, so the
+// patterns ride with her when she moves. No textures: the sculpt has no UVs.
 import { Color, MeshPhysicalMaterial, Vector3 } from "three";
 
 export function archerMaterial(head: [number, number, number], bump = 0.6): MeshPhysicalMaterial {
@@ -34,75 +31,87 @@ float gH; float gR; float gM;
   vec3 p = vRest; int M = int(vMat + 0.5);
   vec3 c = vec3(0.5); gH = 0.0; gR = 0.6; gM = 0.0;
   float n1 = fb(p*9.0), n2 = vn(p*90.0)*fade(p.x*90.0);
-  if (M == 0 || M == 8) {
-    // skin: deep brown, warmer in the hollows, fine pores
+  // the parts (tools/operator/archer-parts.json): 0 skin 1 face 2 hair 3 metal 4 beads 5 scarf 6 top
+  // 7 band 8 wraps 9 sash 10 skirt 11 fur 12 sandal 13 blade 14 sheath 15 strap
+  if (M == 0 || M == 1) {
+    // skin: deep brown, warmer in the hollows
     c = mix(vec3(0.062, 0.03, 0.018), vec3(0.11, 0.055, 0.032), n1);
     gR = 0.5 + 0.06*n2; gH = n2*0.06 + n1*0.12;
-    if (M == 8) {
-      // white nzu dots: an arc over the brows, three under each eye, one on the chin
+    if (M == 1) {
+      // white nzu dots: an arc over the brows, three under each eye
       vec3 q = p - uHead;
       float dots = 0.0;
       for (int k = -3; k <= 3; k++) { vec2 d = vec2(q.x - float(k)*0.0125, q.y - 0.118 + 0.002*float(k*k)); dots = max(dots, 1.0 - smoothstep(0.0022, 0.0034, length(d))); }
       for (int s = -1; s <= 1; s += 2) for (int k = 0; k < 3; k++) { vec2 d = vec2(q.x - float(s)*(0.04 + 0.004*float(k)), q.y - 0.06 + float(k)*0.011); dots = max(dots, 1.0 - smoothstep(0.0018, 0.0028, length(d))); }
       dots *= step(uHead.z + 0.045, p.z);
       c = mix(c, vec3(0.8, 0.78, 0.72), dots);
-      gR = mix(gR, 0.85, dots); gH += dots*0.4;
+      gR = mix(gR, 0.85, dots);
     }
-  } else if (M == 1) {
-    // dreads: near-black, rubbed with red ochre, twisted
-    float tw = sin(p.y*120.0 + atan(p.x, p.z)*6.0 + n1*8.0)*0.5 + 0.5;
-    c = mix(vec3(0.016, 0.011, 0.009), vec3(0.11, 0.032, 0.018), smoothstep(0.35, 0.8, n1)*0.8);
-    c *= 0.75 + 0.45*tw;
-    gR = 0.72; gH = tw*0.4*fade(p.y*120.0);
   } else if (M == 2) {
-    // terracotta woven cloth, black-and-ochre zigzag bands
-    float wv = (sin(p.x*500.0)*sin(p.y*500.0))*0.5 + 0.5;
+    // braids: near-black, rubbed with red ochre at the tips
+    c = mix(vec3(0.016, 0.011, 0.009), vec3(0.11, 0.032, 0.018), smoothstep(0.35, 0.8, n1)*0.8);
+    c *= 0.8 + 0.3*n2;
+    gR = 0.7;
+  } else if (M == 3) {
+    // the brow ornament: polished gold
+    c = vec3(0.85, 0.62, 0.24)*(0.85 + 0.15*n1); gR = 0.28; gM = 1.0;
+  } else if (M == 4) {
+    // bead strands: rows of red, white and black beads, coral and bone
+    float k = floor(p.y*260.0 + n1*2.0);
+    float r = mod(k, 5.0);
+    c = r < 2.0 ? vec3(0.42, 0.03, 0.02) : r < 3.0 ? vec3(0.78, 0.74, 0.66) : r < 4.0 ? vec3(0.02, 0.02, 0.02) : vec3(0.6, 0.32, 0.08);
+    c = mix(c, vec3(0.42, 0.03, 0.02), 1.0 - fade(p.y*260.0));
+    gR = 0.3;
+  } else if (M == 5) {
+    // the shoulder guard: dark tooled leather
+    c = mix(vec3(0.07, 0.035, 0.018), vec3(0.13, 0.07, 0.035), n1); gR = 0.45;
+  } else if (M == 6) {
+    // the top: terracotta woven cloth, black-and-ochre zigzag bands
     float band = fract(p.y*14.0);
     float zz = abs(fract(p.x*30.0 + p.z*30.0) - 0.5)*2.0;
-    float zig = step(abs(band - (0.3 + 0.4*zz)), 0.08)*step(0.5, fract(p.y*7.0));
+    float zig = step(abs(band - (0.3 + 0.4*zz)), 0.08)*step(0.5, fract(p.y*7.0))*fade(p.y*14.0);
     c = mix(vec3(0.3, 0.075, 0.03), vec3(0.42, 0.13, 0.04), n1);
     c = mix(c, vec3(0.02, 0.015, 0.012), zig*0.85);
-    c = mix(c, vec3(0.6, 0.42, 0.12), step(0.93, band)*0.8);
-    gR = 0.82; gH = wv*0.15*fade(p.x*500.0) + n1*0.15;
-  } else if (M == 3) {
-    // indigo adire: resist-dyed rings in a grid, a red border low on each panel
+    gR = 0.82;
+  } else if (M == 7) {
+    // belts, arm and under-bust bands: oxblood leather
+    c = mix(vec3(0.09, 0.02, 0.012), vec3(0.16, 0.04, 0.02), n1); gR = 0.42;
+  } else if (M == 8) {
+    // linen wraps
+    c = mix(vec3(0.32, 0.24, 0.15), vec3(0.46, 0.36, 0.23), n1); gR = 0.86;
+  } else if (M == 9) {
+    // the sash: indigo with a red border stripe
+    c = mix(vec3(0.02, 0.03, 0.09), vec3(0.04, 0.06, 0.16), n1);
+    c = mix(c, vec3(0.35, 0.03, 0.02), step(0.82, fract(p.y*9.0))*fade(p.y*9.0));
+    gR = 0.8;
+  } else if (M == 10) {
+    // the skirt: indigo adire, resist-dyed rings
     vec2 g = vec2(atan(p.x, p.z)*0.12, p.y)*22.0;
     vec2 f = fract(g) - 0.5;
-    float ring = abs(length(f) - 0.28);
-    float res = (1.0 - smoothstep(0.03, 0.07, ring))*fade(g.y);
-    float lines = (1.0 - smoothstep(0.02, 0.05, min(abs(f.x), abs(f.y))))*0.6*fade(g.y);
+    float res = (1.0 - smoothstep(0.03, 0.07, abs(length(f) - 0.28)))*fade(g.y);
     c = mix(vec3(0.012, 0.018, 0.06), vec3(0.03, 0.045, 0.12), n1);
-    c = mix(c, vec3(0.42, 0.45, 0.55), max(res, lines)*0.7);
-    float hem = step(fract(p.y*5.0), 0.12);
-    c = mix(c, vec3(0.28, 0.02, 0.015), hem*0.85);
-    gR = 0.85; gH = n2*0.15 + max(res, lines)*0.15;
-  } else if (M == 4) {
-    // linen wraps: wound bands, shaded at each overlap
-    float w = fract(p.y*42.0 + atan(p.x, p.z)*0.4);
-    c = mix(vec3(0.32, 0.24, 0.15), vec3(0.46, 0.36, 0.23), n1) * (0.72 + 0.4*smoothstep(0.0, 0.25, w));
-    gR = 0.86; gH = smoothstep(0.0, 0.25, w)*0.45*fade(p.y*42.0) + n2*0.08;
-  } else if (M == 5) {
-    // fur: pale, tufted
+    c = mix(c, vec3(0.42, 0.45, 0.55), res*0.7);
+    gR = 0.85;
+  } else if (M == 11) {
+    // fur
     float t = vn(p*160.0)*fade(p.x*160.0) + 0.3*n1;
-    c = mix(vec3(0.34, 0.26, 0.17), vec3(0.56, 0.47, 0.35), t);
-    gR = 0.95; gH = t*0.9;
-  } else if (M == 6) {
-    // boot leather: dark, creased
-    c = mix(vec3(0.045, 0.025, 0.014), vec3(0.09, 0.05, 0.028), n1);
-    gR = 0.45 + 0.08*n2; gH = n2*0.08 + n1*0.2;
+    c = mix(vec3(0.34, 0.26, 0.17), vec3(0.56, 0.47, 0.35), t); gR = 0.95;
+  } else if (M == 12) {
+    // sandals: tan leather
+    c = mix(vec3(0.16, 0.09, 0.045), vec3(0.24, 0.14, 0.07), n1); gR = 0.55;
+  } else if (M == 13) {
+    // the dagger: iron, worn bright
+    c = vec3(0.42, 0.43, 0.45)*(0.8 + 0.2*n1); gR = 0.32; gM = 1.0;
+  } else if (M == 14) {
+    // the sheath: black leather
+    c = mix(vec3(0.02, 0.016, 0.012), vec3(0.05, 0.035, 0.025), n1); gR = 0.4;
   } else {
-    // belt & props: dark leather with rows of red and white beads
-    vec2 g = vec2(atan(p.x - 0.0, p.z)*40.0, p.y*160.0);
-    vec2 f = fract(g) - 0.5;
-    float bead = (1.0 - smoothstep(0.32, 0.42, length(f)))*fade(g.y);
-    float row = mod(floor(g.y), 3.0);
-    vec3 bc = row < 1.0 ? vec3(0.5, 0.03, 0.02) : row < 2.0 ? vec3(0.75, 0.72, 0.65) : vec3(0.02);
-    c = mix(vec3(0.05, 0.025, 0.014), vec3(0.08, 0.04, 0.02), n1);
-    c = mix(c, bc, bead*0.9);
-    gR = mix(0.5, 0.25, bead); gH = bead*0.6 + n2*0.1;
+    // the cord and its knot: plaited red-brown
+    c = mix(vec3(0.18, 0.05, 0.02), vec3(0.28, 0.1, 0.04), n1); gR = 0.7;
   }
   diffuseColor.rgb = c;
 }`)
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = gM;")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = gR;")
       .replace("#include <normal_fragment_maps>", bump > 0 ? "#include <normal_fragment_maps>\nnormal = bumpN(-vViewPosition, normal, gH, " + bump.toFixed(2) + ");" : "#include <normal_fragment_maps>");
   };

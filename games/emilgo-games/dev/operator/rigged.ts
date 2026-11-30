@@ -5,6 +5,7 @@ import {
   SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer,
 } from "three";
 import { archerMaterial } from "./lib/archerPaint";
+import { readRig, type RigPack } from "./lib/rigpack";
 import { Springs, loadMoves, type Clip, type Pose } from "./lib/moves";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -38,19 +39,18 @@ const cam = new PerspectiveCamera(30, 1, 0.02, 60);
 const controls = new OrbitControls(cam, canvas);
 controls.enableDamping = true;
 
-const dec = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)).buffer;
-interface RigJson { mat?: string; head?: [number, number, number]; bones: { name: string; parent: string | null; kind: string; deform: boolean; rest: number[]; archer: number[] }[]; pos: string; archerPos: string; idx: string; skinIndex: string; skinWeight: string; color?: string }
-const lod = q.get("lod") ?? "lod0";
-const RJ: RigJson = await fetch(new URL(`./out/archer-rig-${lod}.json`, import.meta.url).href + `?t=${Date.now()}`).then((x) => x.json());
+const lod = q.get("lod") ?? "full";
+const RJ: RigPack = await fetch(new URL(`./out/archer-rig-${lod}.json`, import.meta.url).href + `?t=${Date.now()}`).then((x) => x.json());
+const RM = await readRig(RJ);
 export const rigJson = RJ;
 
 const g = new BufferGeometry();
-g.setAttribute("position", new BufferAttribute(new Float32Array(dec(q.get("pose") === "archer" ? RJ.archerPos : RJ.pos)), 3));
-if (q.get("pose") === "archer") { const p = g.attributes.position.array as Float32Array; for (let i = 1; i < p.length; i += 3) p[i] += 0; }
-g.setIndex(new BufferAttribute(new Uint32Array(dec(RJ.idx)), 1));
-g.setAttribute("skinIndex", new BufferAttribute(new Uint16Array(dec(RJ.skinIndex)), 4));
-g.setAttribute("skinWeight", new BufferAttribute(new Float32Array(dec(RJ.skinWeight)), 4));
-if (RJ.color) g.setAttribute("color", new BufferAttribute(new Uint8Array(dec(RJ.color)), 3, true));
+g.setAttribute("position", new BufferAttribute(q.get("pose") === "archer" ? RM.archer : RM.rest, 3));
+g.setIndex(new BufferAttribute(RM.index, 1));
+g.setAttribute("skinIndex", new BufferAttribute(RM.skinIndex, 4));
+g.setAttribute("skinWeight", new BufferAttribute(RM.skinWeight, 4));
+g.setAttribute("ao", new BufferAttribute(RM.ao, 1));
+g.setAttribute("tone", new BufferAttribute(RM.tone, 1));
 g.computeVertexNormals();
 
 // weight debug: colour each vertex by its strongest bone
@@ -69,7 +69,7 @@ const hl = q.get("hl");
 if (hl) {
   const [ax, lo, hi] = hl.split(",");
   const k = ax === "x" ? 0 : ax === "y" ? 1 : 2;
-  const rp = new Float32Array(dec(RJ.pos));
+  const rp = RM.rest;
   const c = new Float32Array(rp.length);
   for (let i = 0; i < rp.length / 3; i++) {
     const on = rp[i * 3 + k] > Number(lo) && rp[i * 3 + k] < Number(hi);
@@ -77,8 +77,8 @@ if (hl) {
   }
   g.setAttribute("color", new BufferAttribute(c, 3));
 }
-const painted = !!RJ.mat && !g.attributes.color && q.get("clay") !== "1";
-if (RJ.mat) g.setAttribute("mat", new BufferAttribute(Float32Array.from(new Uint8Array(dec(RJ.mat))), 1));
+const painted = !g.attributes.color && q.get("clay") !== "1";
+g.setAttribute("mat", new BufferAttribute(RM.mat, 1));
 const mat = painted ? archerMaterial(RJ.head!, Number(q.get("bump") ?? 0)) : new MeshPhysicalMaterial({ color: 0xb9b1a6, roughness: 0.62, sheen: 0.2, sheenColor: new Color(0x8a7a6a), vertexColors: !!g.attributes.color });
 mat.side = DoubleSide;
 if (g.attributes.color) mat.color.set(0xffffff);
@@ -109,6 +109,9 @@ export { mesh, bones, BI, scene, r as renderer, cam };
 const VIEWS: Record<string, [Vector3, Vector3, number]> = {
   front: [new Vector3(0, 1.1, 4.6), new Vector3(0, 0.95, 0), 30],
   three: [new Vector3(2.3, 1.4, 3.8), new Vector3(0, 0.95, 0), 30],
+  right: [new Vector3(-2.6, 1.3, 3.4), new Vector3(0, 0.95, 0), 30],
+  close: [new Vector3(-0.9, 1.25, 1.5), new Vector3(-0.1, 1.05, 0), 30],
+  hip: [new Vector3(-0.75, 0.95, 1.2), new Vector3(-0.1, 0.85, 0), 30],
   side: [new Vector3(4.6, 1.1, 0), new Vector3(0, 0.95, 0), 30],
   back: [new Vector3(-0.4, 1.2, -4.6), new Vector3(0, 0.95, 0), 30],
   face: [new Vector3(0.25, 1.62, 0.9), new Vector3(0, 1.55, 0), 30],
@@ -229,7 +232,7 @@ hooks.push((dt) => {
 const want = q.get("clip") ?? "Warrior stance";
 play(moves.find((m) => m.name.toLowerCase().startsWith(want.toLowerCase())) ?? null);
 // detail levels: reload at another one
-for (const [n, label] of [["hero", "Lobby (120k)"], ["lod0", "Close (30k)"], ["lod1", "Far (12k)"]]) {
+for (const [n, label] of [["full", "Full (1.04M)"], ["hero", "Lobby (120k)"], ["lod0", "Close (30k)"], ["lod1", "Far (12k)"]]) {
   const b = document.createElement("button");
   b.textContent = label;
   b.classList.toggle("on", n === lod);

@@ -3,6 +3,7 @@
 //   tsx tools/operator/archer.ts <in.glb> [out.json]
 import { NodeIO } from "@gltf-transform/core";
 import { readFileSync, writeFileSync } from "node:fs";
+import { fillHole } from "./fill";
 
 const [inp] = process.argv.slice(2);
 const doc = await new NodeIO().read(inp);
@@ -69,7 +70,7 @@ const segD = (p: V3, a: V3, b: V3) => {
   return Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t);
 };
 const near = (p: V3, c: V3, r: number) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) < r;
-const MASK = JSON.parse(process.env.MASK ?? "{}") as { caps?: [V3, V3, number][]; boxes?: [V3, V3][]; keep?: [V3, number][]; thin?: [V3, V3, number][]; screen?: [[number, number], [number, number], number][]; ortho?: [[number, number], [number, number], number, string?, number?][]; force?: [V3, V3, number][] };
+const MASK = JSON.parse(process.env.MASK ?? "{}") as { caps?: [V3, V3, number][]; boxes?: [V3, V3][]; keep?: [V3, number][]; thin?: [V3, V3, number][]; screen?: [[number, number], [number, number], number][]; ortho?: [[number, number], [number, number], number, string?, number?][]; force?: [V3, V3, number][]; nofill?: [V3, number][] };
 const cut = (p: V3) => {
   if (MASK.force?.some(([a, b, r]) => segD(p, a, b) < r)) return true;
   if (MASK.keep?.some(([c, r]) => near(p, c, r))) return false;
@@ -205,8 +206,26 @@ console.log(`slivers cut: ${slivers}`);
   for (let t = 0; t < keepT.length; t += 3) (cnt.get(f2(keepT[t]))! > big * 0.01 ? k2 : cutT).push(keepT[t], keepT[t + 1], keepT[t + 2]);
   keepT.length = 0; for (const x of k2) keepT.push(x);
 }
+// trim the cut's sawtooth: triangles left hanging by two rim edges, a few rounds, near the cut only
+{
+  const touched = new Uint8Array(wp.length / 3);
+  for (const v of cutT) touched[v] = 1;
+  let ears = 0;
+  for (let pass = 0; pass < 3; pass++) {
+    const use = new Map<string, number>(), ek = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+    for (let t = 0; t < keepT.length; t += 3) for (let k = 0; k < 3; k++) { const key = ek(keepT[t + k], keepT[t + ((k + 1) % 3)]); use.set(key, (use.get(key) ?? 0) + 1); }
+    const k2: number[] = [];
+    for (let t = 0; t < keepT.length; t += 3) {
+      const v = [keepT[t], keepT[t + 1], keepT[t + 2]];
+      const rim = [0, 1, 2].filter((k) => use.get(ek(v[k], v[(k + 1) % 3])) === 1).length;
+      if (rim >= 2 && v.some((x) => touched[x])) { cutT.push(...v); for (const x of v) touched[x] = 1; ears++; } else k2.push(...v);
+    }
+    keepT.length = 0; for (const x of k2) keepT.push(x);
+  }
+  console.log(`sawtooth trimmed: ${ears} triangles`);
+}
 // fill the holes the cut opened (the fist the bow went through, the skirt the arrows pierced):
-// boundary loops that touch a cut triangle, closed with a fan round their centroid
+// boundary loops that touch a cut triangle, closed with a smooth faired patch (tools/operator/fill.ts)
 {
   const touched = new Uint8Array(wp.length / 3);
   for (const v of cutT) touched[v] = 1;
@@ -219,8 +238,17 @@ console.log(`slivers cut: ${slivers}`);
     const a = keepT[t + k], b = keepT[t + ((k + 1) % 3)];
     if (edges.get(ek(a, b)) === 1) (next.get(b) ?? next.set(b, []).get(b)!).push(a);
   }
+  // the rim vertices' neighbours on the surface
+  const rimNb = new Map<number, Set<number>>();
+  for (let t = 0; t < keepT.length; t += 3) for (let k = 0; k < 3; k++) {
+    const v = keepT[t + k];
+    if (!next.has(v)) continue;
+    const s2 = rimNb.get(v) ?? rimNb.set(v, new Set()).get(v)!;
+    s2.add(keepT[t + ((k + 1) % 3)]); s2.add(keepT[t + ((k + 2) % 3)]);
+  }
   const seen = new Set<number>();
   let filled = 0, added = 0;
+  const newTris: number[] = [];
   for (const start of next.keys()) {
     if (seen.has(start)) continue;
     const loop: number[] = [];
@@ -235,19 +263,21 @@ console.log(`slivers cut: ${slivers}`);
     }
     if (!ok || loop.length < 3 || !loop.some((x) => touched[x])) continue;
     let per = 0;
-    const c = [0, 0, 0];
     for (let i = 0; i < loop.length; i++) {
       const a = loop[i], b = loop[(i + 1) % loop.length];
       per += Math.hypot(wp[a * 3] - wp[b * 3], wp[a * 3 + 1] - wp[b * 3 + 1], wp[a * 3 + 2] - wp[b * 3 + 2]);
-      for (let k = 0; k < 3; k++) c[k] += wp[a * 3 + k] / loop.length;
     }
     if (per > Number(process.env.FILL_MAX ?? 0.3)) continue;
-    const ci = wp.length / 3;
-    wp.push(c[0], c[1], c[2]);
-    for (let i = 0; i < loop.length; i++) keepT.push(loop[i], loop[(i + 1) % loop.length], ci);
-    filled++; added += loop.length;
+    const cen = [0, 0, 0];
+    for (const x of loop) for (let k = 0; k < 3; k++) cen[k] += wp[x * 3 + k] / loop.length;
+    if (MASK.nofill?.some(([c, r]) => near(cen as V3, c, r))) continue;
+    const patch = fillHole(loop, wp.length / 3, [wp], (x) => [...(rimNb.get(x) ?? [])]);
+    for (const x of patch.verts[0]) wp.push(x);
+    newTris.push(...patch.tris);
+    filled++; added += patch.tris.length / 3;
   }
-  console.log(`holes filled: ${filled} (${added} triangles)`);
+  for (const x of newTris) keepT.push(x);
+  console.log(`holes filled: ${filled} (${added} triangles, faired patches)`);
 }
 console.log(`kept ${keepT.length / 3}, cut ${cutT.length / 3}`);
 

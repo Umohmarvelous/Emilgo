@@ -1,5 +1,6 @@
 // Dev only: orthographic measuring views of the archer mesh with a 5 cm grid (metres labelled), and
 // an overlay of the rig's joints (rig/joints.json) — for placing the skeleton.  ?view=front|side|top&x0=&x1=&y0=&y1=
+import { readRig } from "./lib/rigpack";
 import { Plane, Vector3, AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, Mesh, MeshStandardMaterial, OrthographicCamera, Scene, WebGLRenderer, DoubleSide } from "three";
 const q = new URLSearchParams(location.search);
 const view = q.get("view") ?? "front";
@@ -14,12 +15,47 @@ s.add(new AmbientLight(0xffffff, 0.5));
 const d = new DirectionalLight(0xffffff, 2.2);
 s.add(d);
 const dec = (b: string) => Uint8Array.from(atob(b), (ch) => ch.charCodeAt(0)).buffer;
-const j = await fetch(`./out/${q.get("f") ?? "archer-hero.json"}?t=${Date.now()}`).then((x) => x.json());
+const rigLod = q.get("rig");
+const j = await fetch(rigLod ? `./out/archer-rig-${rigLod}.json?t=${Date.now()}` : `./out/${q.get("f") ?? "archer-hero.json"}?t=${Date.now()}`).then((x) => x.json());
 const g = new BufferGeometry();
-g.setAttribute("position", new BufferAttribute(new Float32Array(dec(j.pos)), 3));
-g.setIndex(new BufferAttribute(new Uint32Array(dec(j.idx)), 1));
+if (rigLod) {
+  // the rig in the sculpted pose; ?cls=1 colours what the rig made of each vertex: hair blue, cloth red,
+  // the rest by its strongest bone; ?bone=name lights one bone's weight
+  const RM = await readRig(j);
+  g.setAttribute("position", new BufferAttribute(q.get("pose") === "rest" ? RM.rest : RM.archer, 3));
+  g.setIndex(new BufferAttribute(RM.index, 1));
+  const n = RM.archer.length / 3, col = new Float32Array(n * 3), C = new Color();
+  const bi = q.get("bone") ? (j.bones as { name: string }[]).findIndex((b) => b.name === q.get("bone")) : -1;
+  for (let i = 0; i < n; i++) {
+    if (bi >= 0) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (RM.skinIndex[i * 4 + k] === bi) w += RM.skinWeight[i * 4 + k];
+      C.setRGB(0.55 + w * 0.45, 0.55 - w * 0.4, 0.55 - w * 0.45);
+    } else if (q.get("cls") === "3") { // dev: the faces the pose stretched (cut), red
+      if (RM.mark[i]) C.setRGB(1, 0.1, 0.1); else C.setRGB(0.72, 0.69, 0.65);
+    } else if (q.get("cls") === "2") {
+      C.setHSL((RM.skinIndex[i * 4] * 0.618034) % 1, 0.75, 0.55);
+    } else if (q.get("cls") === "1") {
+      if (RM.hair[i]) C.setRGB(0.25, 0.45, 1);
+      else if (RM.cloth[i]) C.setRGB(1, 0.3, 0.25);
+      else C.setHSL((RM.skinIndex[i * 4] * 0.618034) % 1, 0.45, 0.62);
+    } else C.setRGB(0.72, 0.69, 0.65);
+    col.set([C.r, C.g, C.b], i * 3);
+  }
+  g.setAttribute("color", new BufferAttribute(col, 3));
+} else {
+  g.setAttribute("position", new BufferAttribute(new Float32Array(dec(j.pos)), 3));
+  g.setIndex(new BufferAttribute(new Uint32Array(dec(j.idx)), 1));
+  if (j.lab) {
+    // the parts (tools/operator/seg.ts): one colour each, unreached black
+    const lab = new Uint8Array(dec(j.lab)), col = new Float32Array(lab.length * 3), C = new Color();
+    const PAL = [0xa0705a, 0xf0c8a8, 0x2b2b8b, 0xffd700, 0xff2d55, 0x34c759, 0xff9500, 0x8b0000, 0xe8e0c8, 0x0a84ff, 0xaf52de, 0xffffff, 0x556b2f, 0x9aa5b1, 0x000000, 0x00c7be];
+    for (let i = 0; i < lab.length; i++) { if (lab[i] === 255) C.setRGB(0, 0, 0); else C.setHex(PAL[lab[i] % PAL.length]); col.set([C.r, C.g, C.b], i * 3); }
+    g.setAttribute("color", new BufferAttribute(col, 3));
+  }
+}
 g.computeVertexNormals();
-s.add(new Mesh(g, new MeshStandardMaterial({ color: 0xb8b0a6, roughness: 0.7, side: DoubleSide })));
+s.add(new Mesh(g, new MeshStandardMaterial({ color: rigLod || j.lab ? 0xffffff : 0xb8b0a6, vertexColors: !!rigLod || !!j.lab, roughness: 0.7, side: DoubleSide })));
 const yo = Number(q.get("yo") ?? 0);
 if (yo) g.translate(0, yo, 0);
 if (j.cut && q.get("mask") === "1") {
@@ -42,6 +78,7 @@ const cam = new OrthographicCamera(x0, x1, y1, y0, -10, 10);
 if (view === "front") { cam.position.set(0, 0, 5); d.position.set(0.5, 1, 2); }
 if (view === "side") { cam.position.set(5, 0, 0); d.position.set(2, 1, 0.5); }   // screen x = -z (her front to the left)
 if (view === "back") { cam.position.set(0, 0, -5); d.position.set(-0.5, 1, -2); }
+if (view === "rside") { cam.position.set(-5, 0, 0); d.position.set(-2, 1, 0.5); } // screen x = z (her front to the right)
 if (view === "top") { cam.position.set(0, 5, 0); cam.up.set(0, 0, -1); d.position.set(0.3, 2, 0.3); }
 if (view === "bottom") { cam.position.set(0, -5, 0); cam.up.set(0, 0, 1); d.position.set(0.3, -2, 0.3); }
 cam.lookAt(cam.position.x === 0 && cam.position.z === 0 ? 0 : 0, 0, 0);
@@ -70,16 +107,22 @@ for (let v = Math.ceil(y0 * 20) / 20; v <= y1; v += 0.05) {
 }
 ctx.fillStyle = "#fff";
 ctx.fillText(`${view}: screen x = ${view === "front" ? "x" : view === "side" ? "-z (front to the left)" : view === "back" || view === "bottom" ? "-x" : "x"}, up = ${view === "top" ? "-z" : view === "bottom" ? "z" : "y"} ${sl ? "slice " + sl : ""}`, 40, H - 10);
-const joints = await fetch("./rig/joints.json").then((x) => (x.ok ? x.json() : null)).catch(() => null) as Record<string, [number, number, number]> | null;
+// the joints: the fitted ones (sculpted pose), or the rig's own core bones where it stands (?pose=rest)
+type RB = { name: string; parent: string | null; kind: string; rest: [number, number, number] };
+const restBones = rigLod && q.get("pose") === "rest" ? (j.bones as RB[]).filter((b) => ["core", "twist"].includes(b.kind)) : null;
+const joints = q.get("noj") === "1" ? null : restBones ? Object.fromEntries(restBones.map((b) => [b.name, b.rest])) as Record<string, [number, number, number]>
+  : await fetch("./rig/joints.json").then((x) => (x.ok ? x.json() : null)).catch(() => null) as Record<string, [number, number, number]> | null;
 if (joints) {
   const P = (p: [number, number, number]): [number, number] => {
     if (view === "front") return [sx(p[0]), sy(p[1])];
     if (view === "back") return [sx(-p[0]), sy(p[1])];
     if (view === "side") return [sx(-p[2]), sy(p[1])];
+    if (view === "rside") return [sx(p[2]), sy(p[1])];
     if (view === "bottom") return [sx(p[0]), sy(p[2])];
     return [sx(p[0]), sy(-p[2])];
   };
-  const par = (await fetch("./rig/parents.json").then((x) => (x.ok ? x.json() : {})).catch(() => ({}))) as Record<string, string>;
+  const par = restBones ? Object.fromEntries(restBones.map((b) => [b.name, b.parent ?? ""])) as Record<string, string>
+    : (await fetch("./rig/parents.json").then((x) => (x.ok ? x.json() : {})).catch(() => ({}))) as Record<string, string>;
   ctx.lineWidth = 2;
   for (const [n, p] of Object.entries(joints)) {
     const pp = par[n] && joints[par[n]];
