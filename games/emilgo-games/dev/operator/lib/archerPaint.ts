@@ -105,9 +105,13 @@ float gH; float gR; float gM;
   } else if (M == 14) {
     // the sheath: black leather
     c = mix(vec3(0.02, 0.016, 0.012), vec3(0.05, 0.035, 0.025), n1); gR = 0.4;
-  } else {
+  } else if (M == 15) {
     // the cord and its knot: plaited red-brown
     c = mix(vec3(0.18, 0.05, 0.02), vec3(0.28, 0.1, 0.04), n1); gR = 0.7;
+  } else {
+    // 16, the hidden body under the skirt: snug indigo-black woven shorts
+    float weave = 0.5 + 0.5*sin(p.x*900.0)*sin(p.y*900.0);
+    c = mix(vec3(0.012, 0.012, 0.02), vec3(0.03, 0.028, 0.045), n1*0.7 + weave*0.3); gR = 0.85; gH = weave*0.03;
   }
   diffuseColor.rgb = c;
 }`)

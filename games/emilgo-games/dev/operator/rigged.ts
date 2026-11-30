@@ -112,6 +112,7 @@ const VIEWS: Record<string, [Vector3, Vector3, number]> = {
   right: [new Vector3(-2.6, 1.3, 3.4), new Vector3(0, 0.95, 0), 30],
   close: [new Vector3(-0.9, 1.25, 1.5), new Vector3(-0.1, 1.05, 0), 30],
   hip: [new Vector3(-0.75, 0.95, 1.2), new Vector3(-0.1, 0.85, 0), 30],
+  knee: [new Vector3(-0.7, 0.6, 1.1), new Vector3(-0.05, 0.5, 0), 30],
   side: [new Vector3(4.6, 1.1, 0), new Vector3(0, 0.95, 0), 30],
   back: [new Vector3(-0.4, 1.2, -4.6), new Vector3(0, 0.95, 0), 30],
   face: [new Vector3(0.25, 1.62, 0.9), new Vector3(0, 1.55, 0), 30],

@@ -13,6 +13,7 @@ import { loadLod, thickness, wrapBind, wrapApply, bvhOf, vertexNormals } from ".
 import { DoubleSide, Ray, Vector3 } from "three";
 import { drape } from "./drape";
 import { fillHole } from "./fill";
+import { underbody } from "./under";
 import { writeRig } from "./rigpack";
 
 const LOD = process.argv[2] ?? "full";
@@ -47,6 +48,34 @@ function rotBetween(a: V, b: V): M3 {
 function axisAngle(a: V, t: number): M3 {
   const [x, y, z] = nrm(a), c = Math.cos(t), s = Math.sin(t), C = 1 - c;
   return [c + x * x * C, x * y * C - z * s, x * z * C + y * s, y * x * C + z * s, c + y * y * C, y * z * C - x * s, z * x * C - y * s, z * y * C + x * s, c + z * z * C];
+}
+
+/** A binary min-heap of (key, value) pairs. */
+class Heap {
+  private k: number[] = []; private v: number[] = [];
+  get size() { return this.k.length; }
+  push(key: number, val: number) {
+    const k = this.k, v = this.v;
+    let i = k.length; k.push(key); v.push(val);
+    while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
+  }
+  pop(): [number, number] {
+    const k = this.k, v = this.v, top: [number, number] = [k[0], v[0]], lk = k.pop()!, lv = v.pop()!;
+    if (k.length) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i, mk = lk;
+        if (l < k.length && k[l] < mk) { m = l; mk = k[l]; }
+        if (r < k.length && k[r] < mk) { m = r; mk = k[r]; }
+        if (m === i) break;
+        k[i] = k[m]; v[i] = v[m]; i = m;
+      }
+      k[i] = lk; v[i] = lv;
+    }
+    return top;
+  }
 }
 
 // ── The mesh ─────────────────────────────────────────────────────────────────
@@ -863,57 +892,186 @@ if (process.env.PUSH !== "0") {
   ];
   const caps = SEG.map(([n, a, b, fam]) => {
     const ids = new Set(fam.map((x) => BI[x]));
-    const A = bones[BI[a]].pos, Bp = bones[BI[b]].pos;
+    // a thigh's capsule starts a third of the way down: round the hip joint the skirt is held at the
+    // belt, and the thigh turns about that joint, so it only sweeps through the cloth lower down
+    const from = n.startsWith("thigh") ? 0.33 : 0;
+    const A = lerp(bones[BI[a]].pos, bones[BI[b]].pos, from), Bp = bones[BI[b]].pos;
     const ds: number[] = [];
-    for (let i = 0; i < NV; i++) if (!isHair[i] && !isCloth[i] && ids.has(skinI[i * 4]) && skinW[i * 4] > 0.3) ds.push(segDist(vp(i), A, Bp)[0]);
+    for (let i = 0; i < NV; i++) if (!isHair[i] && !isCloth[i] && ids.has(skinI[i * 4]) && skinW[i * 4] > 0.3) {
+      const [d, t] = segDist(vp(i), bones[BI[a]].pos, Bp);
+      if (t >= from) ds.push(d);
+    }
     ds.sort((x, y) => x - y);
-    const r = ds.length > 20 ? ds[Math.floor(ds.length * 0.55)] : 0.04;
+    const r = ds.length > 20 ? ds[Math.floor(ds.length * 0.5)] : 0.04;
     if (ds.length <= 20) console.log(`capsule ${n}: only ${ds.length} vertices`);
-    return { n, a: NP[a], b: NP[b], r };
+    void A;
+    return { n, a: lerp(NP[a], NP[b], from), b: NP[b], r };
   });
+  // which capsules each class rests against: cloth hangs from the pelvis as sculpted, so only the
+  // legs (which moved under it) push it; the hair against everything but the pelvis
+  const legCap = caps.map((c) => /^(thigh|calf)/.test(c.n)), hairCap = caps.map((c) => c.n !== "pelvis" && process.env.HAIRPUSH !== "0");
   const free = new Uint8Array(NV);
   for (let i = 0; i < NV; i++) free[i] = isHair[i] || isCloth[i] ? 1 : 0;
+  // held: the body, and the first rows of hair and cloth next to it over joined edges (the scalp, the belt)
   const hops = new Int32Array(NV).fill(1 << 20), queue: number[] = [];
   for (let i = 0; i < NV; i++) if (!free[i]) { hops[i] = 0; queue.push(i); }
-  for (let h = 0; h < queue.length; h++) for (const j of nbr[queue[h]]) if (hops[j] > hops[queue[h]] + 1) { hops[j] = hops[queue[h]] + 1; queue.push(j); }
+  for (let h = 0; h < queue.length; h++) for (const j of link[queue[h]]) if (hops[j] > hops[queue[h]] + 1) { hops[j] = hops[queue[h]] + 1; queue.push(j); }
+  const wt = new Float32Array(NV);
+  for (let i = 0; i < NV; i++) wt[i] = free[i] && hops[i] >= 3 ? 1 : 0;
+  // constraints: every joined edge keeps its length, and every pair across two triangles its
+  // distance (the bend), as they stand before the push (the sculpt's shape, turned)
+  const X = posed;
+  const dist = (a: number, b: number) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2]);
+  const C: number[] = [];
+  const opp = new Map<number, number[]>();
+  for (let t = 0; t < IDX.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = IDX[t + k], b = IDX[t + ((k + 1) % 3)], c = IDX[t + ((k + 2) % 3)];
+    if (!wt[a] && !wt[b] && !wt[c]) continue;
+    const key = a < b ? a * NV + b : b * NV + a;
+    const o = opp.get(key);
+    if (o) o.push(c); else opp.set(key, [c]);
+  }
+  for (const [key, o] of opp) {
+    const a = Math.floor(key / NV), b = key % NV;
+    if (!joined(a, b)) continue;
+    if (wt[a] || wt[b]) C.push(a, b, dist(a, b), 1);
+    if (o.length === 2 && joined(o[0], a) && joined(o[1], a) && (wt[o[0]] || wt[o[1]])) C.push(o[0], o[1], dist(o[0], o[1]), 0.5);
+  }
   const margin = 0.006;
-  let last = 0;
-  for (let round = 0; round < 6; round++) {
-    const D = new Float32Array(NV * 3);
+  // capsules as flat numbers (a, b - a, |b - a|², r) for a tight loop
+  const CA = caps.map((c) => [c.a[0], c.a[1], c.a[2], c.b[0] - c.a[0], c.b[1] - c.a[1], c.b[2] - c.a[2], 0, c.r + margin]);
+  for (const c of CA) c[6] = c[3] * c[3] + c[4] * c[4] + c[5] * c[5] || 1;
+  const collide = (): number => {
     let n = 0;
     for (let i = 0; i < NV; i++) {
-      if (!free[i] || hops[i] < 4) continue;
-      const p: V = [posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2]];
-      let best = 0, dir: V = [0, 0, 0];
-      for (const c of caps) {
-        const [d, t] = segDist(p, c.a, c.b), pen = c.r + margin - d;
-        if (pen > best) { best = pen; dir = nrm(sub(p, lerp(c.a, c.b, t))); }
+      if (!wt[i]) continue;
+      const which = isHair[i] ? hairCap : legCap;
+      for (let c = 0; c < CA.length; c++) {
+        if (!which[c]) continue;
+        const k = CA[c], px = X[i * 3] - k[0], py = X[i * 3 + 1] - k[1], pz = X[i * 3 + 2] - k[2];
+        const t = Math.max(0, Math.min(1, (px * k[3] + py * k[4] + pz * k[5]) / k[6]));
+        const dx = px - k[3] * t, dy = py - k[4] * t, dz = pz - k[5] * t, d = Math.hypot(dx, dy, dz), pen = k[7] - d;
+        if (pen <= 0 || d < 1e-9) continue;
+        X[i * 3] += (dx / d) * pen; X[i * 3 + 1] += (dy / d) * pen; X[i * 3 + 2] += (dz / d) * pen;
+        n++;
       }
-      if (best > 0) { D.set(mul(dir, best), i * 3); n++; }
     }
-    last = n;
-    if (!n) break;
-    for (let it = 0; it < 12; it++) { // spread the push to the neighbours, never weakening it
-      const E = D.slice();
-      for (let i = 0; i < NV; i++) {
-        if (!free[i] || hops[i] < 2) continue;
-        let x = 0, y = 0, z = 0, k = 0;
-        for (const j of nbr[i]) { x += D[j * 3]; y += D[j * 3 + 1]; z += D[j * 3 + 2]; k++; }
-        if (!k) continue;
-        x /= k; y /= k; z /= k;
-        const fade = Math.min(1, hops[i] / 8);
-        if (Math.hypot(x, y, z) * fade > Math.hypot(D[i * 3], D[i * 3 + 1], D[i * 3 + 2])) E.set([x * fade, y * fade, z * fade], i * 3);
+    return n;
+  };
+  const CC = Float64Array.from(C);
+  const X0 = X.slice();
+  console.log(`push-out: set up in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  // long-range tethers: no cloth vertex gets farther (straight) from its nearest held vertex than
+  // the way over the cloth between them was in the sculpt, so a long panel cannot stretch however
+  // few sweeps reach its end
+  const anchor = new Int32Array(NV).fill(-1), geo = new Float64Array(NV).fill(Infinity);
+  {
+    const hp = new Heap();
+    for (let i = 0; i < NV; i++) if (isCloth[i] && !wt[i]) { anchor[i] = i; geo[i] = 0; hp.push(0, i); }
+    while (hp.size) {
+      const [d, v] = hp.pop();
+      if (d > geo[v]) continue;
+      for (const w of link[v]) {
+        if (!isCloth[w]) continue;
+        const nd = d + dist(v, w);
+        if (nd < geo[w]) { geo[w] = nd; anchor[w] = anchor[v]; hp.push(nd, w); }
       }
-      D.set(E);
     }
-    for (let i = 0; i < NV * 3; i++) posed[i] += D[i];
+  }
+  const tether = () => {
+    for (let i = 0; i < NV; i++) {
+      if (!wt[i] || !isCloth[i] || anchor[i] < 0) continue;
+      const a = anchor[i], dx = X[i * 3] - X[a * 3], dy = X[i * 3 + 1] - X[a * 3 + 1], dz = X[i * 3 + 2] - X[a * 3 + 2], l = Math.hypot(dx, dy, dz);
+      if (l <= geo[i] || l < 1e-9) continue;
+      const f = geo[i] / l;
+      X[i * 3] = X[a * 3] + dx * f; X[i * 3 + 1] = X[a * 3 + 1] + dy * f; X[i * 3 + 2] = X[a * 3 + 2] + dz * f;
+    }
+  };
+  const ROUNDS = Number(process.env.PUSH_IT ?? 120), DROP = Number(process.env.CLOTH_DROP ?? 0.003), SWEEPS = Number(process.env.SWEEPS ?? 6);
+  // (in a function of its own: V8 leaves the module's huge top level unoptimised)
+  const relax = (): number => {
+    let last = 0;
+    for (let round = 0; round < ROUNDS; round++) {
+      // cloth settles a little lower each round (quasi-static gravity; the lengths hold it up)
+      if (DROP) for (let i = 0; i < NV; i++) if (wt[i] && isCloth[i]) X[i * 3 + 1] -= DROP;
+      if (DROP) tether();
+      last = collide();
+      if (!last && round && !DROP) break;
+      for (let sweep = 0; sweep < SWEEPS; sweep++) for (let k = 0; k < CC.length; k += 4) {
+        const a = CC[k], b = CC[k + 1], L = CC[k + 2], st = CC[k + 3], wa = wt[a], wb = wt[b];
+        if (wa + wb === 0) continue;
+        const dx = X[b * 3] - X[a * 3], dy = X[b * 3 + 1] - X[a * 3 + 1], dz = X[b * 3 + 2] - X[a * 3 + 2];
+        const l = Math.hypot(dx, dy, dz);
+        if (l < 1e-9) continue;
+        const f = (st * (l - L)) / (l * (wa + wb));
+        X[a * 3] += wa * f * dx; X[a * 3 + 1] += wa * f * dy; X[a * 3 + 2] += wa * f * dz;
+        X[b * 3] -= wb * f * dx; X[b * 3 + 1] -= wb * f * dy; X[b * 3 + 2] -= wb * f * dz;
+      }
+    }
+    return last;
+  };
+  let last = relax();
+  last = collide();
+  {
+    const st = (f: (i: number) => boolean) => { let n = 0, big = 0, mx = 0; for (let i = 0; i < NV; i++) if (f(i)) { const d = Math.hypot(X[i * 3] - X0[i * 3], X[i * 3 + 1] - X0[i * 3 + 1], X[i * 3 + 2] - X0[i * 3 + 2]); if (d > 0.01) big++; mx = Math.max(mx, d); n++; } return `${big}/${n} moved >1 cm, max ${(mx * 100).toFixed(1)} cm`; };
+    console.log(`push-out: hair ${st((i) => !!isHair[i])}; cloth ${st((i) => !!isCloth[i])}`);
+  }
+  // the hair and skirt chain joints go where the strands they carry now hang (each by the mean move
+  // of its vertices, weighted by how much it carries them), so the springs swing them about there
+  {
+    const acc = new Map<number, number[]>();
+    for (let i = 0; i < NV; i++) {
+      if (!free[i]) continue;
+      for (let k = 0; k < 4; k++) {
+        const b = skinI[i * 4 + k], w = skinW[i * 4 + k];
+        if (w < 0.05 || (bones[b].kind !== "cloth" && bones[b].kind !== "hair")) continue;
+        const a = acc.get(b) ?? acc.set(b, [0, 0, 0, 0]).get(b)!;
+        for (let j = 0; j < 3; j++) a[j] += w * (X[i * 3 + j] - X0[i * 3 + j]);
+        a[3] += w;
+      }
+    }
+    for (const [b, a] of acc) if (a[3] > 0) NP[bones[b].name] = add(NP[bones[b].name], [a[0] / a[3], a[1] / a[3], a[2] / a[3]]);
   }
   // nothing below her soles
   let sole = 1e9;
   for (let i = 0; i < NV; i++) if (!free[i]) sole = Math.min(sole, posed[i * 3 + 1]);
   for (let i = 0; i < NV; i++) if (free[i] && posed[i * 3 + 1] < sole + 0.003) posed[i * 3 + 1] = sole + 0.003;
   minY = sole;
-  console.log(`push-out: ${caps.map((c) => `${c.n} ${(c.r * 100).toFixed(1)}`).join(", ")} cm; ${last} still inside after the last round (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  console.log(`push-out: ${caps.map((c) => `${c.n} ${(c.r * 100).toFixed(1)}`).join(", ")} cm; ${C.length / 4} length constraints; ${last} pushed in the last round (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
+// ── The skirt follows the thighs from where it now hangs ──────────────────────────────────────
+// (the share worked out above came from the sculpted lunge, where flaps lay on the raised thigh;
+// from the standing pose the moves start, so it is measured again there: up to 70% next to a
+// thigh, none 7 cm off it, and only above the knee)
+if (process.env.LEG_REST !== "0") {
+  const thighs = ["l", "r"].map((s) => ({ b: [BI[`thigh_${s}`], BI[`thigh_twist_01_${s}`]], a: NP[`thigh_${s}`], k: NP[`calf_${s}`], r: 0.08 }));
+  let n = 0;
+  for (let i = 0; i < NV; i++) {
+    if (!isCloth[i]) continue;
+    const o = i * 4, p: V = [posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2]];
+    // drop the old thigh share
+    let rest = 0;
+    for (let k = 0; k < 4; k++) if (thighs.some((t) => t.b.includes(skinI[o + k]))) skinW[o + k] = 0; else rest += skinW[o + k];
+    if (rest < 1e-6) { skinI[o] = BI.pelvis; skinW[o] = 1; rest = 1; for (let k = 1; k < 4; k++) skinW[o + k] = 0; }
+    for (let k = 0; k < 4; k++) skinW[o + k] /= rest;
+    // the nearest thigh, from here
+    let best = 1e9, bt = thighs[0], kt = 0;
+    for (const t of thighs) { const [d, u] = segDist(p, t.a, t.k); if (d - t.r < best) { best = d - t.r; bt = t; kt = u; } }
+    const inf = 0.7 * Math.min(1, Math.max(0, 1 - best / Number(process.env.LEG_REACH ?? 0.07))) * Math.min(1, Math.max(0, (0.92 - kt) / 0.2));
+    if (inf <= 0) continue;
+    // into the weakest slot
+    let m = 0;
+    for (let k = 1; k < 4; k++) if (skinW[o + k] < skinW[o + m]) m = k;
+    for (let k = 0; k < 4; k++) skinW[o + k] *= 1 - inf;
+    skinI[o + m] = bt.b[0];
+    skinW[o + m] += inf;
+    let s2 = 0;
+    for (let k = 0; k < 4; k++) s2 += skinW[o + k];
+    for (let k = 0; k < 4; k++) skinW[o + k] /= s2;
+    n++;
+  }
+  console.log(`skirt: ${n} cloth vertices follow a thigh, measured where they hang`);
 }
 
 // ── Hair and cloth settle under gravity, resting on her body ────────────────────────────────────
@@ -1064,9 +1222,115 @@ let tornMark = new Uint8Array(0);
     }
     kept.push(...v);
   }
+  // Shards: a small island the cuts freed from a bigger piece (a fingertip's skin left on the scarf,
+  // a scrap of hem on the thigh) would float where its own weights put it. Each is carried instead,
+  // rigidly, by the piece it was cut from (the side it shares most cut edges with, turned by that
+  // side's bone), and the cut faces that fit again once it is home are put back.
+  {
+    const par = new Int32Array(NV).map((_, i) => i);
+    const find = (x: number): number => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+    for (let t = 0; t < kept.length; t += 3) { const a = find(kept[t]), b = find(kept[t + 1]); par[b] = a; par[find(kept[t + 2])] = a; }
+    const size = new Map<number, number>();
+    for (let t = 0; t < kept.length; t += 3) { const r = find(kept[t]); size.set(r, (size.get(r) ?? 0) + 1); }
+    const all = new Uint8Array(NV);
+    for (let t = 0; t < kept.length; t++) all[kept[t]] = 1;
+    // the cut faces, by vertex
+    const cutF: number[] = [];
+    {
+      const keyT = (a: number, b: number, c: number) => `${a},${b},${c}`;
+      const keptSet = new Set<string>();
+      for (let t = 0; t < kept.length; t += 3) keptSet.add(keyT(kept[t], kept[t + 1], kept[t + 2]));
+      for (let t = 0; t < IDX.length; t += 3) if (!keptSet.has(keyT(IDX[t], IDX[t + 1], IDX[t + 2]))) cutF.push(t);
+    }
+    const cutAt = new Map<number, number[]>();
+    for (const t of cutF) for (let k = 0; k < 3; k++) (cutAt.get(IDX[t + k]) ?? cutAt.set(IDX[t + k], []).get(IDX[t + k])!).push(t);
+    const maxShard = LOD === "full" ? 400 : LOD === "hero" ? 60 : 20;
+    const members = new Map<number, number[]>();
+    for (let i = 0; i < NV; i++) if (all[i]) { const r = find(i); if ((size.get(r) ?? 0) <= maxShard) (members.get(r) ?? members.set(r, []).get(r)!).push(i); }
+    let homed = 0, back = 0;
+    const restored: number[] = [];
+    for (const [r, S] of members) {
+      const inS = new Set(S);
+      // the pieces across its cut faces, by how many cut edges each shares
+      const votes = new Map<number, number>();
+      for (const v of S) for (const t of cutAt.get(v) ?? []) for (let k = 0; k < 3; k++) {
+        const w = IDX[t + k];
+        if (inS.has(w) || !all[w]) continue;
+        const rw = find(w);
+        if ((size.get(rw) ?? 0) <= (size.get(r) ?? 0)) continue;
+        votes.set(rw, (votes.get(rw) ?? 0) + 1);
+      }
+      if (!votes.size) continue;
+      const home = [...votes].sort((a, b) => b[1] - a[1])[0][0];
+      const Bset = new Set<number>();
+      for (const v of S) for (const t of cutAt.get(v) ?? []) for (let k = 0; k < 3; k++) { const w = IDX[t + k]; if (!inS.has(w) && all[w] && find(w) === home) Bset.add(w); }
+      const B = [...Bset];
+      // the home side's bone (its vertices' strongest), its turn from the sculpt to the stance
+      const bv = new Map<number, number>();
+      for (const w of B) bv.set(skinI[w * 4], (bv.get(skinI[w * 4]) ?? 0) + 1);
+      const bone = [...bv].sort((a, b) => b[1] - a[1])[0][0];
+      const Rm = R[bones[bone].name] ?? I3;
+      const c0: V = [0, 0, 0], c1: V = [0, 0, 0];
+      for (const w of B) for (let k = 0; k < 3; k++) { c0[k] += P[w * 3 + k] / B.length; c1[k] += posed[w * 3 + k] / B.length; }
+      for (const v of S) {
+        const d = mv(Rm, sub(vp(v), c0));
+        for (let k = 0; k < 3; k++) posed[v * 3 + k] = c1[k] + d[k] * SCALE;
+        // and it moves with that side from here on: the weights of its nearest home vertex
+        let best = B[0], bd = 1e9;
+        for (const w of B) { const dd = len(sub(vp(v), vp(w))); if (dd < bd) { bd = dd; best = w; } }
+        for (let k = 0; k < 4; k++) { skinI[v * 4 + k] = skinI[best * 4 + k]; skinW[v * 4 + k] = skinW[best * 4 + k]; }
+        tornMark[v] = 1;
+      }
+      homed++;
+      // cut faces between the shard and its home that are no longer stretched
+      for (const v of S) for (const t of cutAt.get(v) ?? []) {
+        const tv = [IDX[t], IDX[t + 1], IDX[t + 2]];
+        if (!tv.every((x) => inS.has(x) || Bset.has(x))) continue;
+        let worst = 0;
+        for (let k = 0; k < 3; k++) { const a = tv[k], b = tv[(k + 1) % 3], r0 = el(P, a, b) * SCALE; if (r0 > 1e-5) worst = Math.max(worst, el(posed, a, b) / r0); }
+        if (worst < 1.6) { restored.push(t); }
+      }
+    }
+    const uniq = [...new Set(restored)];
+    for (const t of uniq) { kept.push(IDX[t], IDX[t + 1], IDX[t + 2]); back++; }
+    console.log(`shards: ${homed} small islands carried home with the piece they were cut from, ${back} cut faces put back`);
+  }
   keptIdx = Uint32Array.from(kept);
   console.log(`cut: ${seams} seam triangles where hair or cloth touches her, ${torn} stretched past 2× between two parts or 4× anywhere`);
   if (process.env.TORN) console.log("torn by class (0 body 1 hair 2 cloth):", JSON.stringify(tornBy), "by sculpt height (0.2 m bands):", tornY.join(" "));
+}
+
+// ── Despike the cut rims (standing pose only) ─────────────────────────────────────────────────
+// Where the sculpt's parts were fused (a skirt's hem into a thigh, a fist into the sash) the cut
+// leaves slivers: fins and teeth of skin that stick out of the surface once the parts move apart.
+// Near a cut, any vertex standing out from its neighbours by more than half their spacing is drawn
+// back towards them, a few rounds. The sculpted pose keeps its shape untouched.
+if (process.env.DESPIKE !== "0") {
+  const nb: number[][] = Array.from({ length: NV }, () => []);
+  for (let t = 0; t < keptIdx.length; t += 3) for (let k = 0; k < 3; k++) { const a = keptIdx[t + k], b = keptIdx[t + (k + 1) % 3]; nb[a].push(b); nb[b].push(a); }
+  for (let i = 0; i < NV; i++) nb[i] = [...new Set(nb[i])];
+  const near = new Int32Array(NV).fill(99), q: number[] = [];
+  for (let i = 0; i < NV; i++) if (tornMark[i]) { near[i] = 0; q.push(i); }
+  for (let h = 0; h < q.length; h++) { const v = q[h]; if (near[v] >= 4) continue; for (const w of nb[v]) if (near[w] > near[v] + 1) { near[w] = near[v] + 1; q.push(w); } }
+  let moved = 0;
+  const X = posed;
+  for (let round = 0; round < 6; round++) {
+    let m = 0;
+    for (let i = 0; i < NV; i++) {
+      if (near[i] > 4 || nb[i].length < 2 || isHair[i]) continue;
+      const c = [0, 0, 0];
+      let e = 0;
+      for (const w of nb[i]) { for (let k = 0; k < 3; k++) c[k] += X[w * 3 + k] / nb[i].length; e += Math.hypot(X[w * 3] - X[i * 3], X[w * 3 + 1] - X[i * 3 + 1], X[w * 3 + 2] - X[i * 3 + 2]) / nb[i].length; }
+      const d = Math.hypot(c[0] - X[i * 3], c[1] - X[i * 3 + 1], c[2] - X[i * 3 + 2]);
+      if (d <= 0.5 * e) continue;
+      const f = 1 - (0.5 * e) / d;
+      for (let k = 0; k < 3; k++) X[i * 3 + k] += (c[k] - X[i * 3 + k]) * f;
+      m++;
+    }
+    moved += m;
+    if (!m) break;
+  }
+  console.log(`despike: ${moved} moves near the cuts`);
 }
 
 // ── Close the holes the cuts left, each side on its own ────────────────────────────────────────
@@ -1162,6 +1426,143 @@ let tornMark = new Uint8Array(0);
     NV = n2;
   }
   console.log(`holes: ${add2.length} cut holes closed with ${fans} faired patches (${extraI.length / 3} triangles)`);
+}
+
+// ── The hidden body: hips and upper thighs under the skirt (tools/operator/under.ts) ────────────
+// Fitted in the standing pose to her own waist and thigh stumps; skinned to the pelvis and thighs;
+// painted as dark shorts (part 16). Its sculpted-pose positions are the standing ones turned back
+// by the same bones, so the archer pose has it too (under the skirt).
+if (process.env.UNDER !== "0") {
+  const t0 = Date.now();
+  const rp = (i: number): V => [posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2]], rpAt = rp;
+  const body = (i: number) => !isHair[i] && !isCloth[i];
+  const pel = NP.pelvis;
+  // the thighs: each stump's top (its highest skin carried by that thigh) and its radius just below
+  const legs = (["l", "r"] as const).map((s) => {
+    const fam = new Set([BI[`thigh_${s}`], BI[`thigh_twist_01_${s}`]]), A = NP[`thigh_${s}`], K = NP[`calf_${s}`];
+    // (the leg's own surface only: skin and wraps on that thigh, near its axis)
+    const own = (i: number) => body(i) && fam.has(skinI[i * 4]) && (LAB[i] === L.skin || LAB[i] === L.wraps) && segDist(rp(i), A, K)[0] < 0.13;
+    // the top: the highest of two 1 cm slices in a row that both cut a real ring of its surface
+    const bins = new Array(60).fill(0);
+    for (let i = 0; i < NV; i++) if (own(i)) { const b = Math.floor((A[1] - posed[i * 3 + 1]) / 0.01); if (b >= 0 && b < 60) bins[b]++; }
+    const knee = Math.min(59, Math.floor((A[1] - K[1]) / 0.01));
+    if (process.env.UNDER_DEBUG) console.log(`thigh_${s} slices from the hip down:`, bins.slice(0, knee + 2).join(" "));
+    let top = K[1];
+    for (let b = 0; b < knee; b++) if (bins[b] >= 5 && bins[b + 1] >= 5) { top = A[1] - b * 0.01; break; }
+    const ds: number[] = [];
+    for (let i = 0; i < NV; i++) if (own(i) && posed[i * 3 + 1] > top - 0.07 && posed[i * 3 + 1] < top - 0.03) ds.push(segDist(rp(i), A, K)[0]);
+    ds.sort((a, b) => a - b);
+    const r = ds.length ? ds[Math.floor(ds.length * 0.4)] : 0.07;
+    // the tube (the shorts' leg) runs down the thigh's axis to a hem 3 cm below the stump's top,
+    // a little wider than the stump so its ragged edge stays inside
+    const tTop = (A[1] - (top - 0.03)) / Math.max(1e-6, A[1] - K[1]);
+    return { s, a: A, b: lerp(A, K, Math.min(0.9, Math.max(0.2, tTop))), r: r * 1.07, top };
+  });
+  // the hips: as wide as her body at the waist (the skin just above the sash), a little inside it
+  const wxs: number[] = [], wzs: number[] = [];
+  let wx = 0, wzF = 0, wzB = 0, waistBottom = 1e9;
+  for (let i = 0; i < NV; i++) {
+    if (!body(i)) continue;
+    const b = bones[skinI[i * 4]].name;
+    if ((b !== "pelvis" && b !== "spine01" && b !== "spine02") || LAB[i] !== L.skin) continue;
+    const p = rp(i);
+    if (p[1] < pel[1] - 0.04 || p[1] > pel[1] + 0.14) continue;
+    waistBottom = Math.min(waistBottom, p[1]);
+    wxs.push(Math.abs(p[0] - pel[0])); wzs.push(p[2] - pel[2]);
+  }
+  wxs.sort((a, b) => a - b); wzs.sort((a, b) => a - b);
+  if (process.env.UNDER_DEBUG) {
+    const pts: string[] = [];
+    for (let i = 0; i < NV; i++) { if (!body(i)) continue; const b = bones[skinI[i * 4]].name; if ((b !== "pelvis" && b !== "spine01" && b !== "spine02") || LAB[i] !== L.skin) continue; const p = rp(i); if (p[1] < pel[1] - 0.04 || p[1] > pel[1] + 0.14) continue; if (p[2] - pel[2] < -0.12) pts.push(`${b} ${p.map((x) => x.toFixed(2)).join(",")}`); }
+    console.log("far back skin:", pts.length, pts.slice(0, 12).join(" | "));
+    for (const s2 of ["l", "r"]) console.log(`thigh_${s2} at`, NP[`thigh_${s2}`].map((x) => x.toFixed(3)).join(","), "calf", NP[`calf_${s2}`].map((x) => x.toFixed(3)).join(","));
+  }
+  // (percentiles: a stray bit of skin must not set her width)
+  if (wxs.length) { wx = wxs[Math.floor(wxs.length * 0.95)]; wzF = wzs[Math.floor(wzs.length * 0.97)]; wzB = -wzs[Math.floor(wzs.length * 0.03)]; }
+  // the hips: round the two hip joints, as wide as them plus a thigh, as deep as her waist, set a
+  // little behind them (the seat); cut open 3 cm above where her waist's skin begins
+  // (her pelvis joint sits near her belly: the front of the hips is kept 1.2 cm inside the skin of
+  // her waist, and the seat goes back from there)
+  const hipC = lerp(legs[0].a, legs[1].a, 0.5), thighR = (legs[0].r + legs[1].r) / 2;
+  const rz = 0.095, front = pel[2] + wzF - 0.012;
+  const spec = {
+    pelvis: [hipC[0], hipC[1] - 0.005, front - rz] as V,
+    radii: [Math.abs(legs[0].a[0] - legs[1].a[0]) / 2 + thighR * 1.05, 0.12, rz] as V,
+    // the tubes start at the hip joints set back under the seat, so the groin stays inside too
+    legs: legs.map((l) => ({ a: [l.a[0], l.a[1] - 0.02, Math.min(l.a[2], front - l.r) ] as V, b: l.b, r: l.r })),
+    topY: Math.min(waistBottom + 0.03, hipC[1] + 0.08),
+    blend: 0.07,
+  };
+  void wx; void wzB;
+  console.log(`under: waist ±${(wx * 100).toFixed(1)} cm, front ${(wzF * 100).toFixed(1)} back ${(wzB * 100).toFixed(1)} from y ${waistBottom.toFixed(3)}; stumps ${legs.map((l) => `${l.s} top ${l.top.toFixed(3)} r ${(l.r * 100).toFixed(1)} cm`).join(", ")}; pelvis at ${pel.map((x) => x.toFixed(3)).join(",")}`);
+  const cell = Number(process.env.UNDER_CELL ?? ({ full: 0.005, hero: 0.008, lod0: 0.016, lod1: 0.028 } as Record<string, number>)[LOD] ?? 0.01);
+  const U = underbody(spec, cell);
+  const nu = U.P.length / 3;
+  // tucked in: wherever it would show through her waist, the sash or a flap lying close, it goes
+  // just under that surface (the move smoothed over its neighbours so it stays one soft surface)
+  if (process.env.TUCK === "1") {
+    const fs: number[] = [];
+    for (let t = 0; t < keptIdx.length; t += 3) if (!isHair[keptIdx[t]] && !isHair[keptIdx[t + 1]] && !isHair[keptIdx[t + 2]]) fs.push(keptIdx[t], keptIdx[t + 1], keptIdx[t + 2]);
+    const FI = Uint32Array.from(fs), bvh = bvhOf(posed.slice(0, NV * 3), FI);
+    const hit = { point: new Vector3(), distance: 0, faceIndex: 0 }, v = new Vector3();
+    const D = new Float32Array(nu * 3), hasD = new Uint8Array(nu);
+    const tri = (f: number) => [FI[f * 3], FI[f * 3 + 1], FI[f * 3 + 2]];
+    let tucked = 0;
+    for (let i = 0; i < nu; i++) {
+      v.set(U.P[i * 3], U.P[i * 3 + 1], U.P[i * 3 + 2]);
+      if (!bvh.closestPointToPoint(v, hit as never, 0, 0.06)) continue;
+      const [a, b, c] = tri(hit.faceIndex);
+      const e1 = sub(rpAt(b), rpAt(a)), e2 = sub(rpAt(c), rpAt(a)), nn = nrm(cross(e1, e2));
+      const out = dot(sub([v.x, v.y, v.z], [hit.point.x, hit.point.y, hit.point.z]), nn);
+      if (out < -0.004) continue;
+      D.set(mul(nn, -(out + 0.007)), i * 3); hasD[i] = 1; tucked++;
+    }
+    // smooth the move over the shorts (never weakening where it was needed)
+    const unb: number[][] = Array.from({ length: nu }, () => []);
+    for (let t = 0; t < U.I.length; t += 3) for (let k = 0; k < 3; k++) { unb[U.I[t + k]].push(U.I[t + (k + 1) % 3]); unb[U.I[t + (k + 1) % 3]].push(U.I[t + k]); }
+    for (let it = 0; it < 10; it++) {
+      const E = D.slice();
+      for (let i = 0; i < nu; i++) {
+        if (!unb[i].length) continue;
+        const m = [0, 0, 0];
+        for (const j of unb[i]) for (let k = 0; k < 3; k++) m[k] += D[j * 3 + k] / unb[i].length;
+        if (!hasD[i] || Math.hypot(m[0], m[1], m[2]) > Math.hypot(D[i * 3], D[i * 3 + 1], D[i * 3 + 2])) E.set(m, i * 3);
+      }
+      D.set(E);
+    }
+    for (let i = 0; i < nu * 3; i++) U.P[i] += D[i];
+    console.log(`under: ${tucked} of ${nu} tucked under the surface over them`);
+  }
+  // weights: a thigh carries its tube from a third of the way down, the pelvis the rest
+  const uI = new Uint16Array(nu * 4), uW = new Float32Array(nu * 4), uA = new Float32Array(nu * 3);
+  const pelB = BI.pelvis;
+  for (let i = 0; i < nu; i++) {
+    const p: V = [U.P[i * 3], U.P[i * 3 + 1], U.P[i * 3 + 2]];
+    const near = legs.map((l) => segDist(p, NP[`thigh_${l.s}`], NP[`calf_${l.s}`]));
+    const k = near[0][0] < near[1][0] ? 0 : 1, t = near[k][1];
+    // into the leg the further along its thigh; at the crotch, between the legs, the pelvis's
+    const side = Math.min(1, Math.abs(near[0][0] - near[1][0]) / 0.04);
+    const u = Math.min(1, Math.max(0, (t - 0.04) / 0.3)), w = u * u * (3 - 2 * u) * (0.35 + 0.65 * side);
+    const tb = BI[`thigh_${legs[k].s}`];
+    uI.set([tb, pelB, 0, 0], i * 4); uW.set([w, 1 - w, 0, 0], i * 4);
+    // back to the sculpted pose by the same bones
+    const back = (b: number): V => add(bones[b].pos, mv(mT(R[bones[b].name]), mul(sub(p, NP[bones[b].name]), 1 / SCALE)));
+    const q = add(mul(back(tb), w), mul(back(pelB), 1 - w));
+    uA.set(q, i * 3);
+  }
+  const n2 = NV + nu;
+  const grow = <T extends Float32Array | Uint8Array | Uint16Array>(a: T, per: number, extra: ArrayLike<number>, C: new (n: number) => T): T => { const b = new C(n2 * per); b.set(a); b.set(extra, NV * per); return b; };
+  P = grow(P, 3, uA, Float32Array);
+  posed = grow(posed, 3, U.P, Float32Array);
+  skinI = grow(skinI, 4, uI, Uint16Array);
+  skinW = grow(skinW, 4, uW, Float32Array);
+  isHair = grow(isHair, 1, new Uint8Array(nu), Uint8Array);
+  isCloth = grow(isCloth, 1, new Uint8Array(nu), Uint8Array);
+  tornMark = grow(tornMark, 1, new Uint8Array(nu), Uint8Array);
+  LAB = grow(LAB, 1, new Uint8Array(nu).fill(SEG.labels.length), Uint8Array);
+  keptIdx = Uint32Array.from([...keptIdx, ...Array.from(U.I, (v) => v + NV)]);
+  NV = n2;
+  console.log(`under: ${nu} verts, ${U.I.length / 3} tris at ${(cell * 1000).toFixed(0)} mm (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }
 
 // ── Paint: each vertex's material is the sculpt's part (archer-parts.json labels, in order) ───────

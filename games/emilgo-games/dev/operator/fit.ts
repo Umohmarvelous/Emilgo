@@ -23,7 +23,9 @@ if (rigLod) {
   // the rest by its strongest bone; ?bone=name lights one bone's weight
   const RM = await readRig(j);
   g.setAttribute("position", new BufferAttribute(q.get("pose") === "rest" ? RM.rest : RM.archer, 3));
-  g.setIndex(new BufferAttribute(RM.index, 1));
+  // ?hide=1 drops the hair and cloth, to see the body under them
+  const hide = q.get("hide") === "1";
+  g.setIndex(new BufferAttribute(hide ? RM.index.filter((_, k, a) => { const t = k - (k % 3); return ![a[t], a[t + 1], a[t + 2]].some((v) => RM.hair[v] || RM.cloth[v]); }) : RM.index, 1));
   const n = RM.archer.length / 3, col = new Float32Array(n * 3), C = new Color();
   const bi = q.get("bone") ? (j.bones as { name: string }[]).findIndex((b) => b.name === q.get("bone")) : -1;
   for (let i = 0; i < n; i++) {
