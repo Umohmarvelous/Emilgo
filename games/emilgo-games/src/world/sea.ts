@@ -3,8 +3,10 @@
 // over dry land left out, so nothing is drawn under the hills) and a skirt out to the horizon. Each corner carries
 // the water's depth there (turquoise over sand in the shallows, deep blue out at sea, foam at the waterline) and
 // whether it's inland (rivers and lakes: greener, browner). Faked the way a game does it: no reflection pass.
+// The depth that colours the water is read per pixel from the heightfield (a byte texture on its 4 m grid, filtered):
+// the 8 m grid alone can't hold a river a few metres wide (it came out all foam, zig-zagged).
 
-import { BufferAttribute, BufferGeometry, Color, Mesh, ShaderMaterial, type Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, LinearFilter, Mesh, RedFormat, ShaderMaterial, UnsignedByteType, type Vector3 } from "three";
 import type { Terrain } from "../maps/open/terrain";
 
 const STEP = 8;
@@ -64,23 +66,32 @@ export function seaMesh(T: Terrain, level: number, inland: (x: number, z: number
   g.setAttribute("aIn", new BufferAttribute(new Float32Array(inn), 1));
   g.setIndex(pos.length / 3 > 65535 ? new BufferAttribute(new Uint32Array(idx), 1) : new BufferAttribute(new Uint16Array(idx), 1));
   g.computeBoundingSphere();
-  const m = new Mesh(g, seaMaterial(time, sky, sun, hq));
+  // The depth per heightfield point: −2…+6 m in a byte.
+  const tn = T.n;
+  const db = new Uint8Array(tn * tn);
+  for (let i = 0; i < tn * tn; i++) db[i] = Math.round(Math.max(0, Math.min(1, (level - T.h[i] + 2) / 8)) * 255);
+  const dt = new DataTexture(db, tn, tn, RedFormat, UnsignedByteType);
+  dt.magFilter = dt.minFilter = LinearFilter;
+  dt.wrapS = dt.wrapT = ClampToEdgeWrapping;
+  dt.generateMipmaps = false;
+  dt.needsUpdate = true;
+  const m = new Mesh(g, seaMaterial(time, sky, sun, hq, dt, H, T.step * (tn - 1) + T.step));
   m.renderOrder = 2;
   m.frustumCulled = false;
   m.name = "sea";
   return m;
 }
 
-function seaMaterial(time: { value: number }, sky: Color, sun: Vector3, hq: boolean): ShaderMaterial {
+function seaMaterial(time: { value: number }, sky: Color, sun: Vector3, hq: boolean, depth: DataTexture, half: number, span: number): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { uTime: time, uSky: { value: sky.clone() }, uSun: { value: sun.clone().normalize() }, fogColor: { value: new Color() }, fogNear: { value: 1 }, fogFar: { value: 1000 } },
+    uniforms: { uTime: time, uSky: { value: sky.clone() }, uSun: { value: sun.clone().normalize() }, uDep: { value: depth }, uHalf: { value: half }, uSpan: { value: span }, uTexel: { value: 0.5 / depth.image.width }, fogColor: { value: new Color() }, fogNear: { value: 1 }, fogFar: { value: 1000 } },
     defines: { HQ: hq ? 1 : 0 },
     vertexShader: /* glsl */ `attribute float aD; attribute float aIn; varying float vD; varying float vIn; varying vec3 vW;
       #include <fog_pars_vertex>
       void main() { vD = aD; vIn = aIn; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: /* glsl */ `uniform float uTime; uniform vec3 uSky; uniform vec3 uSun; varying float vD; varying float vIn; varying vec3 vW;
+    fragmentShader: /* glsl */ `uniform float uTime; uniform vec3 uSky; uniform vec3 uSun; uniform sampler2D uDep; uniform float uHalf; uniform float uSpan; uniform float uTexel; varying float vD; varying float vIn; varying vec3 vW;
       #include <fog_pars_fragment>
       float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hsh(i), hsh(i + vec2(1, 0)), f.x), mix(hsh(i + vec2(0, 1)), hsh(i + vec2(1, 1)), f.x), f.y); }
@@ -92,7 +103,10 @@ function seaMaterial(time: { value: number }, sky: Color, sun: Vector3, hq: bool
         return h;
       }
       void main() {
-        float d = max(vD, 0.0);
+        // Inside the world the heightfield's depth (texel centres on its grid points); the skirt keeps its own.
+        float inW = step(abs(vW.x), uHalf) * step(abs(vW.z), uHalf);
+        float dt = texture2D(uDep, (vW.xz + uHalf) / uSpan + uTexel).r * 8.0 - 2.0;
+        float d = max(mix(vD, dt, inW), 0.0);
         vec2 p = vW.xz;
         float e = 0.1;
         float h0 = wav(p);
@@ -101,10 +115,11 @@ function seaMaterial(time: { value: number }, sky: Color, sun: Vector3, hq: bool
         vec3 v = normalize(cameraPosition - vW);
         float fres = 0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         // The sea: turquoise over the sand, deep blue further out. Inland: river green-brown.
-        vec3 shallow = mix(vec3(0.1, 0.5, 0.52), vec3(0.3, 0.34, 0.2), vIn);
-        vec3 deep = mix(vec3(0.01, 0.09, 0.2), vec3(0.08, 0.12, 0.07), vIn);
+        // (v10: the shallows less pool-like: a sea-green over sand; rivers a silty brown-green.)
+        vec3 shallow = mix(vec3(0.12, 0.36, 0.36), vec3(0.26, 0.25, 0.14), vIn);
+        vec3 deep = mix(vec3(0.015, 0.08, 0.16), vec3(0.07, 0.09, 0.05), vIn);
         vec3 body = mix(shallow, deep, smoothstep(0.2, mix(5.0, 1.6, vIn), d));
-        vec3 col = mix(body, uSky * 0.9, clamp(fres, 0.0, 0.55));
+        vec3 col = mix(body, uSky * 0.9, clamp(fres, 0.0, mix(0.55, 0.32, vIn)));
         #if HQ
         vec3 r = reflect(-v, n);
         col += vec3(1.0, 0.96, 0.86) * (pow(max(dot(r, uSun), 0.0), 260.0) * 5.0 + pow(max(dot(r, uSun), 0.0), 30.0) * 0.15);
