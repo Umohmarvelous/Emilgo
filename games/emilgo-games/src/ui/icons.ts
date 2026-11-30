@@ -163,3 +163,28 @@ export function iconEl(name: string, cls = "", size = 24): SVGElement {
   t.innerHTML = icon(name, cls, size);
   return t.content.firstElementChild as SVGElement;
 }
+
+// ── v10 (row 8): the HUD's filled icons (the owner's pick U2: CODM's style, drawn as our own; never Activision's
+// art). White-to-grey filled silhouettes on a 48-unit grid (the Glyph Shield gold, the portal its own colours),
+// from the picture book's mock.
+const HUD: Record<string, string> = {
+  sprint: `<circle cx="31" cy="9" r="4.6" fill="url(#hi-w)"/><path d="M27 15l-7 3-5 7 3 2 4-5 4-1-4 10-9 8 3 3 10-8 3-5 5 6 1 10h4l-1-12-6-7 2-6 5 4 7 0v-4l-6 0-6-6z" fill="url(#hi-w)"/>`,
+  crouch: `<circle cx="28" cy="10" r="4.6" fill="url(#hi-w)"/><path d="M24 16l-6 6 2 9-6 9 3 2 7-9 6 1 2 10h4l-1-12-6-3 2-5 6 3 6-2-1-3-5 1-6-5z" fill="url(#hi-w)"/>`,
+  jump: `<circle cx="24" cy="8" r="4.6" fill="url(#hi-w)"/><path d="M21 14l-7 7 3 2 5-4 1 8-6 8 3 2 6-7 4 6 6-2-5-7-1-9 6 3 3-2-8-6z" fill="url(#hi-w)"/><path d="M10 44h28" stroke="url(#hi-w)" stroke-width="2.4" stroke-dasharray="3 4"/>`,
+  pack: `<path d="M14 18a10 10 0 0 1 20 0v22a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z" fill="url(#hi-w)"/><path d="M19 12V9a5 5 0 0 1 10 0v3" fill="none" stroke="url(#hi-w)" stroke-width="2.6"/><rect x="18" y="26" width="12" height="9" rx="2" fill="#0b0d10" opacity=".5"/>`,
+  shield: `<circle cx="24" cy="24" r="17" fill="none" stroke="url(#hi-g)" stroke-width="2.4"/><circle cx="24" cy="24" r="12.5" fill="none" stroke="url(#hi-g)" stroke-width="1.2"/><path d="M24 9.5l3 6h-6zM24 38.5l3-6h-6zM9.5 24l6-3v6zM38.5 24l-6-3v6z" fill="url(#hi-g)"/><rect x="17.5" y="17.5" width="13" height="13" fill="none" stroke="url(#hi-g)" stroke-width="1.6" transform="rotate(45 24 24)"/><rect x="17.5" y="17.5" width="13" height="13" fill="none" stroke="url(#hi-g)" stroke-width="1.6"/><circle cx="24" cy="24" r="2.6" fill="#fff6df"/>`,
+  medkit: `<rect x="9" y="13" width="30" height="24" rx="4" fill="url(#hi-w)"/><path d="M18 13v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3" fill="none" stroke="url(#hi-w)" stroke-width="2.4"/><path d="M24 18v14M17 25h14" stroke="#c8261c" stroke-width="4.4" stroke-linecap="round"/>`,
+  flask: `<path d="M19 6h10v4l-2 2v6l7 14a4 4 0 0 1-3.6 6H17.6a4 4 0 0 1-3.6-6l7-14v-6l-2-2z" fill="url(#hi-w)"/><path d="M16.5 30h15l2.6 5a2 2 0 0 1-1.8 3H15.7a2 2 0 0 1-1.8-3z" fill="#c8261c" opacity=".85"/>`,
+  boost: `<path d="M30 8l10 10-4 4-2-2-14 14-6 1 1-6 14-14-2-2z" fill="url(#hi-w)"/><path d="M12 36l-4 4" stroke="url(#hi-w)" stroke-width="3" stroke-linecap="round"/><path d="M22 24l4 4" stroke="#2fbf6a" stroke-width="3"/>`,
+};
+const HUD_DEFS = `<defs><linearGradient id="hi-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#dfe3e8"/><stop offset="1" stop-color="#9aa3ad"/></linearGradient><linearGradient id="hi-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c9"/><stop offset=".5" stop-color="#ffc45a"/><stop offset="1" stop-color="#e2861c"/></linearGradient></defs>`;
+
+/** v10 (row 8): a filled HUD icon (sprint, crouch, jump, pack, shield, medkit, flask, boost). */
+let hudN = 0;
+export function hudIcon(name: string, size = 30): string {
+  // Each its own gradient ids: a gradient defined inside a hidden button isn't drawn anywhere (Chrome), so shared
+  // ids would leave every icon after it blank.
+  const k = `h${++hudN}`;
+  const body = (HUD[name] ?? HUD.pack).replace(/#hi-(w|g)/g, `#hi-$1-${k}`);
+  return `<svg class="ico hudi" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${HUD_DEFS.replace(/id="hi-(w|g)"/g, `id="hi-$1-${k}"`)}${body}</svg>`;
+}

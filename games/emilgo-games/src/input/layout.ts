@@ -33,7 +33,9 @@ export type CtlId =
   | "move" | "fire" | "fireL" | "ads"
   | "sprint" | "crouch" | "jump" | "reload" | "pack" | "radio"
   | "fist" | "slap" | "push" | "grab" | "brace" | "emote" | "quick" | "chat"
-  | "interact" | "weapon";
+  | "interact" | "weapon"
+  // v10 (row 8): the item bar's Glyph Shield and two quick slots (your best heal, your best boost).
+  | "ward" | "quick1" | "quick2";
 
 export interface CtlSpot {
   /** Centre, share of the game area (0..1). */
@@ -57,6 +59,8 @@ export interface CtlDef {
 const BW = 46;
 const BH = 36;
 const GAP = 6;
+/** v10 (row 8): the item bar's tiles (px at 1×). */
+const TILE = 52;
 
 export const CTLS: readonly CtlDef[] = [
   { id: "move", name: "Move stick", icon: "", round: true, w: 120, h: 120 },
@@ -64,10 +68,13 @@ export const CTLS: readonly CtlDef[] = [
   { id: "fireL", name: "Fire (left)", icon: "c-fire", round: true, w: 52, h: 52 },
   { id: "ads", name: "Aim down the sights", icon: "c-ads", round: true, w: 50, h: 50 },
   { id: "sprint", name: "Sprint", icon: "c-sprint", round: false, w: BW, h: BH },
-  { id: "crouch", name: "Crouch", icon: "c-crouch", round: false, w: BW, h: BH },
-  { id: "jump", name: "Jump", icon: "c-jump", round: false, w: BW, h: BH },
+  { id: "crouch", name: "Crouch", icon: "c-crouch", round: true, w: 54, h: 54 },
+  { id: "jump", name: "Jump", icon: "c-jump", round: true, w: 54, h: 54 },
   { id: "reload", name: "Reload", icon: "c-reload", round: false, w: BW, h: BH },
-  { id: "pack", name: "Backpack", icon: "c-pack", round: false, w: BW, h: BH },
+  { id: "pack", name: "Backpack", icon: "c-pack", round: false, w: TILE, h: TILE },
+  { id: "ward", name: "Glyph Shield", icon: "glyph", round: false, w: TILE, h: TILE },
+  { id: "quick1", name: "Quick slot: heal", icon: "c-pack", round: false, w: TILE, h: TILE },
+  { id: "quick2", name: "Quick slot: boost", icon: "c-pack", round: false, w: TILE, h: TILE },
   { id: "radio", name: "Radio", icon: "radio", round: false, w: BW, h: BH },
   { id: "fist", name: "Fist", icon: "fist", round: false, w: BW, h: BH },
   { id: "slap", name: "Slap", icon: "slap", round: false, w: BW, h: BH },
@@ -82,8 +89,14 @@ export const CTLS: readonly CtlDef[] = [
 ];
 export const CTL = Object.fromEntries(CTLS.map((c) => [c.id, c])) as Record<CtlId, CtlDef>;
 
-/** The bottom-centre row (the movement boxes, the pack; the radio in a car). */
-const LOWER: CtlId[] = ["sprint", "crouch", "jump", "pack", "radio"];
+/**
+ * The bottom-centre row. v10 (row 8, the owner's pick U2, CODM's layout): the item bar: Glyph Shield, two quick
+ * slots (best heal, best boost), the backpack (the radio in a car). Jump and crouch went round FIRE, sprint above
+ * the move stick (placeClusters).
+ */
+const LOWER: CtlId[] = ["ward", "quick1", "quick2", "pack", "radio"];
+/** v10 (row 8): the item bar's places, left to right (fixed: a slot that's empty keeps its place). */
+const BAR: CtlId[] = ["ward", "quick1", "quick2", "pack"];
 /** v8 (B7): the right-hand cluster, COD-style: two arcs round FIRE (inner first, from its left going up). */
 const RIGHT_ARC: CtlId[] = ["reload", "grab", "fist", "brace", "slap", "push"];
 /** v8 (B7): the left-hand cluster: a column up the left edge above the stick. */
@@ -123,6 +136,8 @@ function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DE
   // (the movement boxes); the rest went to the side clusters below.
   const lower = LOWER.filter(on);
   row([...lower, ...LOWER.filter((id) => !on(id))], rowY[0]);
+  // v10 (row 8): sprint above the stick; jump and crouch round FIRE (placeClusters puts them where FIRE really is).
+  at("sprint", E + 60, h - E - 120 - 16 - BH / 2);
   if (portrait) {
     const top = rowY[1] - BH / 2;
     const weaponY = top - E - 27;
@@ -133,6 +148,8 @@ function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DE
     at("move", E + 60, top - 14 - 60);
     at("fireL", E + 26, top - 14 - 120 - 16 - 26);
     at("interact", w / 2, top - 150);
+    at("jump", w - E - 37 - 10, fireY - 37 - 14 - 27);
+    at("crouch", w - E - 27, fireY + 37 + 14);
   } else {
     const fireY = h - E - 54 - 14 - 37;
     at("weapon", w - E - 75, h - E - 27);
@@ -141,6 +158,8 @@ function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DE
     at("move", E + 60, h - E - 60);
     at("fireL", E + 26, h - E - 120 - 16 - 26);
     at("interact", w / 2, rowY[1] - BH / 2 - 34);
+    at("jump", w - E - 37 - 10, fireY - 37 - 14 - 27);
+    at("crouch", w - E - 37 - 37 - 14 - 27, fireY + 18);
   }
   // v8 (B7, the owner: "place new control elements neatly on the sides of the screen without cluttering the view",
   // COD Mobile's): the action boxes in two arcs round FIRE, from its left going up (aim sits above it, so the arcs
@@ -259,9 +278,51 @@ export function placeClusters(roots: readonly ParentNode[], json: string): void 
   const fire = box(find("fire"));
   if (!fire) return;
   const ads = box(find("ads"));
-  const row = (["jump", "crouch", "sprint", "pack"] as CtlId[]).map((id) => box(find(id))).filter((b) => !!b) as { x: number; y: number; h: number }[];
-  const rowTop = row.length ? Math.min(...row.map((b) => b.y - b.h / 2)) : g.h - 50;
   const E = 10;
+  // v10 (row 8): the item bar along the bottom centre, a fixed place a slot (an empty one keeps its place, hidden).
+  // (Above the health bar when it's along the bottom: combat.ts's .vitals.)
+  const hp = document.querySelector<HTMLElement>(".vitals:not(.arranged)")?.getBoundingClientRect();
+  const barY = hp && hp.width > 0 && hp.top > g.h * 0.6 ? hp.top - 6 - TILE / 2 : g.h - E - TILE / 2;
+  const rowTop = barY - TILE / 2;
+  const set = (id: CtlId, x: number, y: number) => {
+    if (mine[id]) return;
+    const e = find(id);
+    if (!e) return;
+    e.style.setProperty("--cx", `${x.toFixed(1)}px`);
+    e.style.setProperty("--cy", `${y.toFixed(1)}px`);
+  };
+  BAR.forEach((id, i) => set(id, g.w / 2 + (i - (BAR.length - 1) / 2) * (TILE + 8), barY));
+  set("radio", g.w / 2 + ((BAR.length + 1) / 2) * (TILE + 8), barY);
+  // Jump and crouch round FIRE (CODM's thumb arc): on a ring round it, from straight up sweeping over towards the
+  // screen's edge and down; jump takes the first place clear of aim, crouch the next clear of both.
+  const sx0 = fire.x > g.w / 2 ? -1 : 1;
+  const fr0 = fire.w / 2;
+  const R0 = fr0 + 10 + 27;
+  const ring: { x: number; y: number }[] = [];
+  for (let deg = 90; deg >= -60; deg -= 8) {
+    const a = (deg * Math.PI) / 180;
+    ring.push({ x: fire.x - sx0 * Math.cos(a) * R0, y: fire.y - Math.sin(a) * R0 });
+  }
+  // (No room towards the edge (portrait: FIRE against it): the inner side too, from up towards the middle.)
+  for (let deg = 98; deg <= 200; deg += 8) {
+    const a = (deg * Math.PI) / 180;
+    ring.push({ x: fire.x - sx0 * Math.cos(a) * R0, y: fire.y - Math.sin(a) * R0 });
+  }
+  const clear = (p: { x: number; y: number }, others: { x: number; y: number }[]) =>
+    p.x - 27 - E >= 0 && p.x + 27 + E <= g.w && p.y - 27 >= E + 40 && p.y + 27 <= rowTop - GAP &&
+    (!ads || Math.hypot(p.x - ads.x, p.y - ads.y) > ads.w / 2 + 27 + 6) && others.every((o) => Math.hypot(p.x - o.x, p.y - o.y) > 54 + 6);
+  const jump = ring.find((p) => clear(p, [])) ?? { x: fire.x, y: fire.y - R0 };
+  const crouch = ring.find((p) => clear(p, [jump])) ?? { x: fire.x - sx0 * R0, y: fire.y };
+  set("jump", jump.x, jump.y);
+  set("crouch", crouch.x, crouch.y);
+  // Sprint: above the move stick (its home: the stick's own box if it's drawn, else the corner).
+  {
+    const se = document.querySelector<HTMLElement>(".stick:not(.pad)");
+    const st = se && se.getBoundingClientRect().width > 0 ? (() => { const r = se.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; })() : null;
+    const mx = st ? st.x : sx0 > 0 ? g.w - E - 60 : E + 60;
+    const my = st ? st.y - st.h / 2 - 16 - BH / 2 : g.h - E - 120 - 16 - BH / 2;
+    set("sprint", mx, my);
+  }
   const put = (id: CtlId, x: number, y: number) => {
     if (mine[id]) return;
     const e = find(id);
@@ -280,7 +341,7 @@ export function placeClusters(roots: readonly ParentNode[], json: string): void 
     const a = (deg * Math.PI) / 180;
     cands.push([fire.x + sx * Math.cos(a) * R, fire.y - Math.sin(a) * R]);
   }
-  const taken: { x: number; y: number }[] = [];
+  const taken: { x: number; y: number }[] = [jump, crouch];
   const ok = (x: number, y: number) =>
     x - BW / 2 >= E && x + BW / 2 <= g.w - E && y - BH / 2 >= E + 40 && y + BH / 2 <= rowTop - GAP &&
     (!ads || Math.hypot(x - ads.x, y - ads.y) > ads.w / 2 + 32) &&

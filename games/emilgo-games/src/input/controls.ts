@@ -38,7 +38,7 @@
 
 import { gameSize, toGame } from "../ui/rotate";
 import { ATTACK_KINDS, MOVE, type AttackKind, type Stance } from "../config";
-import { icon } from "../ui/icons";
+import { hudIcon, icon } from "../ui/icons";
 import { applySpots, placeClusters, type CtlId, type CtlSpot } from "./layout";
 
 export interface Vec2 {
@@ -269,6 +269,10 @@ export class Controls {
     tag(this.crouchBtn, "crouch");
     tag(this.jumpBtn, "jump");
     // Your stamina, round the sprint button.
+    // v10 (row 8): the filled HUD icons (CODM's style, our own drawing).
+    this.sprintBtn.innerHTML = hudIcon("sprint", 30);
+    this.crouchBtn.innerHTML = hudIcon("crouch", 32);
+    this.jumpBtn.innerHTML = hudIcon("jump", 32);
     this.sprintBtn.insertAdjacentHTML("beforeend", `<svg class="stam-ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" /></svg>`);
     this.stamRing = this.sprintBtn.querySelector("circle")!;
     this.moveSide = document.createElement("div");
@@ -698,7 +702,7 @@ export class Controls {
   setDriving(mode: "driver" | "rider" | null, slap: boolean): void {
     if (mode !== this.driving) {
       this.driving = mode;
-      this.jumpBtn.innerHTML = icon(mode === "driver" ? "horn" : "jump", "", 26);
+      this.jumpBtn.innerHTML = mode === "driver" ? icon("horn", "", 26) : hudIcon("jump", 32);
       this.jumpBtn.setAttribute("aria-label", mode === "driver" ? "Horn" : "Jump");
       this.jumpBtn.hidden = mode === "rider";
       this.crouchBtn.hidden = !!mode;
@@ -800,7 +804,7 @@ export class Controls {
   private crouchIcon(): void {
     const slide = this.sprint && this.stance === 0;
     this.crouchBtn.classList.toggle("slide", slide);
-    this.crouchBtn.innerHTML = icon(slide ? "c-slide" : this.stance === 2 ? "prone" : "crouch", "", 22);
+    this.crouchBtn.innerHTML = slide || this.stance === 2 ? icon(slide ? "c-slide" : "prone", "", 26) : hudIcon("crouch", 32);
     this.crouchBtn.setAttribute("aria-label", slide ? "Slide" : this.stance === 2 ? "Lying down (tap to stand)" : "Crouch (hold to lie down)");
   }
 

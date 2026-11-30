@@ -17,7 +17,7 @@
 import { ITEM_DEFS, type ItemId, WARD_SLOT } from "../content/items";
 import { el, fmtTime } from "./dom";
 import { getLang, t } from "./i18n";
-import { icon } from "./icons";
+import { hudIcon, icon } from "./icons";
 import { VEHICLES } from "../config";
 
 export interface PlayHudState {
@@ -111,6 +111,10 @@ export class PlayHud {
   readonly wardBtn = el("button", "pward ibtn glass");
   private readonly wardCount = el("b", "dot-badge");
   private lastWards = -1;
+  /** v10 (row 8): the item bar's two quick slots: your best heal and your best boost from the pack, with counts. */
+  readonly quickBtns = [el("button", "pquick ibtn glass ibar"), el("button", "pquick ibtn glass ibar")] as const;
+  private readonly quickCount = [el("b", "ct"), el("b", "ct")] as const;
+  private readonly quickSlot = [-1, -1];
   /** v10 (row 5): the CODM-style warning ribbon at the world's edge, and the red glow round the screen. */
   private readonly ribbon = el("div", "pribbon");
   private readonly ribbonCode = el("span", "pcode");
@@ -148,7 +152,8 @@ export class PlayHud {
     this.expo.append(this.expoFill, this.expoText);
     this.act.append(this.actRing);
     this.act.dataset.ui = "1";
-    this.packBtn.innerHTML = icon("c-pack", "", 20);
+    this.packBtn.innerHTML = hudIcon("pack", 30);
+    this.packBtn.classList.add("ibar");
     this.packBtn.dataset.ctl = "pack";
     this.act.dataset.ctl = "interact";
     this.packBtn.append(this.packCount);
@@ -161,7 +166,8 @@ export class PlayHud {
     this.car.innerHTML = `${icon("fuel", "", 14)}<b class="tank"></b>`;
     this.car.querySelector(".tank")!.append(this.carFuel);
     this.car.append(this.carText);
-    this.wardBtn.innerHTML = icon("glyph", "", 22);
+    this.wardBtn.innerHTML = hudIcon("shield", 32);
+    this.wardBtn.classList.add("ibar", "it");
     this.wardBtn.append(this.wardCount);
     this.wardBtn.dataset.ui = "1";
     this.wardBtn.dataset.ctl = "ward";
@@ -179,7 +185,19 @@ export class PlayHud {
     this.ribbon.hidden = true;
     this.edgeGlow.hidden = true;
     this.root.append(this.edgeGlow, this.ribbon);
-    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.packBtn, this.wardBtn, this.fx, this.dead, this.radial);
+    this.quickBtns.forEach((b, i) => {
+      b.dataset.ui = "1";
+      b.dataset.ctl = i === 0 ? "quick1" : "quick2";
+      b.setAttribute("aria-label", i === 0 ? "Quick heal" : "Quick boost");
+      b.hidden = true;
+      b.innerHTML = hudIcon(i === 0 ? "medkit" : "boost", 30);
+      b.append(this.quickCount[i]);
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (this.quickSlot[i] >= 0) this.onUse(this.quickSlot[i]);
+      });
+    });
+    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.wardBtn, ...this.quickBtns, this.packBtn, this.fx, this.dead, this.radial);
 
     // Interact: a tap picks up; holding opens a crate.
     const down = (e: Event) => {
@@ -351,6 +369,34 @@ export class PlayHud {
     const sig = s.pack.join(",");
     if (sig !== this.lastPack) {
       this.lastPack = sig;
+      // v10 (row 8): the quick slots: the first heal (health, or the gas held off) and the first boost in the pack.
+      for (let q = 0; q < 2; q++) {
+        const want = q === 0 ? ["heal", "exposure"] : ["speed", "power"];
+        let first = -1;
+        let count = 0;
+        let kind = "";
+        s.pack.forEach((k, i) => {
+          const e = k ? ITEM_DEFS[k]?.effect : null;
+          if (!e || !want.includes(e.kind)) return;
+          count++;
+          if (first < 0) {
+            first = i;
+            kind = e.kind;
+          }
+        });
+        this.quickSlot[q] = first;
+        this.quickBtns[q].hidden = first < 0;
+        this.quickCount[q].textContent = count > 1 ? String(count) : "";
+        if (first >= 0) {
+          const ic = kind === "exposure" ? "flask" : q === 0 ? "medkit" : "boost";
+          if (this.quickBtns[q].dataset.ic !== ic) {
+            this.quickBtns[q].dataset.ic = ic;
+            this.quickBtns[q].innerHTML = hudIcon(ic, 30);
+            this.quickBtns[q].append(this.quickCount[q]);
+          }
+          this.quickBtns[q].setAttribute("aria-label", itemName(s.pack[first]!));
+        }
+      }
       this.packCount.textContent = n ? String(n) : "";
       this.packCount.hidden = !n;
       if (this.packOpen) {
