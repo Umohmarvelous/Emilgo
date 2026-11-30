@@ -9,8 +9,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { PROPORTIONS, restPositions, type BoneName } from "../../src/world/human/skeleton";
 import { GUESS, type V } from "./rigfit";
-import { loadLod, neighbours, thickness, wrapBind, wrapApply, bvhOf } from "./mesh";
-import { Vector3 } from "three";
+import { loadLod, thickness, wrapBind, wrapApply, bvhOf, vertexNormals } from "./mesh";
+import { DoubleSide, Ray, Vector3 } from "three";
 import { drape } from "./drape";
 import { fillHole } from "./fill";
 import { writeRig } from "./rigpack";
@@ -347,21 +347,84 @@ const allowed = (i: number, b: Bone): boolean => {
   return true;
 };
 const W = new Float32Array(NV * bones.length);
-for (let i = 0; i < NV; i++) {
-  const p = vp(i);
-  const sc: [number, number][] = [];
-  for (const [b, bi] of deform) {
-    if (!allowed(i, b)) continue;
-    const [d] = segDist(p, b.pos, b.tail!);
-    let score = d / (b.r ?? 0.05);
-    if (b.kind === "soft") score *= 1.6; // breasts only near them
-    sc.push([score, bi]);
+// A bone only takes skin it can "see" from inside the body: the straight line from just under the
+// skin to the nearest point on the bone must not leave the surface. Where the sculpt's parts touch
+// (the drawing fist on the scarf, the lunge thigh against the skirt), the other part's bone is
+// nearer but behind two walls of surface, so the skin stays with its own limb.
+const NRM = vertexNormals(P, IDX), BVH0 = bvhOf(P, IDX);
+const top0 = new Int32Array(NV).fill(-1);
+{
+  const ray = new Ray(), o = new Vector3(), q = new Vector3();
+  const sees = (i: number, b: Bone): boolean => {
+    const p = vp(i), ab = sub(b.tail!, b.pos), t = Math.max(0, Math.min(1, dot(sub(p, b.pos), ab) / dot(ab, ab)));
+    o.set(p[0] - NRM[i * 3] * 0.0012, p[1] - NRM[i * 3 + 1] * 0.0012, p[2] - NRM[i * 3 + 2] * 0.0012);
+    q.set(b.pos[0] + ab[0] * t, b.pos[1] + ab[1] * t, b.pos[2] + ab[2] * t);
+    const d = o.distanceTo(q);
+    if (d < 0.003) return true;
+    ray.origin.copy(o); ray.direction.copy(q).sub(o).normalize();
+    return !BVH0.raycastFirst(ray, DoubleSide, 0, d - 0.002);
+  };
+  let blind = 0;
+  for (let i = 0; i < NV; i++) {
+    const p = vp(i);
+    const sc: [number, number][] = [];
+    for (const [b, bi] of deform) {
+      if (!allowed(i, b)) continue;
+      const [d] = segDist(p, b.pos, b.tail!);
+      let score = d / (b.r ?? 0.05);
+      if (b.kind === "soft") score *= 1.6; // breasts only near them
+      sc.push([score, bi]);
+    }
+    sc.sort((a, b) => a[0] - b[0]);
+    // body skin: bones it cannot see from inside go to the back of the queue (if any bone near is seen)
+    if (!isHair[i] && !isCloth[i] && process.env.SEE !== "0") {
+      const near = sc.slice(0, 6), seen = near.filter(([, bi]) => sees(i, bones[bi]));
+      if (seen.length && seen[0] !== near[0]) {
+        blind++;
+        const rest = sc.filter((x) => !seen.includes(x));
+        sc.splice(0, sc.length, ...seen, ...rest.map(([s, bi]) => [s + 4, bi] as [number, number]));
+      }
+    }
+    const s0 = sc[0][0];
+    top0[i] = sc[0][1];
+    for (const [s, bi] of sc.slice(0, 4)) if (s < s0 * 1.25 + 0.05) W[i * bones.length + bi] = Math.exp(-(s - s0) * 6);
   }
-  sc.sort((a, b) => a[0] - b[0]);
-  const s0 = sc[0][0];
-  for (const [s, bi] of sc.slice(0, 4)) if (s < s0 * 1.25 + 0.05) W[i * bones.length + bi] = Math.exp(-(s - s0) * 6);
+  console.log(`skin by sight: ${blind} vertices passed over a nearer bone they could not see`);
 }
 const NB = bones.length;
+// Where two parts of the sculpt only touch, nothing should flow between them (weights, smoothing):
+// each vertex's limb and place along it (from its first bone), and the pairs that are really joined.
+const limbOf = (bi: number): [string, number] => {
+  const b = bones[bi], n = b.name.replace(/_twist_0\d/, ""), s = n.slice(-2);
+  if (b.kind === "hair") return ["hair", 0];
+  if (b.kind === "cloth") return ["cloth", 0];
+  if (/^upperarm/.test(n)) return [`arm${s}`, 1];
+  if (/^lowerarm/.test(n)) return [`arm${s}`, 2];
+  if (/^(hand|index|middle|ring|pinky|thumb)/.test(n)) return [`arm${s}`, 3];
+  if (/^thigh/.test(n)) return [`leg${s}`, 1];
+  if (/^calf/.test(n)) return [`leg${s}`, 2];
+  if (/^(foot|ball)/.test(n)) return [`leg${s}`, 3];
+  const T: Record<string, number> = { pelvis: 0, spine01: 1, spine02: 2, spine03: 3, chest: 4, breast_l: 4, breast_r: 4, clavicle_l: 4, clavicle_r: 4, neck01: 5, neck02: 5, head: 6, jaw: 6 };
+  return ["torso", T[n] ?? 3];
+};
+const LIMB = Array.from({ length: NV }, (_, i) => (isHair[i] ? (["hair", 0] as [string, number]) : isCloth[i] ? (["cloth", 0] as [string, number]) : limbOf(top0[i])));
+const joined = (i: number, j: number): boolean => {
+  const [a, x] = LIMB[i], [b, y] = LIMB[j];
+  if (a === b) return Math.abs(x - y) <= (a === "torso" ? 2 : 1);
+  const pair = (u: string, w: string) => (a === u && b === w) || (a === w && b === u);
+  const tv = a === "torso" ? x : y, ov = a === "torso" ? y : x;
+  if (pair("torso", "hair")) return tv === 6 && hairS[isHair[i] ? i : j] < 0.04;
+  if (pair("torso", "cloth")) return tv <= 2;
+  if (a === "torso" && b.startsWith("arm") || b === "torso" && a.startsWith("arm")) return ov === 1 && tv >= 3;
+  if (a === "torso" && b.startsWith("leg") || b === "torso" && a.startsWith("leg")) return ov === 1 && tv <= 1;
+  return false;
+};
+const link: number[][] = nbr.map((ns, i) => ns.filter((j) => joined(i, j)));
+{
+  let cut = 0;
+  for (let i = 0; i < NV; i++) cut += nbr[i].length - link[i].length;
+  console.log(`contacts: ${cut / 2} edges between parts that only touch (no weights or smoothing across them)`);
+}
 // hair: by how far along the hair, not by distance — the link over that stretch, blending into the
 // next at its ends; the first 3 cm on the head. The chain (round the ponytail) by the nearest one.
 for (let i = 0; i < NV; i++) {
@@ -391,7 +454,7 @@ for (let it = 0; it < 6; it++) {
     let wsum = 0;
     for (let b = 0; b < NB; b++) tmp[o + b] = W[o + b] * 2;
     wsum = 2;
-    for (const n of nbr[i]) { const on = n * NB; for (let b = 0; b < NB; b++) tmp[o + b] += W[on + b]; wsum++; }
+    for (const n of link[i]) { const on = n * NB; for (let b = 0; b < NB; b++) tmp[o + b] += W[on + b]; wsum++; }
     for (let b = 0; b < NB; b++) tmp[o + b] /= wsum;
   }
   W.set(tmp);
@@ -677,10 +740,11 @@ const hairJ: V[] = [], hairJP: V[] = [];
     const bundle = wsum ? mul(acc, 1 / wsum) : headT(x);
     return lerp(bundle, headT(x), root);
   };
-  // hops from the body over the cloth, for the blend at the belt
+  // hops from the body over the cloth, for the blend at the belt (over joined edges: a flap that
+  // only lay on the lunge thigh is not held by it)
   const hop = new Int32Array(NV).fill(99), q: number[] = [];
   for (let i = 0; i < NV; i++) if (!isCloth[i] && !isHair[i]) { hop[i] = 0; q.push(i); }
-  for (let h = 0; h < q.length; h++) for (const j of nbr[q[h]]) if (hop[j] > hop[q[h]] + 1) { hop[j] = hop[q[h]] + 1; q.push(j); }
+  for (let h = 0; h < q.length; h++) for (const j of link[q[h]]) if (hop[j] > hop[q[h]] + 1) { hop[j] = hop[q[h]] + 1; q.push(j); }
   for (let i = 0; i < NV; i++) {
     let x: V | null = null;
     if (isHair[i]) x = hairT(vp(i), hairS[i]);
@@ -704,7 +768,10 @@ const hairJ: V[] = [], hairJP: V[] = [];
 // Only where a vertex is shared between body bones; hair and cloth keep their skinned shape.
 if (process.env.MUSH !== "0") {
   const t0 = Date.now();
-  const { off, nb } = neighbours(NV, IDX);
+  // over the joined edges only: a fused contact (fist on scarf) must not pull either side
+  const off = new Uint32Array(NV + 1);
+  for (let i = 0; i < NV; i++) off[i + 1] = off[i] + link[i].length;
+  const nb = Uint32Array.from(link.flat());
   const IT = Number(process.env.MUSH_IT ?? 60);
   const smooth = (X: Float32Array): Float32Array => {
     let a = X.slice(), b = new Float32Array(X.length);
@@ -721,10 +788,13 @@ if (process.env.MUSH !== "0") {
     return a;
   };
   // per-vertex frame of a smoothed surface: normal (area-weighted), tangent towards the first neighbour
+  // (from the triangles whose edges are all joined: one spanning a contact would tilt both sides)
+  const TJ: number[] = [];
+  for (let t = 0; t < IDX.length; t += 3) if (joined(IDX[t], IDX[t + 1]) && joined(IDX[t + 1], IDX[t + 2]) && joined(IDX[t + 2], IDX[t])) TJ.push(IDX[t], IDX[t + 1], IDX[t + 2]);
   const frames = (S: Float32Array): Float32Array => {
     const N = new Float32Array(NV * 3), F = new Float32Array(NV * 9);
-    for (let t = 0; t < IDX.length; t += 3) {
-      const a = IDX[t] * 3, b = IDX[t + 1] * 3, c = IDX[t + 2] * 3;
+    for (let t = 0; t < TJ.length; t += 3) {
+      const a = TJ[t] * 3, b = TJ[t + 1] * 3, c = TJ[t + 2] * 3;
       const e1x = S[b] - S[a], e1y = S[b + 1] - S[a + 1], e1z = S[b + 2] - S[a + 2];
       const e2x = S[c] - S[a], e2y = S[c + 1] - S[a + 1], e2z = S[c + 2] - S[a + 2];
       const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
@@ -873,12 +943,27 @@ if (process.env.DRAPE === "1") {
 if (LOD !== "hero") {
   const t0 = Date.now();
   const tg = await loadLod(LOD);
-  const wb = wrapBind(P, IDX, tg.P);
+  // the cage: lobby faces that hold together in the pose (none across a contact, none torn open),
+  // so a dense vertex never binds into the gap between two parts that have moved apart
+  const el2 = (X: Float32Array, a: number, b: number) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2]);
+  const cageL: number[] = [];
+  for (let t = 0; t < IDX.length; t += 3) {
+    const v = [IDX[t], IDX[t + 1], IDX[t + 2]];
+    let ok = true;
+    for (let k = 0; k < 3 && ok; k++) {
+      const a = v[k], b = v[(k + 1) % 3];
+      if (!joined(a, b) || el2(posed, a, b) > 2.5 * Math.max(el2(P, a, b), 1e-5)) ok = false;
+    }
+    if (ok) cageL.push(...v);
+  }
+  const CAGE = Uint32Array.from(cageL);
+  console.log(`cage: ${CAGE.length / 3} of ${IDX.length / 3} lobby faces hold together`);
+  const wb = wrapBind(P, CAGE, tg.P, LOD === "full" ? { dense: FULL_LAB, cage: LAB } : undefined);
   const tNV = tg.P.length / 3;
   const tI = new Uint16Array(tNV * 4), tW = new Float32Array(tNV * 4), tH = new Uint8Array(tNV), tC = new Uint8Array(tNV);
   const acc = new Map<number, number>();
   for (let i = 0; i < tNV; i++) {
-    const f = wb.face[i], c = [IDX[f * 3], IDX[f * 3 + 1], IDX[f * 3 + 2]], bw = [wb.bary[i * 3], wb.bary[i * 3 + 1], wb.bary[i * 3 + 2]];
+    const f = wb.face[i], c = [CAGE[f * 3], CAGE[f * 3 + 1], CAGE[f * 3 + 2]], bw = [wb.bary[i * 3], wb.bary[i * 3 + 1], wb.bary[i * 3 + 2]];
     acc.clear();
     let h = 0, cl = 0;
     for (let k = 0; k < 3; k++) {
@@ -895,8 +980,8 @@ if (LOD !== "hero") {
     tH[i] = h > 0.5 ? 1 : 0;
     tC[i] = cl > 0.5 ? 1 : 0;
   }
-  const tPosed = wrapApply(wb, IDX, P, posed);
-  const tI0 = IDX;
+  const tPosed = wrapApply(wb, CAGE, P, posed);
+  const tI0 = CAGE;
   console.log(`${LOD}: ${tNV} verts wrapped on the posed lobby mesh, weights carried (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   P = tg.P; IDX = tg.I; NV = tNV; skinI = tI; skinW = tW; isHair = tH; isCloth = tC; posed = tPosed;
   if (LOD === "full") {

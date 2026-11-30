@@ -31,6 +31,8 @@ if (rigLod) {
       let w = 0;
       for (let k = 0; k < 4; k++) if (RM.skinIndex[i * 4 + k] === bi) w += RM.skinWeight[i * 4 + k];
       C.setRGB(0.55 + w * 0.45, 0.55 - w * 0.4, 0.55 - w * 0.45);
+    } else if (q.get("cls") === "4") { // the sculpt's parts
+      C.setHex([0xa0705a, 0xf0c8a8, 0x2b2b8b, 0xffd700, 0xff2d55, 0x34c759, 0xff9500, 0x8b0000, 0xe8e0c8, 0x0a84ff, 0xaf52de, 0xffffff, 0x556b2f, 0x9aa5b1, 0x000000, 0x00c7be][RM.mat[i] % 16]);
     } else if (q.get("cls") === "3") { // dev: the faces the pose stretched (cut), red
       if (RM.mark[i]) C.setRGB(1, 0.1, 0.1); else C.setRGB(0.72, 0.69, 0.65);
     } else if (q.get("cls") === "2") {

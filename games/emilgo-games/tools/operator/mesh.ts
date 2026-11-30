@@ -148,14 +148,47 @@ function blendTurn(R: Float32Array, c: number[], w: number[]): number[] {
   return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
 }
 
-export function wrapBind(cageP: Float32Array, cageI: Uint32Array, dense: Float32Array): WrapBind {
+/**
+ * @param group optional: each dense vertex's group (a sculpt part) and each cage vertex's; a dense
+ *   vertex binds to the nearest cage face touching its own group unless that is over 1 cm farther
+ *   than the nearest face of any group (so a fist binds to the fist, not to the scarf it lies on)
+ */
+export function wrapBind(cageP: Float32Array, cageI: Uint32Array, dense: Float32Array, group?: { dense: Uint8Array; cage: Uint8Array }): WrapBind {
   const NV = dense.length / 3, bvh = bvhOf(cageP, cageI);
   const face = new Uint32Array(NV), bary = new Float32Array(NV * 3), local = new Float32Array(NV * 3);
   const v = new Vector3(), bc = new Vector3(), tri = new Triangle(), hit = { point: new Vector3(), distance: 0, faceIndex: 0 };
+  const hit2 = { point: new Vector3(), distance: 0, faceIndex: 0 };
   const A = new Vector3(), B = new Vector3(), C = new Vector3();
+  // one BVH per group, over the cage faces with a corner in it (face numbers mapped back)
+  const byGroup = new Map<number, { bvh: MeshBVH; faces: Uint32Array }>();
+  if (group) {
+    const lists = new Map<number, number[]>();
+    for (let f = 0; f < cageI.length / 3; f++) {
+      const gs = new Set([group.cage[cageI[f * 3]], group.cage[cageI[f * 3 + 1]], group.cage[cageI[f * 3 + 2]]]);
+      for (const g of gs) (lists.get(g) ?? lists.set(g, []).get(g)!).push(f);
+    }
+    // (a BVH reorders its index in place, whole triangles: map each back by its three corners)
+    const faceOf = new Map<string, number>();
+    for (let f = 0; f < cageI.length / 3; f++) faceOf.set(`${cageI[f * 3]},${cageI[f * 3 + 1]},${cageI[f * 3 + 2]}`, f);
+    for (const [g, fs] of lists) {
+      const sub = new Uint32Array(fs.length * 3);
+      fs.forEach((f, k) => sub.set(cageI.subarray(f * 3, f * 3 + 3), k * 3));
+      const b = bvhOf(cageP, sub), faces = new Uint32Array(fs.length);
+      for (let k = 0; k < fs.length; k++) faces[k] = faceOf.get(`${sub[k * 3]},${sub[k * 3 + 1]},${sub[k * 3 + 2]}`)!;
+      byGroup.set(g, { bvh: b, faces });
+    }
+  }
+  let own = 0;
   for (let i = 0; i < NV; i++) {
     v.set(dense[i * 3], dense[i * 3 + 1], dense[i * 3 + 2]);
     bvh.closestPointToPoint(v, hit as never);
+    const mine = group ? byGroup.get(group.dense[i]) : undefined;
+    if (mine) {
+      if (mine.bvh.closestPointToPoint(v, hit2 as never, 0, hit.distance + 0.01)) {
+        hit.point.copy(hit2.point); hit.distance = hit2.distance; hit.faceIndex = mine.faces[hit2.faceIndex];
+        own++;
+      }
+    }
     const f = hit.faceIndex, c = [cageI[f * 3], cageI[f * 3 + 1], cageI[f * 3 + 2]];
     A.fromArray(cageP, c[0] * 3); B.fromArray(cageP, c[1] * 3); C.fromArray(cageP, c[2] * 3);
     tri.set(A, B, C);
@@ -168,6 +201,7 @@ export function wrapBind(cageP: Float32Array, cageI: Uint32Array, dense: Float32
     // the offset from the cage point, in world axes (turned at apply time)
     local.set([v.x - (A.x * w[0] + B.x * w[1] + C.x * w[2]), v.y - (A.y * w[0] + B.y * w[1] + C.y * w[2]), v.z - (A.z * w[0] + B.z * w[1] + C.z * w[2])], i * 3);
   }
+  if (group) console.log(`wrap: ${own} of ${NV} bound within their own part`);
   return { face, bary, local };
 }
 
