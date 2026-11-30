@@ -8,7 +8,7 @@
 //
 // Nothing is allocated per frame once a square is built; building is spread (a couple of squares a frame).
 
-import { DoubleSide, type Group, InstancedMesh, type Material, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from "three";
+import { DoubleSide, type Group, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector3, type Object3D } from "three";
 import { AFRICA_MODELS } from "../content/africaModels";
 import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
 import type { Prop } from "../maps/open/naija";
@@ -40,11 +40,12 @@ const faded = new Map<string, Material>();
 const DRY: Record<string, number> = { kibo: 0.35 };
 const DRY_DEFAULT = 0.8;
 
-function fadeNear(m: Material, half: [number, number], dry: number): Material {
-  const key = `${m.uuid}|${half[0]}|${half[1]}|${dry}`;
+function fadeNear(m: Material, half: [number, number], dry: number, unlitK: number): Material {
+  const key = `${m.uuid}|${half[0]}|${half[1]}|${dry}|${unlitK}`;
   let f = faded.get(key);
   if (f) return f;
   f = m.clone();
+  if ((f as MeshBasicMaterial).isMeshBasicMaterial) (f as MeshBasicMaterial).color.multiplyScalar(unlitK);
   // Scanned rock: solid, both faces (a scan's shell has no back; seen from inside a gully it would show holes).
   f.transparent = false;
   f.alphaTest = 0;
@@ -120,6 +121,8 @@ export class PropField {
     private readonly spec: TierSpec,
     private readonly group: Group,
     private readonly view: number,
+    /** v10 (row 7): the unlit scans' brightness (their light is baked in: at night it comes down with the moon). */
+    private readonly unlitK = 1,
   ) {
 
     this.n = Math.ceil((half * 2) / CELL);
@@ -214,7 +217,7 @@ export class PropField {
           const am = AFRICA_MODELS[b.p.m];
           const fade = am?.hm !== undefined;
           for (const part of m.parts) {
-            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2], DRY[b.p.m] ?? DRY_DEFAULT) : part.material);
+            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2], DRY[b.p.m] ?? DRY_DEFAULT, this.unlitK) : part.material);
             _q.setFromAxisAngle(_up, b.p.rot);
             mesh.matrix.compose(_p.set(b.p.x, b.p.y, b.p.z), _q, _s.set(b.p.s, b.p.sy ?? b.p.s, b.p.s));
             mesh.matrixAutoUpdate = false;

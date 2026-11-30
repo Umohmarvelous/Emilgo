@@ -220,7 +220,7 @@ export class Game {
   // up), a start that arrived before the world was ready, your party, the results.
   private gm: FfaMode | null = null;
   /** The open world for Free For All: Naija World, or (v4) Naija Max, the big world; one at a time. */
-  private naija: { tier: Tier; id: string; p: Promise<OpenWorld>; w: OpenWorld | null } | null = null;
+  private naija: { tier: Tier; id: string; night?: boolean; p: Promise<OpenWorld>; w: OpenWorld | null } | null = null;
   private llTop: { name: string; score: number }[] = [];
   /** Billboard feeds being fetched for a match (map → the answer), and when. */
   private readonly adFeeds = new Map<string, { at: number; p: Promise<AdFeed | null> }>();
@@ -2704,10 +2704,12 @@ export class Game {
   private ensureNaija(map = "naija-world"): Promise<OpenWorld> {
     const tier = this.spec.tier;
     const id = map.startsWith("max-world") ? "max-world" : "naija-world";
-    if (this.naija && this.naija.tier === tier && this.naija.id === id) return this.naija.p;
+    // v10 (row 7): Settings → Dark is the Africa world at night (its own sky, moonlight, no shadows).
+    const night = id === "max-world" && this.settings.lightMode === "dark";
+    if (this.naija && this.naija.tier === tier && this.naija.id === id && (this.naija.night ?? false) === night) return this.naija.p;
     if (this.naija?.w && !this.gm) this.naija.w.dispose();
-    const slot: { tier: Tier; id: string; p: Promise<OpenWorld>; w: OpenWorld | null } = { tier, id, p: Promise.resolve(null as unknown as OpenWorld), w: null };
-    slot.p = this.loadV3().then((v) => v.buildOpenWorldIdle(id === "max-world" ? v.buildMaxWorld() : v.buildNaijaWorld(), this.spec, { onStep: this.buildSteps(id) }, id === "max-world" ? 16 : 8)).then((w) => {
+    const slot: { tier: Tier; id: string; night: boolean; p: Promise<OpenWorld>; w: OpenWorld | null } = { tier, id, night, p: Promise.resolve(null as unknown as OpenWorld), w: null };
+    slot.p = this.loadV3().then((v) => v.buildOpenWorldIdle(id === "max-world" ? v.buildMaxWorld() : v.buildNaijaWorld(), this.spec, { night, onStep: this.buildSteps(id) }, id === "max-world" ? 16 : 8)).then((w) => {
       // Low has no grade pass: the look reaches the lights instead.
       if (tier === 0) gradeLights(w.group, LOOKS.naija);
       slot.w = w;

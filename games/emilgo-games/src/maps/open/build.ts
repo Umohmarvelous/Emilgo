@@ -14,6 +14,7 @@ import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
 import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
+import { moonDir, nightSky } from "../../world/nightSky";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
 import { terrainGroup } from "./terrainMesh";
@@ -1214,6 +1215,9 @@ function freeWhenUploaded(group: Group): void {
 
 function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: WorldLibrary | null): Generator<void, OpenWorld> {
   const night = !!opts.night;
+  // v10 (row 7): the Africa world's night (Settings → Dark): its own night sky, moonlight, and no shadows anywhere.
+  const africaNight = night && !!L.props?.length;
+  if (africaNight) spec = { ...spec, shadows: false };
   const view = VIEW[spec.tier];
   const group = new Group();
   const uTime = { value: 0 };
@@ -1222,12 +1226,12 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   // v10 (row 12): the Africa world grows the downloaded grass (world/africaGrass.ts) instead.
   const grass = spec.tier >= 1 ? (L.props?.length ? new AfricaGrass(L, space, spec, uTime, group) : new GrassField(L, space, spec, uTime, group)) : null;
   // v10: the Africa world's models, streamed in by distance (world/africaProps.ts).
-  const props = L.props?.length ? new PropField(L.props, L.half, spec, group, view) : null;
+  const props = L.props?.length ? new PropField(L.props, L.half, spec, group, view, night ? 0.16 : 1) : null;
 
   // ── Light (v4 rework): with the HDR sky, a clear afternoon whose haze is its horizon; without it, the old warm haze. ──
-  const photo = lib?.sky ?? null;
-  const haze = photo ? photo.horizon.clone().lerp(new Color(night ? 0x10131c : 0xb8c4cc), 0.35) : new Color(night ? 0x1a1814 : 0xcdb894);
-  const sunDir = photo && !night ? photo.sun.clone() : new Vector3(0.55, 0.62, 0.35).normalize();
+  const photo = africaNight ? null : (lib?.sky ?? null);
+  const haze = africaNight ? new Color(0x0b0f19) : photo ? photo.horizon.clone().lerp(new Color(night ? 0x10131c : 0xb8c4cc), 0.35) : new Color(night ? 0x1a1814 : 0xcdb894);
+  const sunDir = africaNight ? moonDir(new Vector3()) : photo && !night ? photo.sun.clone() : new Vector3(0.55, 0.62, 0.35).normalize();
   const sky = new Sky(
     {
       top: new Color(night ? 0x0a0c16 : 0x9aa6b0),
@@ -1254,8 +1258,13 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     sphere.frustumCulled = false;
     sky.group.add(sphere);
   }
-  const hemi = new HemisphereLight(photo ? (night ? 0x5a6a90 : 0xdfe8f2) : night ? 0x6a7ab0 : 0xf2e0c4, photo ? (night ? 0x202024 : 0x5a5650) : 0x6a5038, night ? 1.3 : 1.25);
-  const sun = new DirectionalLight(photo ? (night ? 0xb8c8ff : 0xfff2e0) : 0xffd8a8, night ? 1.2 : 2.3);
+  if (africaNight) {
+    for (const c of sky.group.children) c.visible = false;
+    sky.group.add(nightSky(view * 0.94, uTime, spec.tier > 0));
+  }
+  const hemi = africaNight ? new HemisphereLight(0x3a4a78, 0x0e0d10, 1.05) : new HemisphereLight(photo ? (night ? 0x5a6a90 : 0xdfe8f2) : night ? 0x6a7ab0 : 0xf2e0c4, photo ? (night ? 0x202024 : 0x5a5650) : 0x6a5038, night ? 1.3 : 1.25);
+  // (Africa at night: the moon, cool and soft; it casts no shadow.)
+  const sun = africaNight ? new DirectionalLight(0xa8bcff, 0.85) : new DirectionalLight(photo ? (night ? 0xb8c8ff : 0xfff2e0) : 0xffd8a8, night ? 1.2 : 2.3);
   sun.position.copy(sunDir).multiplyScalar(60);
   group.add(hemi, sun, sun.target);
   if (spec.shadows) {
@@ -1685,7 +1694,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     fog,
     clear,
     view,
-    skyEnv: photo?.env ?? null,
+    skyEnv: africaNight ? null : (photo?.env ?? null),
     setDim(k) {
       const d = Math.max(0, Math.min(1, k));
       hemi.intensity = lit.hemi * (1 - 0.82 * d);
