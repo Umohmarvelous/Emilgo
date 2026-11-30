@@ -15,6 +15,7 @@ import { GrassField, windStep } from "./grass";
 import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
 import { moonDir, nightSky } from "../../world/nightSky";
+import { paintSatellite } from "./satellite";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
 import { terrainGroup } from "./terrainMesh";
@@ -1314,7 +1315,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     group.add(ground);
   }
   yield;
-  const mapCan = yield* paintGround(L, 512, true);
+  // v10 (row 8): the Africa world's map is a satellite picture (satellite.ts).
+  const mapCan = L.props?.length && L.terrain ? yield* paintSatellite(L) : yield* paintGround(L, 512, true);
   yield;
   const terrain: TerrainShot = { image: mapCan, x0: -L.half, x1: L.half, z0: -L.half, z1: L.half };
 

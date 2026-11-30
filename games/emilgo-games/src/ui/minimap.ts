@@ -126,7 +126,7 @@ export class Minimap {
     if (doll) this.dollMark(g, doll, r * 1.8);
     // You: an arrow at the centre pointing where you face (relative to the view).
     g.setTransform(1, 0, 0, 1, 0, 0);
-    this.arrow(g, W / 2, W / 2, me.heading + yaw, W * 0.075, me.out);
+    this.arrow(g, W / 2, W / 2, me.heading + yaw, W * 0.1, me.out);
     if (this.expanded) this.drawBig(me, marks, doll);
   }
 
@@ -319,22 +319,67 @@ export class Minimap {
     g.stroke();
   }
 
+  /**
+   * You (v10, row 8: "a loud operator arrow"): a big gold arrowhead with a dark rim and a white core, on a soft dark
+   * disc so it reads over any ground (the satellite picture), a view cone ahead, and a ring that pulses out from it.
+   */
   private arrow(g: CanvasRenderingContext2D, x: number, y: number, rot: number, s: number, out: boolean): void {
+    const now = performance.now() / 1000;
     g.save();
     g.translate(x, y);
+    // The pulse: a gold ring growing and fading, once a second.
+    if (!out) {
+      const p = now % 1.2 / 1.2;
+      g.strokeStyle = `rgba(255, 196, 64, ${(0.85 * (1 - p)).toFixed(3)})`;
+      g.lineWidth = Math.max(1.5, s * 0.16);
+      g.beginPath();
+      g.arc(0, 0, s * (0.9 + 1.5 * p), 0, Math.PI * 2);
+      g.stroke();
+    }
     // Heading h faces (sin h, cos h) in x/z; on the map +z is down, so the arrow points down at h = 0.
     g.rotate(-rot + Math.PI);
+    // The view cone ahead.
+    if (!out) {
+      const cone = g.createRadialGradient(0, 0, s * 0.4, 0, 0, s * 3.4);
+      cone.addColorStop(0, "rgba(255, 220, 120, 0.42)");
+      cone.addColorStop(1, "rgba(255, 220, 120, 0)");
+      g.fillStyle = cone;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.arc(0, 0, s * 3.4, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5);
+      g.closePath();
+      g.fill();
+    }
+    // The disc under it.
+    g.fillStyle = "rgba(10, 12, 16, 0.55)";
     g.beginPath();
-    g.moveTo(0, -s);
-    g.lineTo(s * 0.72, s * 0.75);
-    g.lineTo(0, s * 0.38);
-    g.lineTo(-s * 0.72, s * 0.75);
-    g.closePath();
-    g.fillStyle = out ? "#8a8a8a" : "#ffffff";
+    g.arc(0, 0, s * 1.05, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = "#000000";
-    g.lineWidth = Math.max(1, s * 0.16);
+    const head = () => {
+      g.beginPath();
+      g.moveTo(0, -s);
+      g.lineTo(s * 0.78, s * 0.8);
+      g.lineTo(0, s * 0.38);
+      g.lineTo(-s * 0.78, s * 0.8);
+      g.closePath();
+    };
+    head();
+    g.fillStyle = out ? "#8a8a8a" : "#ffc440";
+    g.fill();
+    g.strokeStyle = "#1a1206";
+    g.lineWidth = Math.max(1.2, s * 0.18);
+    g.lineJoin = "round";
     g.stroke();
+    if (!out) {
+      g.fillStyle = "#fff7dc";
+      g.beginPath();
+      g.moveTo(0, -s * 0.55);
+      g.lineTo(s * 0.3, s * 0.3);
+      g.lineTo(0, s * 0.15);
+      g.lineTo(-s * 0.3, s * 0.3);
+      g.closePath();
+      g.fill();
+    }
     g.restore();
   }
 
@@ -401,6 +446,6 @@ export class Minimap {
       g.fillStyle = "#ffd36a";
       g.fillText(txt, W / 2, 18 * dpr);
     }
-    this.arrow(g, (me.x - x0) * k, (me.z - z0) * k, me.heading, Math.max(8, r * k * 2.2), me.out);
+    this.arrow(g, (me.x - x0) * k, (me.z - z0) * k, me.heading, Math.max(14 * dpr, r * k * 2.2), me.out);
   }
 }
