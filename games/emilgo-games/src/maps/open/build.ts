@@ -13,6 +13,7 @@ import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
 import { PropField } from "../../world/africaProps";
+import { AfricaGrass } from "../../world/africaGrass";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
 import { terrainGroup } from "./terrainMesh";
@@ -1218,7 +1219,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const uTime = { value: 0 };
   const space = layoutSpace(L);
   // v6 max (3.3/3.4): grass tufts round the camera, Medium and up (grass.ts: made as the camera comes near).
-  const grass = spec.tier >= 1 ? new GrassField(L, space, spec, uTime, group) : null;
+  // v10 (row 12): the Africa world grows the downloaded grass (world/africaGrass.ts) instead.
+  const grass = spec.tier >= 1 ? (L.props?.length ? new AfricaGrass(L, space, spec, uTime, group) : new GrassField(L, space, spec, uTime, group)) : null;
   // v10: the Africa world's models, streamed in by distance (world/africaProps.ts).
   const props = L.props?.length ? new PropField(L.props, L.half, spec, group, view) : null;
 
