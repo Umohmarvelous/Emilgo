@@ -4,7 +4,7 @@
 //
 // Per tier: weld + meshopt simplify to the triangle target, textures resized (Low 512, Medium 1024, High 2048,
 // Max 2048 at higher quality). Writes <name>-<tier>.glb (plain geometry, for a viewer) and prints the shipped size
-// (the same file meshopt-compressed) as JSON.
+// (the same file meshopt-compressed) as JSON. DROP=<regex> removes nodes by name first (sky domes, display bases).
 
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
@@ -112,6 +112,8 @@ const report = { name, tiers: [] };
 for (let k = 0; k < 4; k++) {
   const T = TIERS[k];
   const doc = await io.read(src);
+  // DROP=<regex>: parts that are not the asset (a baked sky dome, a display base) go before anything else
+  if (process.env.DROP) for (const n of doc.getRoot().listNodes()) if (new RegExp(process.env.DROP, "i").test(n.getName())) n.dispose();
   if (k === 0) report.srcTris = tris(doc);
   const ratio = Math.min(1, Number(targets[k]) / report.srcTris);
   await doc.transform(dedup(), flatten(), joinMeshes({ keepNamed: false }), weld(), prune(), resample(), simplify({ simplifier: MeshoptSimplifier, ratio, error: [0.03, 0.015, 0.008, 0.004][k] }));
