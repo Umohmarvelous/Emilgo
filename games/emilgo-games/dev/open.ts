@@ -10,6 +10,7 @@
 //   &fast=4                              …with the zone and Airfall that many times sooner
 //   &seed=n                              …and this match seed
 //   &boards=1                            the billboards' faces (house boards, no feed)
+//   &storm=1                             with play=1: the sandstorms (the haboob in the big world)
 //   &eye=x,y,z,tx,ty,tz                  a fixed camera: at x,y,z, looking at tx,ty,tz
 //
 // Twelve people are in it (you and eleven who wander). window.__open holds the
@@ -41,6 +42,9 @@ import type { ItemsModule } from "../src/game/modules/items";
 import { Sound } from "../src/audio/sound";
 import { SpidersView } from "../src/world/spidersView";
 import { Scenery } from "../src/world/scenery";
+import { Haboob } from "../src/world/haboob";
+import type { HarmattanModule } from "../src/game/modules/harmattan";
+import { HARMATTAN } from "../src/config";
 import { WIND_U } from "../src/maps/open/grass";
 import { matchWorldOf } from "../src/maps/open/matchWorld";
 import { PlayHud } from "../src/ui/play";
@@ -151,6 +155,8 @@ if (playOn) {
   settings.modules = { zone: settings.modules.zone, items: settings.modules.items, airfall: settings.modules.airfall };
   // &spiders=1 (v10 row 6): the guns, and the spiders that ride with them.
   if (q.get("spiders") === "1") settings.modules.guns = {};
+  // &storm=1 (v10 row 7): Free For All's sandstorms (they ride with melee).
+  if (q.get("storm") === "1") settings.modules.melee = ftf.modules.melee ?? {};
   if (fast > 1) {
     const z = settings.modules.zone as { phases: number[][] };
     z.phases = z.phases.map(([s0, r0, o0, k0]) => [s0 / fast, r0, o0 / fast, k0]);
@@ -218,6 +224,10 @@ const sound = new Sound();
 const scenery = new Scenery(layout, spec.tier);
 scene.add(scenery.group);
 (window as unknown as { __wind: typeof WIND_U }).__wind = WIND_U;
+// v10 (row 7): the haboob, and the storm's haze, as Free For All draws them.
+const haboob = match?.module("harmattan") && layout.props?.length ? new Haboob(q.get("night") === "1") : null;
+if (haboob) scene.add(haboob.mesh);
+let dust = 0;
 const spidersView = match?.module("spiders") ? new SpidersView({ sound, tier: spec.tier, me: 0, arachnophobia: () => q.get("phobia") === "1" }) : null;
 if (spidersView) scene.add(spidersView.group);
 (window as unknown as { __spiders: unknown }).__spiders = spidersView;
@@ -374,6 +384,25 @@ function frame(now: number): void {
   if (!eye) world.update(dt, focus, camera.position);
   crowd.update(dt, people, camera.position);
   scenery.update(dt, camera, world.fog.color, world.view);
+  const hm = match?.module<HarmattanModule>("harmattan");
+  if (hm && match) {
+    const t = match.elapsed;
+    const storm = hm.now(match);
+    const up = hm.storms.find((s) => s.at > t) ?? null;
+    let past: (typeof hm.storms)[number] | null = null;
+    for (const s of hm.storms) if (s.until <= t) past = s;
+    const lead = up ? up.at - t : -1;
+    const since = past ? t - past.until : -1;
+    const w = lead >= 0 && (since < 0 || lead < since) ? up : past;
+    haboob?.update(dt, camera.position, camera.far, w === up ? lead : -1, w === past ? since : -1, w?.wx ?? 1, w?.wz ?? 0);
+    const want = storm ? 1 : 0;
+    const nd = dust + (want - dust) * (1 - Math.exp(-dt * (storm ? 1.5 : 0.8)));
+    if (Math.abs(nd - dust) > 0.001) {
+      dust = nd;
+      world.setDust(dust, HARMATTAN.see);
+      r.setClearColor(world.clear);
+    }
+  }
   if (eye) {
     camera.position.set(eye[0], eye[1], eye[2]);
     camera.lookAt(eye[3], eye[4], eye[5]);

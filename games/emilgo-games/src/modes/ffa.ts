@@ -24,6 +24,7 @@ import type { FlagsModule } from "../game/modules/flags";
 import type { GadgetsModule } from "../game/modules/gadgets";
 import type { MeleeModule } from "../game/modules/melee";
 import type { HarmattanModule } from "../game/modules/harmattan";
+import { Haboob } from "../world/haboob";
 import type { VehiclesModule } from "../game/modules/vehicles";
 import { LOOKS } from "../graphics/grade";
 import { MUTATOR_NAME } from "../game/weekly";
@@ -223,6 +224,8 @@ export class FfaMode implements GameMode {
   private readonly gunsView: GunsView | null;
   /** v10: the spiders (riding with the guns). */
   private readonly spiders: SpidersView | null;
+  /** v10 (row 7): the Africa world's sandstorms come as a wall of dust (world/haboob.ts). */
+  private readonly haboob: Haboob | null;
   /** v10: when the spiders' warning was last in the feed (seconds of play). */
   private spiderSaid = -99;
   private readonly combat: CombatHud | null;
@@ -394,6 +397,8 @@ export class FfaMode implements GameMode {
     if (this.gunsView) h.scene.add(this.gunsView.group);
     this.spiders = m.module("spiders") ? new SpidersView({ sound: h.sound, tier: h.spec.tier, me: me.index, arachnophobia: () => h.settings.arachnophobia }) : null;
     if (this.spiders) h.scene.add(this.spiders.group);
+    this.haboob = m.module("harmattan") && world.layout.props?.length ? new Haboob(h.settings.lightMode === "dark") : null;
+    if (this.haboob) h.scene.add(this.haboob.mesh);
     this.killCam = guns ? new KillCam(h.crowd) : null;
     this.kcUi = this.killCam ? new ReplayOverlay(h.ui) : null;
     this.kcUi?.skipBtn.addEventListener("click", () => {
@@ -1347,6 +1352,17 @@ export class FfaMode implements GameMode {
         h.hud.pushFeed(t("Sandstorm incoming!"), "info");
       }
       if (storm && !this.inStorm) this.ms.prints.wipe();
+      if (this.haboob) {
+        // The front: the next storm's (coming), or the last one's (going), whichever is nearer in time.
+        const tNow = m.elapsed;
+        const up = hm.storms.find((s) => s.at > tNow) ?? null;
+        let past: (typeof hm.storms)[number] | null = null;
+        for (const s of hm.storms) if (s.until <= tNow) past = s;
+        const lead = up ? up.at - tNow : -1;
+        const since = past ? tNow - past.until : -1;
+        const w = lead >= 0 && (since < 0 || lead < since) ? up : past;
+        this.haboob.update(dt, cam, h.camera.far, w === up ? lead : -1, w === past ? since : -1, w?.wx ?? 1, w?.wz ?? 0);
+      }
       this.inStorm = !!storm;
       this.dust += ((storm ? 1 : 0) - this.dust) * (1 - Math.exp(-dt * (storm ? 1.5 : 0.8)));
       if (Math.abs(this.dust - this.dustSet) > 0.01) {
@@ -1928,6 +1944,10 @@ export class FfaMode implements GameMode {
     if (this.gunsView) {
       h.scene.remove(this.gunsView.group);
       this.gunsView.dispose();
+    }
+    if (this.haboob) {
+      h.scene.remove(this.haboob.mesh);
+      this.haboob.dispose();
     }
     if (this.spiders) {
       h.scene.remove(this.spiders.group);
