@@ -681,6 +681,7 @@ const PCM: Record<string, string> = {
   Drop: "Drop am",
   Backpack: "Bag",
   "Your backpack is full": "Your bag don full",
+  "RETURN TO THE COMBAT AREA": "GO BACK INSIDE THE FIGHT AREA",
   "The zone is closing: get inside": "Zone dey close: enter inside",
   "Next circle on the map": "The next circle dey for map",
   "Airfall: look for the red flare": "Airfall dey come: look for the red flare",

@@ -11,7 +11,7 @@
 //           heartbeat outside the circle
 
 import { ZONE } from "../config";
-import { Group, type Vector3 } from "three";
+import { type Fog, Group, type Scene, type Vector3 } from "three";
 
 import { ITEM_DEFS, WARD } from "../content/items";
 import type { Match } from "../game/core/match";
@@ -27,6 +27,8 @@ import { t } from "../ui/i18n";
 import type { Crowd } from "./crowd";
 import { Footprints, type Ground } from "./footprints";
 import { Glyphs } from "./glyphs";
+import { EdgeVeil } from "./edgeVeil";
+import { EDGE_BAND, type EdgeModule } from "../game/modules/edge";
 import { glowOf, ItemsView, type ItemsState } from "./items";
 import { PickupFx, styleOf } from "./pickupFx";
 import { SkyLaser } from "./skyLaser";
@@ -75,6 +77,10 @@ export class MatchScene {
   readonly pickFx: PickupFx;
   /** v10 (row 2): the glyph reveals and the guide arrows. */
   readonly glyphs: Glyphs;
+  /** v10 (row 5): the big world's dust edge (made on the first frame, when the world's bounds are known). */
+  private veil: EdgeVeil | null = null;
+  private veilChecked = false;
+  private readonly inward = { x: 0, z: 0 };
   private readonly o: MatchSceneOptions;
   /** v8 (B6): the match last drawn (the pickup FX's pose hook reads its bodies). */
   private lastMatch: Match | null = null;
@@ -192,6 +198,13 @@ export class MatchScene {
             }
           }
           break;
+        case "edge":
+          // Put back inside at zero: the Shatter where you land, the crack of it.
+          if (e.x !== undefined && e.z !== undefined && near(e.x, e.z, GLYPH_RANGE) > 0) {
+            this.glyphs.cast(4, e.x, this.groundY(e.x, e.z, me.h), e.z, { scale: 0.6 });
+            if (e.id === me.id) this.o.sound?.crack(true);
+          }
+          break;
         case "warded": {
           // A shot stopped by a Glyph Shield: sparks off the disc, the crack of it.
           const c = m.get(e.tg);
@@ -262,9 +275,32 @@ export class MatchScene {
       return true;
     });
     this.laser.update(dt, cam);
-    // v10: outside the zone, glyph arrows on the ground point the way back in.
-    const back = zone && alive && !zone.inside(me.x, me.z) ? zone.now : null;
-    this.glyphs.arrows(back ? me : null, back);
+    // v10 (row 5): the edge's restricted band: the dust, the ribbon's countdown, the arrows back in (before the zone's).
+    const edge = m.module<EdgeModule>("edge");
+    if (!this.veilChecked) {
+      this.veilChecked = true;
+      if (edge?.on) {
+        this.veil = new EdgeVeil(m.world.space.bounds);
+        this.group.add(this.veil.mesh);
+      }
+    }
+    let edgeHud: PlayHudState["edge"] = null;
+    let depth = Infinity;
+    if (edge?.on && alive) {
+      depth = edge.depth(m, me.x, me.z, this.inward);
+      if (depth < EDGE_BAND.band) {
+        const until = edge.until[i];
+        edgeHud = { left: until >= 0 ? Math.max(0, until - m.elapsed) : EDGE_BAND.grace, signal: Math.max(0, Math.min(1, depth / EDGE_BAND.band)) };
+      }
+    }
+    const fog = ((this.group.parent as Scene | null)?.fog as Fog | null) ?? null;
+    this.veil?.update(dt, cam, fog ? fog.color : null, edgeHud ? 1 - edgeHud.signal * 0.5 : 0);
+    // v10: glyph arrows on the ground point the way back in: from the edge first, else into the zone.
+    if (edgeHud) this.glyphs.arrows(me, { x: me.x + this.inward.x * 30, z: me.z + this.inward.z * 30 });
+    else {
+      const back = zone && alive && !zone.inside(me.x, me.z) ? zone.now : null;
+      this.glyphs.arrows(back ? me : null, back);
+    }
     this.glyphs.update(dt);
 
     // ── The zone on the HUD ──
@@ -325,6 +361,7 @@ export class MatchScene {
       ...(zone?.slow ? { graceLeft: (1 - exposure) * ZONE.grace } : {}),
       pack: items?.packs[i] ?? [],
       wards: items?.wards[i] ?? 0,
+      edge: edgeHud,
       target,
       effects: m.effects(me),
       respawn,
@@ -367,6 +404,7 @@ export class MatchScene {
   }
 
   dispose(): void {
+    this.veil?.dispose();
     this.glyphs.dispose();
     this.laser.dispose();
     this.wall.dispose();

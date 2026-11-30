@@ -24,9 +24,10 @@ import { GunsModule } from "./guns";
 import { StalkersModule } from "./stalkers";
 import { TreasureModule } from "./treasure";
 import { ZoneModule } from "./zone";
+import { EdgeModule } from "./edge";
 
 /** Phase 3: the zone, items and Airfall. Phase 4: melee, flags, drop zones, the rally point. Phase 5: vehicles. */
-export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "stalkers"]);
+export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "stalkers", "edge"]);
 
 /**
  * The modules for a mode's settings, in the order they step: vehicles first
@@ -42,6 +43,8 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
   // Dead Streets' rules first: its zombies' paces are set before anyone moves.
   if (mods.zone) {
     out.push(new ZoneModule(mods.zone));
+    // v10: the big world's restricted edge band (none in a city or an arena: it decides at init).
+    out.push(new EdgeModule());
     // Free For All's sandstorms ride with the zone (none on part of the city: it decides at init).
     if (mods.melee) out.push(new HarmattanModule());
     // So does the danfo that sweeps the main road, where there are cars (§10.14).

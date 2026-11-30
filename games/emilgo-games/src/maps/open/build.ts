@@ -8,6 +8,7 @@
 // Draw calls stay flat however big the city: about three per visible cell,
 // plus the ground, the water and the sky.
 
+import { EDGE_BAND } from "../../game/modules/edge";
 import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
 import { GrassField } from "./grass";
@@ -1412,7 +1413,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   {
     const ek = new PrefabKit(11);
     const H = L.half;
-    for (let a = -H; a < H; a += 25) {
+    // v10 (row 5): the big world has no wall: its edge is dust (world/edgeVeil.ts) over an invisible limit.
+    if (H < EDGE_BAND.minHalf) for (let a = -H; a < H; a += 25) {
       for (const [x, z, alongX] of [[a + 12.5, -H + EDGE.t / 2, true], [a + 12.5, H - EDGE.t / 2, true], [-H + EDGE.t / 2, a + 12.5, false], [H - EDGE.t / 2, a + 12.5, false]] as const) {
         ek.scratch = chunks[cellIndex(x, z)];
         ek.texBox("concrete", "#bdb3a0", alongX ? [25, EDGE.h, EDGE.t] : [EDGE.t, EDGE.h, 25], [x, EDGE.h / 2, z], 2.5);

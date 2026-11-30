@@ -41,6 +41,7 @@ const SCHEMAS: Record<ModuleId, Record<string, Spec>> = {
   treasure: { need: ["int", 1, 9], soloBatch: ["int", 1, 9], boxes: ["int", 1, 80], upload: ["num", 1, 60], area: ["num", 60, 800], heavy: ["num", 0, 0.1], heavyAt: ["int", 0, 9], traps: ["num", 0, 1], ringShrink: ["bool"], pickpocket: ["bool"], pulse: ["num", 0, 600], pulseAt: ["int", 1, 9], bounty: ["bool"] },
   gadgets: {},
   harmattan: {},
+  edge: {},
   traffic: {},
   zips: {},
   guns: { royale: ["bool"] },

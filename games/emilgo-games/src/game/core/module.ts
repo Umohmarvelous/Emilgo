@@ -151,6 +151,9 @@ export type MatchEvent =
   | { type: "shot"; id: string; tg: string | null; head: boolean; ammo: number }
   // v10 (row 3): a shot stopped by a Glyph Shield.
   | { type: "warded"; tg: string; by: string }
+  // v10 (row 5): into the edge's restricted band (`until`: when the countdown runs out), out of it (−1), or put
+  // back inside at (x, z).
+  | { type: "edge"; id: string; until: number; x?: number; z?: number }
   /** A melee blow (the cutlass or a shove) on a zombie, or on a gate. */
   | { type: "blow"; id: string; tg: string | null; gate: number; kind: "cutlass" | "shove" }
   /** A gate: hit (blows so far), a key or fuel picked up, opened. */

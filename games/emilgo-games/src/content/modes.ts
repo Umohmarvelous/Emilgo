@@ -14,6 +14,8 @@ export const MODULE_IDS = [
   "flags", "dropzones", "capture", "economy", "rooms", "tag", "blackout",
   // The §10 items' effects in the world (Phase 6): rides along with `items`, never named by a mode.
   "gadgets", "harmattan", "traffic", "zips",
+  // v10 (row 5): the world's restricted edge band; rides along with the zone, never named by a mode.
+  "edge",
   // v5: Treasure Hunt.
   "treasure",
   // v4: guns ride along with melee in Free For All (never named by a mode either).

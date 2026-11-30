@@ -32,6 +32,9 @@ export interface PlayHudState {
   pack: readonly (ItemId | null)[];
   /** v10 (row 3): Glyph Shields on the counter. */
   wards?: number;
+  /** v10 (row 5): in the edge's restricted band: seconds left, and how much "signal" is left (1 at the band's
+   * inner line, 0 at the world's end). null: not in it. */
+  edge?: { left: number; signal: number } | null;
   /** What interact would do now (Free For All adds: search a stash spot, pick up a street prop, named in `label`). */
   target: { kind: "item" | "bag" | "crate" | "stash" | "prop" | "car" | "job"; item?: ItemId; left?: number; label?: string; progress: number; /** v7: the icon a job shows (it shows no words): "chest", "upload", "hand"… */ ico?: string } | null;
   effects: readonly { key: string; left: number }[];
@@ -108,6 +111,12 @@ export class PlayHud {
   readonly wardBtn = el("button", "pward ibtn glass");
   private readonly wardCount = el("b", "dot-badge");
   private lastWards = -1;
+  /** v10 (row 5): the CODM-style warning ribbon at the world's edge, and the red glow round the screen. */
+  private readonly ribbon = el("div", "pribbon");
+  private readonly ribbonCode = el("span", "pcode");
+  private readonly ribbonCount = el("em");
+  private readonly edgeGlow = el("div", "pedge");
+  private lastEdge = "";
   private readonly radial = el("div", "pradial");
   private readonly wheel = el("div", "pwheel");
   private readonly centre = el("div", "centre");
@@ -163,6 +172,13 @@ export class PlayHud {
       e.preventDefault();
       this.onUse(WARD_SLOT);
     });
+    this.ribbon.innerHTML = `<i class="haz"></i><div class="rb"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 2 1 21h22z" fill="#ffd23a"/><path d="M12 8v6" stroke="#1a0a06" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.4" fill="#1a0a06"/></svg><div><b>${t("RETURN TO THE COMBAT AREA")}</b></div></div><i class="haz r"></i>`;
+    this.ribbon.querySelector(".rb > div")!.append(this.ribbonCode);
+    this.ribbon.querySelector(".rb")!.append(this.ribbonCount);
+    this.ribbon.setAttribute("role", "alert");
+    this.ribbon.hidden = true;
+    this.edgeGlow.hidden = true;
+    this.root.append(this.edgeGlow, this.ribbon);
     this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.packBtn, this.wardBtn, this.fx, this.dead, this.radial);
 
     // Interact: a tap picks up; holding opens a crate.
@@ -299,6 +315,25 @@ export class PlayHud {
     const p = s.target?.progress ?? 0;
     this.actRing.style.setProperty("--p", `${Math.round(p * 360)}deg`);
     this.actRing.style.opacity = p > 0 ? "1" : "0";
+
+    // ── v10 (row 5): the edge's ribbon ──
+    const ed = s.edge ?? null;
+    const edSig = ed ? `${Math.ceil(ed.left)}:${Math.round(ed.signal * 100)}` : "";
+    if (edSig !== this.lastEdge) {
+      const was = this.lastEdge !== "";
+      this.lastEdge = edSig;
+      this.ribbon.hidden = this.edgeGlow.hidden = !ed;
+      if (ed) {
+        this.ribbonCount.textContent = String(Math.ceil(ed.left));
+        this.ribbonCode.textContent = `> perimeter_breach // signal ${Math.round(ed.signal * 100)}% // return_to_zone()`;
+        // (The slide-down plays each time it appears.)
+        if (!was) {
+          this.ribbon.classList.remove("in");
+          void this.ribbon.offsetWidth;
+          this.ribbon.classList.add("in");
+        }
+      }
+    }
 
     // ── v10: the Glyph Shields ──
     const w = s.wards ?? 0;
