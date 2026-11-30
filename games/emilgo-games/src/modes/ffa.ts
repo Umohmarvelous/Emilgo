@@ -74,6 +74,7 @@ import { GrowthView } from "../world/growth";
 import { PEAK_S, POWER_CSS, PowerView, RISE_SECONDS, SLOW_S } from "../world/power";
 import { PICK_SWING_S } from "../world/pickupFx";
 import { WaterFx } from "../world/water";
+import { AimAssist, STEADY_SIDE, STEADY_UP, type AssistTarget } from "../input/aimAssist";
 import { VehicleView } from "../world/vehicles";
 import type { GameMode, ModeHost, ModeResult } from "./types";
 
@@ -238,6 +239,10 @@ export class FfaMode implements GameMode {
   private kcOn = false;
   private dryAt = 0;
   private autoTick = 0;
+  /** v10 (row 4): the aim assist, its targets (reused), how steady the gun is held now. */
+  private readonly assist = new AimAssist();
+  private readonly assistTargets: AssistTarget[] = [];
+  private steady = 0;
   private stepAt = new Float32Array(0);
   /** v8 (B10): the half-stride each body was on (a footstep as it changes: a heel strike), and your fall's speed. */
   private stepHalf = new Int8Array(0);
@@ -598,6 +603,32 @@ export class FfaMode implements GameMode {
   }
 
   /** Auto-shoot: is the crosshair on someone it could hit? Checked every other frame; the last answer between. */
+  /** v10 (row 4): the aim assist this frame: enemies in sight and in range (as auto-shoot sees them), chest high. */
+  private aimAssist(dt: number, m: Match, me: Contestant): ReturnType<AimAssist["update"]> {
+    const h = this.host;
+    const c = h.controls;
+    this.assist.enabled = h.settings.aimAssist;
+    const g = m.module<GunsModule>("guns");
+    const slot = g ? g.slot[me.index] : 0;
+    const range = g ? GUNS.kinds[GUN_KINDS[g.gun[me.index][slot]] ?? "pistol"].range : GUNS.kinds.pistol.range;
+    const gd = m.module<GadgetsModule>("gadgets");
+    const list = this.assistTargets;
+    list.length = 0;
+    if (this.assist.enabled)
+      for (const t of m.contestants) {
+        if (t === me || t.status !== "alive" || m.squads[t.index] === m.squads[me.index] || m.seated(t)) continue;
+        if (gd && (gd.hidden(m, t.index) || gd.shownSquad(m, t.index) === m.squads[me.index])) continue;
+        list.push({ id: t.index, x: t.x, y: t.h + t.y + 1.25, z: t.z });
+      }
+    const o = h.camera.position;
+    const space = m.world.space;
+    const engaged = c.trigger || c.autoTrigger || h.rig.ads > 0.5;
+    return this.assist.update(dt, o, h.rig.aimYaw, h.rig.aimPitch, list, engaged, range + Math.hypot(o.x - me.x, o.z - me.z), (x, y, z, d) => {
+      const k = 1 / Math.max(1e-3, d);
+      return space.ray(o.x, o.y, o.z, (x - o.x) * k, (y - o.y) * k, (z - o.z) * k, d) >= d - 0.4;
+    });
+  }
+
   private onEnemy(m: Match, me: Contestant): boolean {
     if (this.autoTick++ % 2) return this.autoWas;
     const h = this.host;
@@ -609,7 +640,8 @@ export class FfaMode implements GameMode {
     const pitch = h.rig.aimPitch;
     const cp = Math.cos(pitch);
     const dx = -Math.sin(yaw) * cp;
-    const dy = Math.sin(pitch);
+    // (v10: a positive pitch looks down, as the camera and the gun have it; this read it the other way.)
+    const dy = -Math.sin(pitch);
     const dz = -Math.cos(yaw) * cp;
     const o = h.camera.position;
     const reach = range + Math.hypot(o.x - me.x, o.z - me.z);
@@ -930,7 +962,9 @@ export class FfaMode implements GameMode {
         if (e.id === me.id) {
           const K = GUNS.kinds[GUN_KINDS[e.g] ?? "pistol"];
           const ads = h.rig.ads;
-          h.rig.recoil(K.recoil * (1 - 0.35 * ads), (Math.random() - 0.5) * K.recoil * 0.5);
+          // (v10: tracking a target, the kick is steadier: less sideways, a little less climb.)
+          const st = this.steady;
+          h.rig.recoil(K.recoil * (1 - 0.35 * ads) * (1 - (1 - STEADY_UP) * st), (Math.random() - 0.5) * K.recoil * 0.5 * (1 - (1 - STEADY_SIDE) * st));
           h.rig.kick(K.pellets > 1 ? 0.25 : 0.06);
         }
         break;
@@ -1236,8 +1270,16 @@ export class FfaMode implements GameMode {
     } else {
       this.powerCam = null;
       if (c.enabled && !kc) {
+        // v10 (row 4): the aim assist slows the look on a target, then follows it while you aim or fire.
+        const a = me.status === "alive" && this.gunsView ? this.aimAssist(dt, m, me) : null;
+        h.rig.assistScale = a ? a.scale : 1;
         h.rig.orbit(c.look.x, c.look.y, dt, md.x, md.y);
         h.rig.turn(pd.x, pd.y);
+        if (a) {
+          h.rig.yaw += a.dYaw;
+          h.rig.pitch += a.dPitch;
+        }
+        this.steady = a ? a.steady : 0;
       }
     }
     h.crowd.update(kc ? dt * kc.k : dt, kc ? kc.people : m.contestants, cam);

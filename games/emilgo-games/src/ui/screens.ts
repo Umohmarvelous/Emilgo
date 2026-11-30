@@ -1491,6 +1491,7 @@ export class Screens {
         <div class="row-set"><span class="lbl"><b>Dead zone</b><small>How far a finger moves before the camera turns, so a tap stays a tap</small></span><input class="slider" type="range" min="0" max="12" step="1" value="${s.lookDead}" data-act="range" data-key="lookDead" aria-label="Dead zone" /><span class="num pct" data-pct="lookDead">${s.lookDead} px</span></div>
         ${sw("lookDot", "Show touch point", "A faint circle under your look finger. Off: nothing drawn")}
         ${sw("autoFire", "Auto-shoot", "Fires by itself when the crosshair is on an enemy. Off: you press FIRE")}
+        ${sw("aimAssist", "Aim assist", "Slows your aim on an enemy and follows them while you aim or fire; a steadier kick. Off: your aim only")}
         ${sw("fireAim", "Aim while firing", "A drag that starts on the fire button also turns the camera")}
         ${sw("invertY", "Invert Y axis", "Drag up to look down")}
         <div class="row-set"><span class="lbl"><b>Move stick</b><small>Fixed: always in the corner. Floating: appears where your thumb lands</small></span>${seg("moveStick", s.moveStick, [["fixed", "Fixed"], ["float", "Floating"]])}</div>

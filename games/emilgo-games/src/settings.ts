@@ -88,6 +88,8 @@ export interface Settings {
   suitV5: boolean;
   /** v5: the gun fires by itself while the crosshair is on an enemy. Off: only FIRE fires. */
   autoFire: boolean;
+  /** v10 (row 4): CODM-style aim assist (slowdown on a target, tracking while aiming or firing, a steadier kick). */
+  aimAssist: boolean;
   /** The move stick: fixed in the corner (default) or wherever the thumb lands. */
   moveStick: "fixed" | "float";
   /** Desktop mouse: pointer lock (default) or a virtual look stick (SPEC-V3). */
@@ -226,6 +228,7 @@ export function defaults(host: Host): Settings {
     avatarSet: false,
     suitV5: true,
     autoFire: true,
+    aimAssist: true,
     moveStick: "fixed",
     mouseLook: "lock",
     // Reduced sensitivity: 0.3 of the maximum (SPEC-V2 §4.2).

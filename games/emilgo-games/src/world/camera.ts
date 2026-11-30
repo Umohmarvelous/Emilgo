@@ -229,8 +229,9 @@ export class CameraRig {
     const moved = Math.abs(x) > 0.02 || Math.abs(y) > 0.02 || mouseX !== 0 || mouseY !== 0;
     if (!moved) return;
     const inv = this.invertY ? -1 : 1;
-    this.yaw -= x * MAX_RATE * this.sensH * dt + mouseX * 0.0045 * (this.sensH / 0.35);
-    this.pitch -= (y * MAX_RATE * this.sensV * dt - mouseY * 0.0035 * (this.sensV / 0.25)) * inv;
+    const a = this.assistScale;
+    this.yaw -= (x * MAX_RATE * this.sensH * dt + mouseX * 0.0045 * (this.sensH / 0.35)) * a;
+    this.pitch -= (y * MAX_RATE * this.sensV * dt - mouseY * 0.0035 * (this.sensV / 0.25)) * inv * a;
     this.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.pitch));
     this.idle = 0;
   }
@@ -243,7 +244,7 @@ export class CameraRig {
   turn(x: number, y: number): void {
     if (!x && !y) return;
     // Down the sights the touchpad is finer.
-    const fine = 1 - 0.38 * this.adsK;
+    const fine = (1 - 0.38 * this.adsK) * this.assistScale;
     this.yaw -= x * fine;
     this.pitch += y * fine * (this.invertY ? -1 : 1);
     this.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.pitch));
@@ -258,6 +259,8 @@ export class CameraRig {
   private adsK = 0;
   /** Recoil still to come back (radians of pitch). */
   private recoilBack = 0;
+  /** v10 (row 4): look input × this (the aim assist's slowdown on a target). */
+  assistScale = 1;
 
   /** Where the crosshair points: the view's yaw and pitch (what a shot follows). */
   get aimYaw(): number {
