@@ -63,6 +63,50 @@ keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J
   }
   console.log(`weights: spear ${ns} → hand_r, earrings ${ne} → head, lower cloth ${nl} cleaned of arm/foot bones`);
 }
+// ---- the rigger's two cloth faults (owner OK'd 30 Nov), fixed on the cloth only:
+//  1. the drape's back split down the middle: its left half rode thigh_l and its right half thigh_r
+//     with a hard seam. Now the leg share crosses the middle smoothly (all on the thighs, none on calf/foot).
+//  2. the harem trousers' low crotch had a hard left-leg/right-leg seam down the middle, so in a stride it
+//     stretched into a flat sheet between the knees. Near the middle it now hangs from the pelvis.
+{
+  const pelvis = jIdx("pelvis"), thl = jIdx("thigh_l"), thr = jIdx("thigh_r"), cx = -0.004;
+  const legSide = m.joints.map((n) => (/thigh|calf|foot|ball/.test(n) ? (n.endsWith("_l") ? 1 : n.endsWith("_r") ? -1 : 0) : 0));
+  const smoothX = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const drapeLike = new Set([L("drape"), L("strap"), L("tie")]), trousers = L("trousers");
+  const put = (i: number, map: Map<number, number>) => {
+    const top = [...map].filter(([, w]) => w > 1e-5).sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, [, w]) => a + w, 0);
+    for (let k = 0; k < 4; k++) { J[i * 4 + k] = top[k]?.[0] ?? 0; W[i * 4 + k] = top[k] ? top[k][1] / s : 0; }
+  };
+  let nd = 0, nc = 0;
+  for (let i = 0; i < NV; i++) {
+    const isDrape = drapeLike.has(lab[i]), isCrotch = lab[i] === trousers && Y(i) < 0.7 && Math.abs(X(i) - cx) < 0.12;
+    if (!isDrape && !isCrotch) continue;
+    let a = 0, b = 0;
+    const rest = new Map<number, number>();
+    for (let k = 0; k < 4; k++) {
+      const j = J[i * 4 + k], w = W[i * 4 + k];
+      if (w <= 0) continue;
+      if (legSide[j] > 0) a += w; else if (legSide[j] < 0) b += w; else rest.set(j, (rest.get(j) ?? 0) + w);
+    }
+    const T = a + b;
+    if (T < 1e-3) continue;
+    if (isDrape) {
+      const s = smoothX(-0.1, 0.1, X(i) - cx);
+      rest.set(thl, (rest.get(thl) ?? 0) + T * s);
+      rest.set(thr, (rest.get(thr) ?? 0) + T * (1 - s));
+      put(i, rest); nd++;
+    } else {
+      // a hard left/right seam ran down the middle: near it the cloth now hangs from the pelvis,
+      // and the legs' share crosses the middle smoothly
+      const d = Math.abs(X(i) - cx), f = 1 - smoothX(0.02, 0.1, d), sx = smoothX(-0.1, 0.1, X(i) - cx);
+      rest.set(pelvis, (rest.get(pelvis) ?? 0) + T * f);
+      rest.set(thl, (rest.get(thl) ?? 0) + T * (1 - f) * sx);
+      rest.set(thr, (rest.get(thr) ?? 0) + T * (1 - f) * (1 - sx));
+      put(i, rest); nc++;
+    }
+  }
+  console.log(`cloth faults: drape ${nd} smoothed across the middle, crotch ${nc} hung from the pelvis`);
+}
 
 // ---- particles and chains
 interface Feel { stiff: number; damp: number; hang: number; collide: number; max: number } // max: the most a link may swing off its goal, degrees
