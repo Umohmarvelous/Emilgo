@@ -1274,6 +1274,8 @@ export class Controls {
     else if (k === "x") this.attack("push");
     else if (k === "q") this.grab();
     else if (k === "b") this.onPack?.();
+    // v10 (row 3): H raises the Glyph Shield (the backpack's reserved action).
+    else if (k === "h") this.onSlot?.(15, false);
     else if (k === "n" && this.driving) this.onRadio?.();
     else if (/^digit\d$/.test(e.code.toLowerCase())) {
       const d = Number(e.code.slice(5));

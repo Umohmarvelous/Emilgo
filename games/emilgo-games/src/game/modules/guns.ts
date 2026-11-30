@@ -23,6 +23,7 @@
 // (Match.mirror) applies the server's events and works out only the regen.
 
 import { GROWTH, GUN_KINDS, GUNS, POWER, VEHICLES, WEAK, type GunKind } from "../../config";
+import { WARD } from "../../content/items";
 import type { ItemsModule } from "./items";
 import { SpotGrid } from "../core/spotgrid";
 import type { Contestant } from "../core/body";
@@ -309,7 +310,8 @@ export class GunsModule implements RuleModule {
       this.trigWas[i] = a.trigger;
       const ready = K.hold <= 0 || pressed || t >= this.holdAt[i];
       // (v6 max: not while swimming.)
-      if (a.trigger && ready && !c.swim && this.reloadAt[i] < 0 && this.mag[i][s] > 0 && t >= this.nextAt[i]) {
+      // (v10: not behind a Glyph Shield: the arm is up.)
+      if (a.trigger && ready && !c.swim && this.reloadAt[i] < 0 && this.mag[i][s] > 0 && t >= this.nextAt[i] && m.effect(c, "ward") <= 0) {
         const melee = m.module<MeleeModule>("melee");
         // Knocked down or held: no shooting.
         if (!melee || (!melee.isDown(i) && melee.heldBy[i] < 0)) this.fire(m, c, kind, s);
@@ -421,7 +423,16 @@ export class GunsModule implements RuleModule {
     a.yaw += (this.shotRng.next() - 0.5) * (K.recoil * 0.35);
 
     m.emit({ type: "fire", id: c.id, g: GUN_KINDS.indexOf(kind), x: end[0], y: end[1], z: end[2], hit: HIT_KINDS.indexOf(first), mag: this.mag[i][s] });
-    for (const [j, d] of _dealt) this.hurt(m, m.contestants[j], d.v, c, d.head, kind);
+    for (const [j, d] of _dealt) {
+      const tg = m.contestants[j];
+      // v10 (row 3): a Glyph Shield up stops it when the shot comes from in front (the shooter within WARD.cone of
+      // where they face); the sparks fly off the disc.
+      if (warded(m, tg, c)) {
+        m.emit({ type: "warded", tg: tg.id, by: c.id });
+        continue;
+      }
+      this.hurt(m, tg, d.v, c, d.head, kind);
+    }
   }
 
   private cars(m: Match): VehiclesModule | null {
@@ -950,4 +961,14 @@ function box(ox: number, oy: number, oz: number, dx: number, dy: number, dz: num
     if (t0 > t1) return max;
   }
   return t0;
+}
+
+/** v10 (row 3): does `tg`'s Glyph Shield stop a shot from `from`? Up, and `from` in front of where `tg` faces. */
+export function warded(m: Match, tg: Contestant, from: { x: number; z: number }): boolean {
+  if (m.effect(tg, "ward") <= 0) return false;
+  const dx = from.x - tg.x;
+  const dz = from.z - tg.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 1e-3) return true;
+  return (dx * Math.sin(tg.heading) + dz * Math.cos(tg.heading)) / d >= WARD.cone;
 }

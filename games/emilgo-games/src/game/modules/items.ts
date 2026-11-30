@@ -23,7 +23,7 @@ import { SpotGrid } from "../core/spotgrid";
 
 /** The items' lookup grid (m). */
 const ITEM_CELL = 8;
-import { builtLoot, ITEM_DEFS, type ItemId, type LootTable } from "../../content/items";
+import { builtLoot, ITEM_DEFS, type ItemId, type LootTable, WARD, WARD_SLOT } from "../../content/items";
 import type { Contestant } from "../core/body";
 import type { Match } from "../core/match";
 import type { MatchEvent, RuleModule } from "../core/module";
@@ -77,6 +77,8 @@ export class ItemsModule implements RuleModule {
   /** v6: per body, the item it just dropped (not picked straight back up), or −1. */
   private noAuto = new Int32Array(0);
   printed = new Uint8Array(0);
+  /** v10 (row 3): each body's Glyph Shields (a counter, not backpack slots). */
+  wards = new Uint8Array(0);
   readonly table: string;
   readonly density: number;
 
@@ -90,6 +92,7 @@ export class ItemsModule implements RuleModule {
     this.growth = new Int8Array(m.contestants.length);
     this.noAuto = new Int32Array(m.contestants.length).fill(-1);
     this.printed = new Uint8Array(m.contestants.length);
+    this.wards = new Uint8Array(m.contestants.length);
     this.scatter(m);
   }
 
@@ -153,6 +156,8 @@ export class ItemsModule implements RuleModule {
       if (c.status !== "alive") continue;
       if (act >= 0) this.packAct(m, c, act);
       this.autoTake(m, c);
+      // v10: behind the Glyph Shield, no sprinting.
+      if (m.effect(c, "ward") > 0) m.noSprint(c);
     }
   }
 
@@ -168,8 +173,9 @@ export class ItemsModule implements RuleModule {
     }
     const t = this.target(c, LOOT.auto);
     if (!t || (t.item && t.item.index === this.noAuto[i])) return;
-    // A full backpack still takes a booster (it's used, not carried).
-    if (!this.packs[i].includes(null) && !(t.item && ITEM_DEFS[t.item.kind].instant)) return;
+    // A full backpack still takes a booster (it's used, not carried), and a Glyph Shield (it's on its counter).
+    if (t.item?.kind === "glyph-shield" && this.wards[i] >= WARD.max) return;
+    if (!this.packs[i].includes(null) && !(t.item && (ITEM_DEFS[t.item.kind].instant || t.item.kind === "glyph-shield"))) return;
     // v7: two Med Kits at most; a third stays on the ground for someone else.
     if (t.item && t.item.kind === "med-kit" && this.packs[i].filter((k) => k === "med-kit").length >= MED_KITS_MAX) return;
     this.interact(m, c, t);
@@ -189,6 +195,9 @@ export class ItemsModule implements RuleModule {
       if (!c) return;
       this.growth[c.index] = 0;
       const kinds = this.packs[c.index].filter((k): k is ItemId => k !== null);
+      // v10: the Glyph Shields go in the bag too.
+      for (let w = 0; w < this.wards[c.index]; w++) kinds.push("glyph-shield");
+      this.wards[c.index] = 0;
       this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
       if (!kinds.length) return;
       const bag: LootBag = { index: this.bags.length, id: c.id, x: e.x, z: e.z, h: e.h, at: m.elapsed, kinds };
@@ -196,7 +205,10 @@ export class ItemsModule implements RuleModule {
       m.emit({ type: "bag", bag: bag.index, id: c.id, x: bag.x, z: bag.z, h: bag.h, kinds: kinds.slice() });
     } else if (e.type === "respawn") {
       const c = m.get(e.id);
-      if (c) this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
+      if (c) {
+        this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
+        this.wards[c.index] = 0;
+      }
     }
   }
 
@@ -267,6 +279,17 @@ export class ItemsModule implements RuleModule {
       this.power(m, c, t.item.kind);
       return;
     }
+    if (t.item?.kind === "glyph-shield") {
+      // v10: onto the counter (slot −1), up to WARD.max.
+      if (this.wards[c.index] >= WARD.max) {
+        m.emit({ type: "full", id: c.id });
+        return;
+      }
+      this.wards[c.index]++;
+      t.item.taken = true;
+      m.emit({ type: "take", id: c.id, item: t.item.index, kind: t.item.kind, slot: -1 });
+      return;
+    }
     if (t.item) {
       const slot = pack.indexOf(null);
       if (slot < 0) {
@@ -280,10 +303,19 @@ export class ItemsModule implements RuleModule {
     }
     const bag = t.bag;
     const took: ItemId[] = [];
+    // v10: a bag's Glyph Shields onto the counter first (they need no slot).
+    for (let k = bag.kinds.length - 1; k >= 0 && this.wards[c.index] < WARD.max; k--)
+      if (bag.kinds[k] === "glyph-shield") {
+        bag.kinds.splice(k, 1);
+        this.wards[c.index]++;
+        took.push("glyph-shield");
+      }
     while (bag.kinds.length) {
       const slot = pack.indexOf(null);
       if (slot < 0) break;
-      pack[slot] = bag.kinds.shift()!;
+      const k = bag.kinds.findIndex((x) => x !== "glyph-shield");
+      if (k < 0) break;
+      pack[slot] = bag.kinds.splice(k, 1)[0];
       took.push(pack[slot]!);
     }
     if (!took.length) m.emit({ type: "full", id: c.id });
@@ -291,6 +323,10 @@ export class ItemsModule implements RuleModule {
   }
 
   private packAct(m: Match, c: Contestant, act: number): void {
+    if ((act & 31) === WARD_SLOT) {
+      this.ward(m, c);
+      return;
+    }
     const pack = this.packs[c.index];
     const slot = act & 15;
     const kind = pack[slot];
@@ -369,6 +405,15 @@ export class ItemsModule implements RuleModule {
     m.emit({ type: "use", id: c.id, kind, slot });
   }
 
+  /** v10 (row 3): a Glyph Shield used: one off the counter, the ward on for WARD.s (not while one's up, held or seated). */
+  private ward(m: Match, c: Contestant): void {
+    if (this.wards[c.index] <= 0 || m.effect(c, "ward") > 0 || m.seated(c) || c.stun > 0) return;
+    if (m.module<TagModule>("tag")?.isOjuju(c.index)) return;
+    this.wards[c.index]--;
+    m.setEffect(c, "ward", WARD.s);
+    m.emit({ type: "use", id: c.id, kind: "glyph-shield", slot: -1 });
+  }
+
   /** v6 max (3.2): a booster taken: its effect, the rise, and the "use" every phone hears (slot −1). */
   private power(m: Match, c: Contestant, kind: ItemId): void {
     const fx = ITEM_DEFS[kind].effect;
@@ -393,6 +438,7 @@ export class ItemsModule implements RuleModule {
     switch (e.type) {
       case "take":
         if (e.item >= 0 && this.items[e.item]) this.items[e.item].taken = true;
+        if (c && e.kind === "glyph-shield") this.wards[c.index] = Math.min(WARD.max, this.wards[c.index] + 1);
         if (pack && e.slot >= 0) {
           while (pack.length <= e.slot) pack.push(null);
           pack[e.slot] = e.kind;
@@ -409,6 +455,10 @@ export class ItemsModule implements RuleModule {
         if (!pack || !c) break;
         if (e.slot >= 0) pack[e.slot] = null;
         const fx = ITEM_DEFS[e.kind].effect;
+        if (fx?.kind === "ward") {
+          this.wards[c.index] = Math.max(0, this.wards[c.index] - 1);
+          m.setEffect(c, "ward", fx.s);
+        }
         if (fx?.kind === "power") powerOn(m, c, fx);
         if (fx?.kind === "slots") for (let i = 0; i < fx.add; i++) pack.push(null);
         else if (fx?.kind === "speed") m.setEffect(c, "speed", fx.s, fx.mult);
@@ -428,7 +478,12 @@ export class ItemsModule implements RuleModule {
       case "loot": {
         const bag = this.bags[e.bag];
         if (bag) for (const k of e.kinds) bag.kinds.splice(bag.kinds.indexOf(k), 1);
-        if (pack) for (const k of e.kinds) {
+        if (pack && c) for (const k of e.kinds) {
+          // v10: a Glyph Shield goes on its counter.
+          if (k === "glyph-shield") {
+            this.wards[c.index] = Math.min(WARD.max, this.wards[c.index] + 1);
+            continue;
+          }
           const slot = pack.indexOf(null);
           if (slot >= 0) pack[slot] = k;
         }

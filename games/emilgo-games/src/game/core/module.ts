@@ -149,6 +149,8 @@ export type MatchEvent =
   | { type: "claw"; id: string; tg: string; hp: number; armour: number }
   /** A shot (tg: who it hit, or nobody), and the rounds left. */
   | { type: "shot"; id: string; tg: string | null; head: boolean; ammo: number }
+  // v10 (row 3): a shot stopped by a Glyph Shield.
+  | { type: "warded"; tg: string; by: string }
   /** A melee blow (the cutlass or a shove) on a zombie, or on a gate. */
   | { type: "blow"; id: string; tg: string | null; gate: number; kind: "cutlass" | "shove" }
   /** A gate: hit (blows so far), a key or fuel picked up, opened. */

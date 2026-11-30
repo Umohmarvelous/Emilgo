@@ -20,7 +20,9 @@ export type ItemId =
   // v7 (2.2): the Med Kit.
   | "med-kit"
   // v7 (H8): Fool's Gold.
-  | "fools-gold";
+  | "fools-gold"
+  // v10 (row 3): the Glyph Shield.
+  | "glyph-shield";
 
 export type ItemEffect =
   /** Faster for a while: run and sprint × mult. */
@@ -48,7 +50,18 @@ export type ItemEffect =
   /** v6 max (3.2): a booster: strength (more damage) or speed (much faster), for `s` seconds (config POWER). */
   | { kind: "power"; power: "strength" | "speed"; s: number }
   /** v7: health back over `s` seconds (`hp` in all); the zone's gas can't hurt you meanwhile. */
-  | { kind: "heal"; hp: number; s: number };
+  | { kind: "heal"; hp: number; s: number }
+  /** v10: the Glyph Shield: a Mandala disc stops every bullet from the front for `s` seconds; kept on a counter. */
+  | { kind: "ward"; s: number };
+
+/**
+ * v10 (row 3, the owner): the Glyph Shield. Picked up onto a counter (not a backpack slot), as many as WARD.max; one
+ * used a press: a quick two-hand gesture, then the block pose behind a Mandala disc that stops bullets from the
+ * front (within `cone` of where you face) for `s` seconds. While it's up you can't fire or sprint.
+ */
+export const WARD = { s: 3, max: 5, cone: Math.cos((70 * Math.PI) / 180), gesture: 0.35 } as const;
+/** The backpack action that means "use a Glyph Shield" (a slot no backpack has). */
+export const WARD_SLOT = 15;
 
 export interface ItemDef {
   id: ItemId;
@@ -111,6 +124,8 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
   "med-kit": { ...def("med-kit", "Med Kit", "Med Kit", "+60 health over 3 s; the gas can't hurt you while it works", "+60 health inside 3 seconds; gas no fit touch you as e dey work", { kind: "heal", hp: 60, s: 3 }, false, "guns"), counter: { en: "Rush them while they patch up: they can't fire", pcm: "Rush dem as dem dey patch: dem no fit shoot" } },
   // v7 (H8): Treasure Hunt only: a fake treasure dropped at your feet, the same look as a real one lying loose.
   "fools-gold": { ...def("fools-gold", "Fool's Gold", "Fool's Gold", "Drop a fake treasure at your feet. Whoever grabs it is stunned 1.5 s and shown on every map for 3 s", "Drop fake treasure for your leg. Who carry am go hang 1.5 seconds, and everybody go see am for map 3 seconds", { kind: "gadget" }, true, "treasure"), counter: { en: "A real treasure dropped falls out of a body; one lying alone near a rival may be bait", pcm: "Real treasure dey fall comot from person body; the one wey dey alone near enemy fit be trap" } },
+  // v10 (row 3): the Glyph Shield.
+  "glyph-shield": { ...def("glyph-shield", "Glyph Shield", "Glyph Shield", "A glyph disc stops every bullet from the front for 3 s. Each one you pick up adds to the counter", "Glyph disc go block every bullet from your front for 3 seconds. Every one you pick go add to the count", { kind: "ward", s: WARD.s }, false, "guns"), counter: { en: "Flank them: it guards only the front, and they can't shoot while it's up", pcm: "Go their side: e dey block only front, and dem no fit shoot as e dey up" } },
   // Vehicles' (Phase 5).
   jerrycan: def("jerrycan", "Fuel Jerrycan", "Fuel Jerrycan", "+15 s of fuel for the car you're in or beside", "+15 seconds fuel for the motor wey you dey inside or near", { kind: "fuel" }, true, "vehicles"),
   "danfo-key": def("danfo-key", "Van Key", "Van Key", "Calls a minibus to the road nearby", "E go call minibus come the road wey near", { kind: "call" }, true, "vehicles"),
@@ -128,8 +143,8 @@ export const LOOT_TABLES: Record<string, LootTable> = {
   // v6 max: the two boosters join (3.2).
   // v7 (the owner: "Remove the smoke canister item"): out of both tables; its rule and look stay in the code, unused.
   // v7 (2.2, the owner: "players pick up health ... and use it when they are about to die outside of safe zone"): the Med Kit.
-  "ffa-core": [["med-kit", 2.6], ["decoy-flag", 1.2], ["talking-drum", 2.4], ["aso-ebi", 1.6], ["titan-serum", 2], ["map-print", 0.5], ["strength-booster", 1.1], ["speed-booster", 1.3], ["fools-gold", 0.5]],
-  airfall: [["med-kit", 1], ["fools-gold", 0.5], ["titan-serum", 1.4], ["map-print", 1], ["talking-drum", 0.5], ["strength-booster", 0.9], ["speed-booster", 0.9]],
+  "ffa-core": [["glyph-shield", 1.8], ["med-kit", 2.6], ["decoy-flag", 1.2], ["talking-drum", 2.4], ["aso-ebi", 1.6], ["titan-serum", 2], ["map-print", 0.5], ["strength-booster", 1.1], ["speed-booster", 1.3], ["fools-gold", 0.5]],
+  airfall: [["glyph-shield", 1], ["med-kit", 1], ["fools-gold", 0.5], ["titan-serum", 1.4], ["map-print", 1], ["talking-drum", 0.5], ["strength-booster", 0.9], ["speed-booster", 0.9]],
 };
 
 /**

@@ -13,7 +13,7 @@
 import { ZONE } from "../config";
 import { Group, type Vector3 } from "three";
 
-import { ITEM_DEFS } from "../content/items";
+import { ITEM_DEFS, WARD } from "../content/items";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import type { AirfallModule } from "../game/modules/airfall";
@@ -55,6 +55,15 @@ export interface MatchSceneOptions {
 
 /** v10: glyphs further than this from the camera aren't cast (nobody would see them). */
 const GLYPH_RANGE = 90;
+
+/** v10 (row 3): where a body's Glyph Shield stands: a step in front, at the raised forearm, facing where they face. */
+function shieldAt(c: { x: number; z: number; h: number; y: number; heading: number }, out: { x: number; y: number; z: number; yaw: number }): void {
+  out.x = c.x + Math.sin(c.heading) * 0.55;
+  out.z = c.z + Math.cos(c.heading) * 0.55;
+  out.y = c.h + c.y + 1.45;
+  out.yaw = c.heading;
+}
+const _disc = { x: 0, y: 0, z: 0, yaw: 0 };
 
 export class MatchScene {
   readonly group = new Group();
@@ -164,7 +173,34 @@ export class MatchScene {
         }
         case "use":
           if (e.id === me.id && !ITEM_DEFS[e.kind].instant) this.o.sound?.useItem(e.kind);
+          // v10 (row 3): the Glyph Shield: the gesture and the block pose, the Mandala disc before the raised arm.
+          if (e.kind === "glyph-shield") {
+            const c = m.get(e.id);
+            if (c && near(c.x, c.z, GLYPH_RANGE) > 0) {
+              this.o.crowd.human(c.index)?.act("ward");
+              this.glyphs.cast(1, c.x, c.h + 1.5, c.z, {
+                stand: c.heading,
+                scale: 1.5,
+                life: WARD.s,
+                delay: WARD.gesture,
+                follow: (out) => {
+                  if (c.status !== "alive" || m.effect(c, "ward") <= 0) return false;
+                  shieldAt(c, out);
+                  return true;
+                },
+              });
+            }
+          }
           break;
+        case "warded": {
+          // A shot stopped by a Glyph Shield: sparks off the disc, the crack of it.
+          const c = m.get(e.tg);
+          if (!c || near(c.x, c.z, GLYPH_RANGE) <= 0) break;
+          shieldAt(c, _disc);
+          this.glyphs.burst(_disc.x, _disc.y, _disc.z);
+          this.o.sound?.crack(near(c.x, c.z, 60) > 0.5);
+          break;
+        }
         case "full":
           if (e.id === me.id) {
             this.o.sound?.full();
@@ -288,6 +324,7 @@ export class MatchScene {
       doomed,
       ...(zone?.slow ? { graceLeft: (1 - exposure) * ZONE.grace } : {}),
       pack: items?.packs[i] ?? [],
+      wards: items?.wards[i] ?? 0,
       target,
       effects: m.effects(me),
       respawn,

@@ -14,7 +14,7 @@
 //   the whole screen           a warm tint outside the zone, a heat flash when
 //                              the laser hits near you; out: when you're back
 
-import { ITEM_DEFS, type ItemId } from "../content/items";
+import { ITEM_DEFS, type ItemId, WARD_SLOT } from "../content/items";
 import { el, fmtTime } from "./dom";
 import { getLang, t } from "./i18n";
 import { icon } from "./icons";
@@ -30,6 +30,8 @@ export interface PlayHudState {
   /** The open world's zone: seconds left before it starts to hurt. */
   graceLeft?: number;
   pack: readonly (ItemId | null)[];
+  /** v10 (row 3): Glyph Shields on the counter. */
+  wards?: number;
   /** What interact would do now (Free For All adds: search a stash spot, pick up a street prop, named in `label`). */
   target: { kind: "item" | "bag" | "crate" | "stash" | "prop" | "car" | "job"; item?: ItemId; left?: number; label?: string; progress: number; /** v7: the icon a job shows (it shows no words): "chest", "upload", "hand"… */ ico?: string } | null;
   effects: readonly { key: string; left: number }[];
@@ -56,7 +58,7 @@ export const ITEM_ICON: Record<ItemId, string> = {
   "talking-drum": "signal", "aso-ebi": "outfit", "golden-slipper": "bundle", jerrycan: "fuel", "danfo-key": "car",
   zanku: "dance", shaku: "fire", odogwu: "crown", breakdance: "dance",
   "titan-serum": "serum", "map-print": "map", "strength-booster": "fist", "speed-booster": "bolt", "med-kit": "heal",
-  "fools-gold": "fool",
+  "fools-gold": "fool", "glyph-shield": "glyph",
 };
 
 export function itemName(k: ItemId): string {
@@ -73,6 +75,7 @@ const EFFECT_NAME: Record<string, { item: ItemId; label: string }> = {
   // v6 max: the boosters (the Adrenaline Shot is out of every table, so "speed" is the Speed Booster's now).
   speed: { item: "speed-booster", label: "Speed" },
   heal: { item: "med-kit", label: "Med Kit" },
+  ward: { item: "glyph-shield", label: "Glyph Shield" },
   strength: { item: "strength-booster", label: "Strength" },
   shield: { item: "zone-shield", label: "Zone Shield" },
   bait: { item: "zanku", label: "Wobble Bait" },
@@ -101,6 +104,10 @@ export class PlayHud {
   private readonly actRing = el("i", "ring");
   readonly packBtn = el("button", "ppack ibtn glass");
   private readonly packCount = el("b", "dot-badge");
+  /** v10 (row 3): the Glyph Shield button and its counter (row 8 moves it into the bottom item bar). */
+  readonly wardBtn = el("button", "pward ibtn glass");
+  private readonly wardCount = el("b", "dot-badge");
+  private lastWards = -1;
   private readonly radial = el("div", "pradial");
   private readonly wheel = el("div", "pwheel");
   private readonly centre = el("div", "centre");
@@ -145,7 +152,18 @@ export class PlayHud {
     this.car.innerHTML = `${icon("fuel", "", 14)}<b class="tank"></b>`;
     this.car.querySelector(".tank")!.append(this.carFuel);
     this.car.append(this.carText);
-    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.packBtn, this.fx, this.dead, this.radial);
+    this.wardBtn.innerHTML = icon("glyph", "", 22);
+    this.wardBtn.append(this.wardCount);
+    this.wardBtn.dataset.ui = "1";
+    this.wardBtn.dataset.ctl = "ward";
+    this.wardBtn.setAttribute("aria-label", "Glyph Shield");
+    this.wardBtn.hidden = true;
+    // Pressed: raised at once (no menu), as the owner asked.
+    this.wardBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.onUse(WARD_SLOT);
+    });
+    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.packBtn, this.wardBtn, this.fx, this.dead, this.radial);
 
     // Interact: a tap picks up; holding opens a crate.
     const down = (e: Event) => {
@@ -188,6 +206,10 @@ export class PlayHud {
 
   /** Keyboard: slot n (0-based) picked in the open backpack; or straight used when closed. */
   key(slot: number, drop: boolean): void {
+    if (slot === WARD_SLOT) {
+      if (!drop && !this.wardBtn.hidden) this.onUse(WARD_SLOT);
+      return;
+    }
     if (slot < 0 || slot >= this.pack.length || !this.pack[slot]) return;
     if (drop) this.onDrop(slot);
     else this.onUse(slot);
@@ -277,6 +299,16 @@ export class PlayHud {
     const p = s.target?.progress ?? 0;
     this.actRing.style.setProperty("--p", `${Math.round(p * 360)}deg`);
     this.actRing.style.opacity = p > 0 ? "1" : "0";
+
+    // ── v10: the Glyph Shields ──
+    const w = s.wards ?? 0;
+    if (w !== this.lastWards) {
+      this.lastWards = w;
+      this.wardBtn.hidden = w <= 0;
+      this.wardCount.textContent = w > 1 ? String(w) : "";
+      this.wardCount.hidden = w <= 1;
+    }
+    this.wardBtn.classList.toggle("up", s.effects.some((e) => e.key === "ward"));
 
     // ── The backpack ──
     this.pack = s.pack;

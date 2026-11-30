@@ -1412,6 +1412,11 @@ export class Sound {
         this.noise(t + 0.03, 0.28, { gain: 0.08, freq: 5200, type: "highpass" });
         this.tone(220, t + 0.1, 0.4, { type: "sine", gain: 0.06, to: 660 });
         break;
+      case "glyph-shield": // v10: the Glyph Shield: an electric crackle as the disc draws, a bright rising chime.
+        for (let k = 0; k < 6; k++) this.noise(t + 0.35 + k * 0.05, 0.03, { gain: 0.09, freq: 4200 + k * 400, type: "bandpass" });
+        this.tone(330, t + 0.3, 0.5, { type: "triangle", gain: 0.07, to: 990 });
+        this.tone(660, t + 0.45, 0.9, { type: "sine", gain: 0.05, to: 700 });
+        break;
       case "zobo": // A flask: two gulps.
         this.tone(260, t, 0.12, { type: "sine", gain: 0.16, to: 140 });
         this.tone(240, t + 0.2, 0.12, { type: "sine", gain: 0.14, to: 130 });

@@ -33,9 +33,9 @@ import { clipWeight, danceReady, deathPose, emoteLength, mocapPose, stepMocap } 
 
 export type { EmoteId } from "../../social/emotes";
 export type PoseId = "relaxed" | "hip" | "hair" | "hero" | "arms";
-export type ActionId = "fist" | "slap" | "push" | "grab" | "claw" | "lunge" | "emerge" | "powerup";
+export type ActionId = "fist" | "slap" | "push" | "grab" | "claw" | "lunge" | "emerge" | "powerup" | "ward";
 /** How long each action takes to play, seconds. */
-export const ACTION_SECONDS: Record<ActionId, number> = { fist: 0.45, slap: 0.4, push: 0.5, grab: 0.55, claw: 0.5, lunge: 0.6, emerge: 2.5, powerup: 1.6 };
+export const ACTION_SECONDS: Record<ActionId, number> = { fist: 0.45, slap: 0.4, push: 0.5, grab: 0.55, claw: 0.5, lunge: 0.6, emerge: 2.5, powerup: 1.6, ward: 3.35 };
 const HIT_SECONDS = 0.6;
 export const POSES: { id: PoseId; label: string }[] = [
   { id: "relaxed", label: "Relaxed" },
@@ -882,6 +882,38 @@ function actionPose(id: ActionId, t: number, out: Pose): void {
       out.add("neck", 0.1 * gather - 0.2 * surge);
       out.add("head", 0.25 * gather - 0.45 * surge + shake * 2);
       out.curlL = out.curlR = lerp(out.curlL, 1, Math.max(gather, surge));
+      break;
+    }
+    case "ward": {
+      // v10 (row 3, the owner's picture): the Glyph Shield. A quick two-hand gesture first (0–0.35 s: both hands
+      // before the chest, circling opposite ways, the Mandala's draw), then the block: the right forearm raised
+      // across the forehead, fist by the left temple, elbow out and up; the left arm low and bent, the hand by the
+      // hip; mid-step with the weight on the back leg, head ducked into the arm, braced against a blast. Held while
+      // the disc is up (3 s), released over the last 0.2 s.
+      const g = bell(t, 0, 0.06, 0.28, 0.36);
+      const blk = bell(t, 0.3, 0.44, 3.15, 3.35);
+      const w = t * 18;
+      // the gesture: forearms up before the chest, the hands circling
+      for (const [b, s] of [["L", 1], ["R", -1]] as const) {
+        out.set(`upperArm${b}`, lerp(out.get(`upperArm${b}`, 0), -0.9 + 0.12 * Math.sin(w * s), g), 0, lerp(out.get(`upperArm${b}`, 2), 0.18 * s + 0.08 * Math.cos(w), g));
+        out.set(`foreArm${b}`, lerp(out.get(`foreArm${b}`, 0), -1.6 + 0.15 * Math.cos(w * s), g), lerp(0, 0.5 * s, g));
+      }
+      // the block
+      out.set("upperArmR", lerp(out.get("upperArmR", 0), -1.75, blk), lerp(out.get("upperArmR", 1), 0.35, blk), lerp(out.get("upperArmR", 2), -1.05, blk));
+      out.set("foreArmR", lerp(out.get("foreArmR", 0), -2.1, blk), lerp(out.get("foreArmR", 1), 0.2, blk));
+      out.set("upperArmL", lerp(out.get("upperArmL", 0), 0.1, blk), 0, lerp(out.get("upperArmL", 2), 0.18, blk));
+      out.set("foreArmL", lerp(out.get("foreArmL", 0), -1.05, blk), lerp(0, -0.4, blk));
+      out.set("thighL", lerp(out.get("thighL", 0), -0.45, blk), out.get("thighL", 1), lerp(out.get("thighL", 2), 0.05, blk));
+      out.set("shinL", lerp(out.get("shinL", 0), 0.35, blk));
+      out.set("thighR", lerp(out.get("thighR", 0), 0.3, blk), out.get("thighR", 1), lerp(out.get("thighR", 2), -0.05, blk));
+      out.set("shinR", lerp(out.get("shinR", 0), 0.38, blk));
+      out.hipsY = lerp(out.hipsY, -0.06, blk);
+      out.add("spine", -0.06 * blk);
+      out.add("chest", -0.08 * blk);
+      out.add("neck", 0.12 * blk);
+      out.add("head", 0.28 * blk);
+      out.curlL = lerp(out.curlL, 0.7, Math.max(g, blk));
+      out.curlR = lerp(out.curlR, 1, blk);
       break;
     }
     case "emerge": {

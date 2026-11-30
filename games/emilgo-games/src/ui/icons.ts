@@ -120,6 +120,8 @@ const P: Record<string, string> = {
   trip: `<circle cx="16" cy="5" r="2"/><path d="M16 7.5l-1.5 6-4.5 2M14.5 13.5l2.5 6"/><path d="M3 20.5h9l-3-3"/>`,
   drag: `<circle cx="17" cy="5" r="2"/><path d="M17 7.5V14l-2 6.5M17 14l2 6.5M17 9.5l-4 2"/><path d="M11 11.5H3.5M6.5 8.5l-3 3 3 3"/>`,
   heal: `<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>`,
+  // v10: the Glyph Shield: a ringed eight-point star (two squares), a hand-drawn glyph, ours.
+  glyph: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M7 7h10v10H7z"/><path d="M12 4.9 19.1 12 12 19.1 4.9 12z"/>`,
   ammo: `<path d="M7 20V9.5a2 2 0 0 1 4 0V20M13 20V9.5a2 2 0 0 1 4 0V20M5.5 20h13M7 12h4M13 12h4"/>`,
   gun: `<path d="M3.5 9h15l1.5 2h-4v2.5h-3.5l-1 4.5H8l1-4.5H6.5L5.5 11H3.5z"/>`,
   // v4 guns: a reticle (fire), a sight (aim down sights), a magazine going in (reload).

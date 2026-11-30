@@ -239,7 +239,15 @@ interface Slot {
   pillar: Mesh;
   /** The last frame's time, for the one-shot bursts. */
   last: number;
+  /** How long it lasts (the concept's own unless the cast said). */
+  life: number;
+  /** Seconds before it starts drawing (the shield waits for the gesture). */
+  delay: number;
+  /** A disc that goes with a body (the shield): where it is now, or false when the body's gone. */
+  follow: ((out: { x: number; y: number; z: number; yaw: number }) => boolean) | null;
 }
+
+const _at = { x: 0, y: 0, z: 0, yaw: 0 };
 
 interface Spark {
   p: Vector3;
@@ -270,6 +278,8 @@ export class Glyphs {
   private arrowOn = 0;
   private arrowT = 0;
   private readonly fwd = new Vector3();
+  /** Frames left of the warm-up (every material drawn once, invisibly, so the first real cast doesn't stall). */
+  private warm = 2;
 
   constructor(
     private readonly tier: Tier,
@@ -291,7 +301,7 @@ export class Glyphs {
         m.frustumCulled = false;
         m.renderOrder = 4;
       }
-      this.slots.push({ kind: 1, at: 0, x: 0, y: 0, z: 0, size: 1, stand: null, floor, disc, orbits, pillar, last: 0 });
+      this.slots.push({ kind: 1, at: 0, x: 0, y: 0, z: 0, size: 1, stand: null, floor, disc, orbits, pillar, last: 0, life: 1, delay: 0, follow: null });
     }
 
     // Sparks: one instanced draw for all of them.
@@ -325,6 +335,16 @@ export class Glyphs {
     this.arrowMesh.renderOrder = 4;
     this.arrowMesh.visible = false;
     this.group.add(this.arrowMesh);
+
+    // Warm-up: one of each material in the scene for the first frames, faded to nothing (the shaders compile while
+    // the match loads, not mid-fight: the glyph's took ~1.5 s on a laptop).
+    const w = this.slots[0];
+    for (const m of [w.floor, w.disc, w.pillar, ...w.orbits]) {
+      ((m.material as ShaderMaterial).uniforms.uFade as { value: number }).value = 0;
+      this.group.add(m);
+    }
+    this.sparkMesh.visible = true;
+    this.arrowMesh.visible = true;
   }
 
   /** How many glyphs are showing (tests, the dev page). */
@@ -336,13 +356,22 @@ export class Glyphs {
    * Cast a glyph at (x, y, z): on the ground, or standing (`stand`: the yaw it faces, its centre at y). `scale`
    * multiplies the concept's size.
    */
-  cast(kind: GlyphKind, x: number, y: number, z: number, o: { stand?: number; scale?: number } = {}): void {
+  cast(
+    kind: GlyphKind,
+    x: number,
+    y: number,
+    z: number,
+    o: { stand?: number; scale?: number; life?: number; delay?: number; follow?: Slot["follow"] } = {},
+  ): void {
     if (this.live.length >= MAX) this.retire(this.live[0]);
     const s = this.slots.find((k) => !this.live.includes(k))!;
     const K_ = KIND[kind];
     s.kind = kind;
     s.at = this.time;
     s.last = 0;
+    s.delay = o.delay ?? 0;
+    s.life = (o.life ?? K_.life) + s.delay;
+    s.follow = o.follow ?? null;
     s.x = x;
     s.y = y;
     s.z = z;
@@ -424,18 +453,31 @@ export class Glyphs {
   /** Every frame. */
   update(dt: number): void {
     this.time += dt;
+    if (this.warm > 0 && --this.warm === 0) {
+      const w = this.slots[0];
+      if (!this.live.includes(w)) for (const m of [w.floor, w.disc, w.pillar, ...w.orbits]) m.removeFromParent();
+    }
     const t = this.time;
     // One flicker shared by every glyph, stepped 24 times a second like a real arc.
     const q = Math.floor(t * 24);
     this.flicker = 0.75 + 0.5 * (((((Math.sin(q * 12.9898) * 43758.5453) % 1) + 1) % 1));
     for (let i = this.live.length - 1; i >= 0; i--) {
       const s = this.live[i];
-      const age = t - s.at;
-      const life = KIND[s.kind].life;
-      if (age >= life) {
+      const age = t - s.at - s.delay;
+      const life = s.life - s.delay;
+      if (age >= life || (s.follow && !s.follow(_at))) {
         this.retire(s);
         continue;
       }
+      if (s.follow) {
+        s.x = _at.x;
+        s.y = _at.y;
+        s.z = _at.z;
+        s.stand = _at.yaw;
+        s.disc.position.set(_at.x, _at.y, _at.z);
+        s.disc.rotation.set(0, _at.yaw, 0);
+      }
+      s.disc.visible = age > 0;
       const fade = Math.min(1, (life - age) / FADE);
       const fu = (s.floor.material as ShaderMaterial).uniforms;
       fu.uT.value = age;
@@ -456,7 +498,7 @@ export class Glyphs {
         u.uT.value = age;
         u.uFade.value = fade;
       }
-      this.emitFor(s, age, dt);
+      if (age > 0) this.emitFor(s, age, dt);
       s.last = age;
     }
     this.stepSparks(dt);
@@ -526,11 +568,16 @@ export class Glyphs {
         const an = (k / 24) * 6.283;
         this.emit(s.x + Math.cos(an) * 0.4, y, s.z + Math.sin(an) * 0.4, Math.ceil(6 * share), 4, 2.5, tint, s.y, { x: Math.cos(an), y: 0.2, z: Math.sin(an) });
       }
-    if (P >= 0.6 && age < KIND[s.kind].life - FADE && Math.random() < dt * (s.kind === 4 ? 9 : s.kind === 2 ? 2 : 5) * share) {
+    if (P >= 0.6 && age < s.life - s.delay - FADE && Math.random() < dt * (s.kind === 4 ? 9 : s.kind === 2 ? 2 : 5) * share) {
       const an = Math.random() * 6.283;
       const rr = (Math.random() < 0.6 ? 1 : 0.7) * R;
       this.emit(s.x + Math.cos(an) * rr, y, s.z + Math.sin(an) * rr, 8 + ((Math.random() * 10) | 0), 2.4, 1.6, tint, s.y);
     }
+  }
+
+  /** A burst of sparks where something struck (a bullet on the shield). */
+  burst(x: number, y: number, z: number, kind: GlyphKind = 1): void {
+    this.emit(x, y, z, this.tier === 0 ? 8 : 16, 3, 1.5, KIND[kind].spark, y - 1.5);
   }
 
   private emit(x: number, y: number, z: number, n: number, speed: number, up: number, tint: [number, number, number], floor: number, dir?: { x: number; y: number; z: number }): void {

@@ -67,6 +67,7 @@ const STILL: ReadonlySet<Look> = new Set<Look>(["big-bag", "med-kit", "bundle", 
  */
 const GLOW: Partial<Record<ItemId, readonly [number, number, number]>> = {
   "smoke-pot": [0.8, 0.86, 0.95],
+  "glyph-shield": [1.45, 0.95, 0.3],
   "decoy-flag": [1.45, 0.55, 0.1],
   "talking-drum": [0.12, 0.95, 1.45],
   "aso-ebi": [0.9, 0.3, 1.45],
