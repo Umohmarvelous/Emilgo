@@ -33,8 +33,19 @@ if (process.argv[1]?.endsWith("jbw-seg.ts")) {
       const { comp, size } = pieces(P.length / 3, I);
       const main = [...size].sort((a, b) => b[1] - a[1])[0][0];
       let n = 0;
-      for (let i = 0; i < comp.length; i++) if (comp[i] !== main) { lab[i] = bead; n++; }
-      console.log(`armbead: ${size.size - 1} loose pieces, ${n} verts`);
+      // the beads are ~180 vertices each; smaller loose pieces are specks: they take the nearest body part
+      const big = new Set([...size].filter(([c, t]) => c !== main && t > 150).map(([c]) => c));
+      const speck: number[] = [];
+      for (let i = 0; i < comp.length; i++) if (comp[i] !== main) { if (big.has(comp[i])) { lab[i] = bead; n++; } else speck.push(i); }
+      for (const i of speck) {
+        let bd = Infinity, bl = 0;
+        for (let k = 0; k < comp.length; k++) if (comp[k] === main) {
+          const d = (P[k * 3] - P[i * 3]) ** 2 + (P[k * 3 + 1] - P[i * 3 + 1]) ** 2 + (P[k * 3 + 2] - P[i * 3 + 2]) ** 2;
+          if (d < bd) { bd = d; bl = lab[k]; }
+        }
+        lab[i] = bl;
+      }
+      console.log(`armbead: ${big.size} beads, ${n} verts; ${speck.length} speck verts relabelled`);
     }
     out.labels = parts.labels; out.lab = b64(lab);
     writeFileSync("dev/operator/out/jbw-seg-lab.json", JSON.stringify({ labels: parts.labels, lab: b64(lab) }));
