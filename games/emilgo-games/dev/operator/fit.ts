@@ -53,7 +53,7 @@ if (rigLod) {
   if (j.lab) {
     // the parts (tools/operator/seg.ts): one colour each, unreached black
     const lab = new Uint8Array(dec(j.lab)), col = new Float32Array(lab.length * 3), C = new Color();
-    const PAL = [0xa0705a, 0xf0c8a8, 0x2b2b8b, 0xffd700, 0xff2d55, 0x34c759, 0xff9500, 0x8b0000, 0xe8e0c8, 0x0a84ff, 0xaf52de, 0xffffff, 0x556b2f, 0x9aa5b1, 0x000000, 0x00c7be];
+    const PAL = [0xa0705a, 0xf0c8a8, 0x2b2b8b, 0xffd700, 0xff2d55, 0x34c759, 0xff9500, 0x8b0000, 0xe8e0c8, 0x0a84ff, 0xaf52de, 0xffffff, 0x556b2f, 0x9aa5b1, 0x000000, 0x00c7be, 0x7fff00, 0xff00ff, 0x00ffff, 0x804000];
     for (let i = 0; i < lab.length; i++) { if (lab[i] === 255) C.setRGB(0, 0, 0); else C.setHex(PAL[lab[i] % PAL.length]); col.set([C.r, C.g, C.b], i * 3); }
     g.setAttribute("color", new BufferAttribute(col, 3));
   }
