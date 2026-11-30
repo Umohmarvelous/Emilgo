@@ -1,6 +1,7 @@
-// Dev only: inspect / clean the owner's Sketchfab model ("African Archer Girl" by kmkrtchyan70,
-// CC BY 4.0). Flattens the scene, welds, splits into connected pieces.
-//   tsx tools/operator/archer.ts <in.glb> [out.json]
+// Dev only: inspect / clean the owner's Sketchfab models ("African Archer Girl" and "Jungle Beaded
+// Warrior" by kmkrtchyan70, CC BY 4.0). Flattens the scene, welds, splits into connected pieces,
+// cuts what MASK names (the archer's bow), writes the detail levels as <MODEL>-<level>.
+//   MODEL=archer|warrior tsx tools/operator/archer.ts <in.glb> [levels] [outDir]
 import { NodeIO } from "@gltf-transform/core";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fillHole } from "./fill";
@@ -194,8 +195,11 @@ for (let t = 0; t < tri.length; t += 3) {
   (g >= 2 ? cutT : keepT).push(tri[t], tri[t + 1], tri[t + 2]);
 }
 console.log(`slivers cut: ${slivers}`);
-// drop what the cut leaves floating (stubs smaller than 1% of the body)
+// drop what the cut leaves floating (stubs smaller than 1% of the body) — only pieces the cut split
+// off: a bead or a charm that was its own piece in the sculpt stays, however small
 {
+  const srcTris = new Map<number, number>();
+  for (let t = 0; t < tri.length; t += 3) srcTris.set(find(tri[t]), (srcTris.get(find(tri[t])) ?? 0) + 1);
   const par2 = new Int32Array(wp.length / 3).map((_, i) => i);
   const f2 = (x: number): number => { let r = x; while (par2[r] !== r) r = par2[r]; while (par2[x] !== r) { const n = par2[x]; par2[x] = r; x = n; } return r; };
   for (let t = 0; t < keepT.length; t += 3) { const a = f2(keepT[t]); par2[f2(keepT[t + 1])] = a; par2[f2(keepT[t + 2])] = a; }
@@ -203,7 +207,10 @@ console.log(`slivers cut: ${slivers}`);
   for (let t = 0; t < keepT.length; t += 3) cnt.set(f2(keepT[t]), (cnt.get(f2(keepT[t])) ?? 0) + 1);
   let big = 0; for (const v of cnt.values()) big = Math.max(big, v);
   const k2: number[] = [];
-  for (let t = 0; t < keepT.length; t += 3) (cnt.get(f2(keepT[t]))! > big * 0.01 ? k2 : cutT).push(keepT[t], keepT[t + 1], keepT[t + 2]);
+  for (let t = 0; t < keepT.length; t += 3) {
+    const whole = cnt.get(f2(keepT[t]))! === srcTris.get(find(keepT[t]));
+    (whole || cnt.get(f2(keepT[t]))! > big * 0.01 ? k2 : cutT).push(keepT[t], keepT[t + 1], keepT[t + 2]);
+  }
   keepT.length = 0; for (const x of k2) keepT.push(x);
 }
 // trim the cut's sawtooth: triangles left hanging by two rim edges, a few rounds, near the cut only
@@ -317,14 +324,15 @@ async function glb(m: { P: Float32Array; I: Uint32Array; N: Float32Array }, path
   writeFileSync(path, bin);
   return bin.byteLength;
 }
+const NAME = process.env.MODEL ?? "archer";
 const levels: [string, number][] = (process.argv[3] ?? "full:0,hero:120000,lod0:30000,lod1:12000").split(",").map((x) => { const [n, t] = x.split(":"); return [n, Number(t)]; });
 const outDir = process.argv[4] ?? "dev/operator/out";
 const rows: string[] = [];
 for (const [name, target] of levels) {
   const T = target && target * 3 < keepT.length ? MeshoptSimplifier.simplify(new Uint32Array(keepT), new Float32Array(wp), 3, target * 3, 0.02, [])[0] : new Uint32Array(keepT);
   const m = compact(T);
-  const bytes = await glb(m, `${outDir}/archer-${name}.glb`);
-  if (name !== "full") writeFileSync(`${outDir}/archer-${name}.json`, JSON.stringify({ pos: Buffer.from(m.P.buffer).toString("base64"), idx: Buffer.from(m.I.buffer).toString("base64"), nrm: Buffer.from(new Int8Array(Array.from(m.N, (x) => Math.round(x * 127))).buffer).toString("base64") }));
+  const bytes = await glb(m, `${outDir}/${NAME}-${name}.glb`);
+  if (name !== "full") writeFileSync(`${outDir}/${NAME}-${name}.json`, JSON.stringify({ pos: Buffer.from(m.P.buffer).toString("base64"), idx: Buffer.from(m.I.buffer).toString("base64"), nrm: Buffer.from(new Int8Array(Array.from(m.N, (x) => Math.round(x * 127))).buffer).toString("base64") }));
   rows.push(`${name.padEnd(5)} ${String(m.I.length / 3).padStart(8)} tris  ${String(m.P.length / 3).padStart(7)} verts  glb ${(bytes / 1e6).toFixed(2)} MB`);
 }
 // the red check preview
@@ -335,7 +343,7 @@ for (const [name, target] of levels) {
     for (let i = 1; i < m.P.length; i += 3) m.P[i] -= 0.95;
     return { pos: Buffer.from(m.P.buffer).toString("base64"), idx: Buffer.from(m.I.buffer).toString("base64") };
   };
-  writeFileSync(`${outDir}/archer-preview.json`, JSON.stringify({ ...lite(keepT, 150000), cut: lite(cutT, 40000) }));
+  writeFileSync(`${outDir}/${NAME}-preview.json`, JSON.stringify({ ...lite(keepT, 150000), cut: lite(cutT, 40000) }));
 }
-console.log(`original: 1189844 tris, 32.29 MB (Sketchfab glb)\nremoved: ${cutT.length / 3} tris (bow, string, arrow, quiver + arrows, hip arrows)\n` + rows.join("\n"));
+console.log(`${NAME}: removed ${cutT.length / 3} tris\n` + rows.join("\n"));
 void readFileSync;

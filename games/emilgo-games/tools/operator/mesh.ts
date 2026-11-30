@@ -1,5 +1,6 @@
-// Dev only: the archer meshes as plain arrays (ground frame, metres: the same frame as archer-*.json).
+// Dev only: the operator meshes as plain arrays (ground frame, metres: the same frame as <MODEL>-*.json).
 //   loadLod("full") reads the full-detail glb (meshopt, quantised), the others their JSON.
+//   MODEL (env) picks the model: archer (default) or warrior.
 import { readFileSync } from "node:fs";
 import { NodeIO } from "@gltf-transform/core";
 import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/extensions";
@@ -9,9 +10,11 @@ import { MeshBVH } from "three-mesh-bvh";
 
 export interface RawMesh { P: Float32Array; I: Uint32Array }
 
+export const MODEL = process.env.MODEL ?? "archer";
+
 export async function loadLod(lod: string): Promise<RawMesh> {
   if (lod !== "full") {
-    const j = JSON.parse(readFileSync(`dev/operator/out/archer-${lod}.json`, "utf8"));
+    const j = JSON.parse(readFileSync(`dev/operator/out/${MODEL}-${lod}.json`, "utf8"));
     return {
       P: new Float32Array(Uint8Array.from(Buffer.from(j.pos, "base64")).buffer),
       I: new Uint32Array(Uint8Array.from(Buffer.from(j.idx, "base64")).buffer),
@@ -21,7 +24,7 @@ export async function loadLod(lod: string): Promise<RawMesh> {
   const doc = await new NodeIO()
     .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization])
     .registerDependencies({ "meshopt.decoder": MeshoptDecoder })
-    .read("dev/operator/out/archer-full.glb");
+    .read(`dev/operator/out/${MODEL}-full.glb`);
   const node = doc.getRoot().listNodes().find((n) => n.getMesh())!;
   const M = node.getWorldMatrix();
   const prim = node.getMesh()!.listPrimitives()[0];
