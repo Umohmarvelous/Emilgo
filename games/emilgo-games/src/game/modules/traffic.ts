@@ -39,7 +39,8 @@ export class TrafficModule implements RuleModule {
 
   init(m: Match): void {
     const roads = m.world.roads ?? [];
-    if (m.world.arena || !roads.length) return;
+    // v11: the danfo sweeping the main road is the city's (none on the Africa world, the one with regions).
+    if (m.world.arena || !roads.length || m.world.regions) return;
     let best = roads[0];
     for (const r of roads) if (Math.hypot(r.x1 - r.x0, r.z1 - r.z0) > Math.hypot(best.x1 - best.x0, best.z1 - best.z0)) best = r;
     this.road = best;

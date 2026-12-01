@@ -69,7 +69,9 @@ export class VehiclesModule implements RuleModule {
   init(m: Match): void {
     this.used = new Array(m.world.fuel?.length ?? 0).fill(false);
     this.rng = m.rng("vehicles");
-    if (m.mirror) return;
+    // v11 (the owner: "the old assets from the old map"): the city's danfo, keke and tokunbo stay in the city; none on
+    // the Africa world (the one with regions).
+    if (m.mirror || m.world.regions) return;
     // One, or two with eight or more people, parked far from the middle of the starts.
     const n = m.contestants.length >= 8 ? this.count[1] : this.count[0];
     const from = m.world.arena ? [[m.world.arena.x, m.world.arena.z] as const] : m.world.spawns;
