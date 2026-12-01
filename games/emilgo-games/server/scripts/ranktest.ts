@@ -15,7 +15,6 @@
 
 import { allowedLook, toWireLook } from "../../src/shop/catalog";
 import { cleanBought, KIT, rewardsBetween, wornAllowed, wornFrom, wornToWire } from "../../src/shop/kit";
-import { divisionStart } from "../../src/rank/ladder";
 import { cleanLook } from "../../src/world/human/wardrobe";
 import { HOODIE_DESIGNS } from "../../src/world/human/wardrobe";
 import { divisionIndex } from "../../src/content/validate";

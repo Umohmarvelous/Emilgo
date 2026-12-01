@@ -133,16 +133,30 @@ async function main(): Promise<void> {
   check((await apiGet(`/purchases/${badge.json.purchaseId}`)).status === "delivered", "…and marked delivered");
   void pack;
 
+  // 1 Dec 2026, evening: what replaced the hoodies: ÀṢẸ (the warrior operator) and the colourways
+  console.log("\nthe operator and a colourway (1 Dec 2026):");
+  const ashe = await buy(a, "op_ashe");
+  check(ashe.status === 200, "A pays for ÀṢẸ, the Last Agojie (test sheet, ₦2,500)");
+  const c8 = await claim(a, ashe.json.purchaseId);
+  check(c8.status === 200 && c8.json.owned?.filter((x) => x === "op_ashe").length === 1, "claim → op_ashe owned (exactly once)");
+  check((await apiGet(`/purchases/${ashe.json.purchaseId}`)).status === "delivered", "…and marked delivered");
+  const obs = await buy(a, "way_obsidian");
+  const c9 = await claim(a, obs.json.purchaseId);
+  check(c9.status === 200 && !!c9.json.owned?.includes("way_obsidian"), "claim → the Obsidian Gold colourway owned");
+  check((await buy(a, "op_ashe")).json.error === "owned", "ÀṢẸ can't be bought twice");
+  const o2 = await owned(a.session);
+
   console.log("\nonline: looks, tickets, emote pack, gold names:");
-  const ticketA = o1.json.ticket!;
+  const ticketA = o2.json.ticket!;
   const ca = client("Ada");
   const cb = client("Bayo");
   await Promise.all([ca.opened, cb.opened]);
   // A owns the Gold hoodie, not the Ankara design (nor the Midnight hoodie: refunded).
-  ca.send({ t: "look", ticket: ticketA, look: { hd: GOLD, ds: "ankara", o: "outfit_gold", x: ["fila"], b: 1 } });
-  // B has nothing — and tries to wear gold with a forged ticket.
-  cb.send({ t: "look", ticket: ticketA.slice(0, -4) + "AAAA", look: { hd: GOLD, o: "outfit_gold", b: 1 } });
-  ca.send({ t: "create", size: 2 });
+  // (and, from 1 Dec, ÀṢẸ in her fifth evolution and Ọya's core, in Obsidian Gold: all bought or earned)
+  ca.send({ t: "look", ticket: ticketA, look: { hd: GOLD, ds: "ankara", o: "outfit_gold", x: ["fila"], b: 1, g: "f", my: 5, co: 2, fg: "...obsidian." } });
+  // B has nothing — and tries to wear gold, ÀṢẸ and Blood Moon with a forged ticket.
+  cb.send({ t: "look", ticket: ticketA.slice(0, -4) + "AAAA", look: { hd: GOLD, o: "outfit_gold", b: 1, g: "f", fg: "...bloodmoon." } });
+  ca.send({ t: "create", size: 2, m: "treasure-hunt" });
   const room = (await ca.waitFor((m) => m.t === "room" && !!m.room.code)) as Extract<ServerMsg, { t: "room" }> | null;
   cb.send({ t: "join", code: room!.room.code });
   await sleep(400);
@@ -161,6 +175,8 @@ async function main(): Promise<void> {
   check(ra?.look?.hd === GOLD && ra.look.o === "outfit_gold" && ra.look.b === 1, "round roster: A in the Gold hoodie, gold name");
   check(ra?.look?.ds !== "ankara" && !ra?.look?.x?.includes("fila"), "…but not the Ankara design or a cap (never bought)");
   check(rb?.look?.hd !== GOLD && (!rb?.look?.o || rb.look.o === "street") && !rb?.look?.b, "round roster: B plain, whatever B claimed");
+  check(ra?.look?.g === "f" && ra.look.my === 5 && ra.look.co === 2 && ra.look.fg === "...obsidian.", "round roster: A as ÀṢẸ, fifth evolution, Ọya's core, Obsidian Gold");
+  check(rb?.look?.g === "m" && !rb?.look?.fg, "round roster: B as the Black Spider, no Blood Moon (never bought)");
   await sleep(4000); // into the round
   cb.send({ t: "emote", e: "zanku" });
   await sleep(1600);
