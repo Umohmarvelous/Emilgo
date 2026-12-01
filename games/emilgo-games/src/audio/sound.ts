@@ -1397,6 +1397,13 @@ export class Sound {
     this.noise(t, 0.12, { gain: 0.05, freq: 2400, type: "bandpass" });
   }
 
+  /** v10 (row 15): a body crumbling to dust: a dry, falling hiss of grains. */
+  dustSnap(): void {
+    const t = this.now;
+    this.noise(t, 1.4, { gain: 0.05, freq: 2600, type: "bandpass" });
+    for (let k = 0; k < 10; k++) this.noise(t + 0.08 + k * 0.09, 0.04, { gain: 0.035, freq: 5200 - k * 250, type: "bandpass" });
+  }
+
   /** v5: each item used has its own sound. */
   useItem(kind: string): void {
     const t = this.now;

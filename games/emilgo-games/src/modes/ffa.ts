@@ -351,6 +351,8 @@ export class FfaMode implements GameMode {
         return s !== "puddle" && s !== "metal";
       },
       ...(terrain ? { groundAt: (x: number, z: number) => terrain.at(x, z) } : {}),
+      // v10: the dust-snap waits while a kill cam is coming or playing (it borrows the bodies).
+      holdSnaps: () => this.killCam?.busy ?? false,
     });
     this.view = new FfaView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index, layer: h.ui, places: world.layout.landmarks });
     // v6 max (3.11): text chat in an online match (the room's chat: the server cleans every line).

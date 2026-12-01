@@ -33,6 +33,10 @@ import { glowOf, ItemsView, type ItemsState } from "./items";
 import { PickupFx, styleOf } from "./pickupFx";
 import { SkyLaser } from "./skyLaser";
 import { ZoneWall } from "./zone";
+import { DustSnap } from "./dustSnap";
+import { FALL_TIME } from "./human/ragdoll";
+import { HOODIE_COLORS } from "./human/wardrobe";
+import { Color } from "three";
 import type { VehiclesModule } from "../game/modules/vehicles";
 
 /** The compass shows the nearest thing within this distance, metres. */
@@ -53,6 +57,8 @@ export interface MatchSceneOptions {
   printsAt?: (x: number, z: number, feet: number) => boolean;
   /** v10: the ground's height (the glyphs and their arrows lie on it). */
   groundAt?: (x: number, z: number) => number;
+  /** v10 (row 15): hold the dust-snaps a while (a kill cam is coming or playing: it borrows the bodies). */
+  holdSnaps?: () => boolean;
 }
 
 /** v10: glyphs further than this from the camera aren't cast (nobody would see them). */
@@ -67,6 +73,9 @@ function shieldAt(c: { x: number; z: number; h: number; y: number; heading: numb
 }
 const _disc = { x: 0, y: 0, z: 0, yaw: 0 };
 
+const _cloth = new Color();
+const near0 = (dx: number, dz: number) => Math.hypot(dx, dz);
+
 export class MatchScene {
   readonly group = new Group();
   readonly laser: SkyLaser;
@@ -77,6 +86,9 @@ export class MatchScene {
   readonly pickFx: PickupFx;
   /** v10 (row 2): the glyph reveals and the guide arrows. */
   readonly glyphs: Glyphs;
+  /** v10 (row 15): the dust-snap: bodies out crumble once fallen; who's waiting for it (index → seconds left). */
+  private readonly dust: DustSnap;
+  private readonly snaps = new Map<number, number>();
   /** v10 (row 5): the big world's dust edge (made on the first frame, when the world's bounds are known). */
   private veil: EdgeVeil | null = null;
   private veilChecked = false;
@@ -98,6 +110,7 @@ export class MatchScene {
     this.prints = new Footprints(o.ground);
     this.pickFx = new PickupFx(o.tier);
     this.glyphs = new Glyphs(o.tier, o.groundAt);
+    this.dust = new DustSnap(o.tier);
     // v8 (B6): the orbit's absorption pose, once the scoop is done (standing still only: a running body keeps its
     // stride); the fire skin through the suit's cracks.
     this.pickFx.onAbsorb = (who) => {
@@ -106,7 +119,7 @@ export class MatchScene {
     };
     this.pickFx.onSkin = (who, a, rgb, time) => o.crowd.setFx(who, 0, 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, a, time);
     // v5: no footprints (the owner: "remove foot prints that traces any player"). `prints` stays for its callers' wipes.
-    this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group, this.glyphs.group);
+    this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group, this.glyphs.group, this.dust.points);
     this.laser.setViewport(innerHeight);
     // Everyone alive wears their backpack.
     o.crowd.setPacks(true);
@@ -141,6 +154,8 @@ export class MatchScene {
             this.o.sound?.skyHit(near(e.x, e.z, 150));
           } else this.o.crowd.kill(c.index, c, c.x - Math.sin(c.heading), c.z - Math.cos(c.heading));
           this.beams.delete(e.id);
+          // v10: once fallen, to dust.
+          this.snaps.set(c.index, FALL_TIME + 0.55);
           // The backpack drops as a loot bag (or empty, stays behind): it's off the back.
           this.o.crowd.setPack(c.index, false);
           if (c === me) {
@@ -152,6 +167,8 @@ export class MatchScene {
         case "respawn": {
           const c = m.get(e.id);
           if (!c) break;
+          this.snaps.delete(c.index);
+          this.o.crowd.setHidden(c.index, false);
           this.o.crowd.revive(c.index);
           this.o.crowd.setPack(c.index, true);
           // v10: every drop-in lands on the Ancestral war-circle.
@@ -278,6 +295,32 @@ export class MatchScene {
    * distance — the nearest thing wins the interact prompt, as on the server;
    * and the objective line).
    */
+  /** Bodies gone to dust (shown again when the scene goes). */
+  private readonly snapped = new Set<number>();
+
+  /** v10: the dust-snaps due: the body hidden, its dust let go (near enough to see; far off it just goes). */
+  private snapStep(dt: number, m: Match, cam: Vector3): void {
+    this.dust.update(dt);
+    if (!this.snaps.size || this.o.holdSnaps?.()) return;
+    for (const [i, left] of this.snaps) {
+      if (left - dt > 0) {
+        this.snaps.set(i, left - dt);
+        continue;
+      }
+      this.snaps.delete(i);
+      const c = m.contestants[i];
+      if (!c || c.status === "alive") continue;
+      const h = this.o.crowd.human(i);
+      if (h && h.mesh.visible && Math.hypot(c.x - cam.x, c.z - cam.z) < 120) {
+        h.mesh.updateMatrixWorld(true);
+        this.dust.snap(h.bones, _cloth.set(HOODIE_COLORS[h.look.hoodie]?.hex ?? "#5a5048"));
+        if (near0(c.x - cam.x, c.z - cam.z) < 60) this.o.sound?.dustSnap();
+      }
+      this.o.crowd.setHidden(i, true);
+      this.snapped.add(i);
+    }
+  }
+
   update(dt: number, m: Match, cam: Vector3, marks: MapMark[], extra?: { target: (NonNullable<PlayHudState["target"]> & { d: number }) | null; objective: string; car?: PlayHudState["car"]; smoke?: boolean }): { pin: ItemPin | null } {
     this.lastMatch = m;
     const zone = m.module<ZoneModule>("zone");
@@ -329,6 +372,7 @@ export class MatchScene {
       this.glyphs.arrows(back ? me : null, back);
     }
     this.glyphs.update(dt);
+    this.snapStep(dt, m, cam);
 
     // ── The zone on the HUD ──
     let zoneHud: PlayHudState["zone"] = null;
@@ -434,6 +478,8 @@ export class MatchScene {
   dispose(): void {
     this.veil?.dispose();
     this.glyphs.dispose();
+    this.dust.dispose();
+    for (const i of this.snapped) this.o.crowd.setHidden(i, false);
     this.laser.dispose();
     this.wall.dispose();
     this.items.dispose();
