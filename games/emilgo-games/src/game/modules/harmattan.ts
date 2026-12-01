@@ -25,7 +25,8 @@ export class HarmattanModule implements RuleModule {
   readonly storms: Storm[] = [];
 
   init(m: Match): void {
-    if (m.world.arena) return;
+    // v11 (the owner: "remove that storm"): none on the Africa world (the one with regions); the city keeps its own.
+    if (m.world.arena || m.world.regions) return;
     const time = m.settings.time;
     const span = time - 2 * HARMATTAN.margin - HARMATTAN.long;
     if (span <= 0) return;

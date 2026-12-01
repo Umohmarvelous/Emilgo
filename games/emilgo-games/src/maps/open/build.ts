@@ -16,7 +16,6 @@ import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
 import { moonDir, nightSky } from "../../world/nightSky";
 import { Lightning } from "../../world/lightning";
-import { DustDevils } from "../../world/dustDevils";
 import { paintSatellite } from "./satellite";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
@@ -1293,10 +1292,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   }
   // v10 (row 15): the night's far-off storm (its bolt, the sky's flash, the land lit a moment, the thunder later).
   const lightning = africaNight ? new Lightning(view) : null;
-  // v10 (row 16): dust devils over the Sahara and the Sahel by day.
-  const devils = L.props?.length && L.terrain && !night ? new DustDevils(spec.tier, (x, z) => L.terrain!.at(x, z), new Color(0xd6c0a0), view) : null;
-  if (devils) group.add(devils.points);
-  if (devils && import.meta.env.DEV) (window as unknown as { __devils: DustDevils }).__devils = devils;
   if (lightning && import.meta.env.DEV) (window as unknown as { __lightning: Lightning }).__lightning = lightning;
   if (africaNight) {
     for (const c of sky.group.children) c.visible = false;
@@ -1760,7 +1755,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       uTime.value += dt;
       windStep(dt);
       sky.update(dt, cam);
-      devils?.update(dt, cam);
       if (lightning) {
         lightning.update(dt, cam);
         hemi.intensity = hemiBase + lightning.light * 1.6;
@@ -1807,7 +1801,6 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     },
     dispose() {
       lightning?.dispose();
-      devils?.dispose();
       grass?.dispose();
       props?.dispose();
       sky.dispose();

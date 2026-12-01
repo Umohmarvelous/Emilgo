@@ -5,8 +5,12 @@
 // (beyond the haze you have the map) and right up close (walking through it
 // shouldn't blind you). Outside it, the screen's own tint and the heartbeat
 // say where you are (ui/play.ts).
+//
+// v11 (the owner: "the old zone"): on the hills of the Africa world the curtain stood on sea level and sank into
+// them; given the ground (`groundAt`), every column of the curtain stands on the ground under it, so it climbs and
+// dips with the land. Its columns are worked out again only while the circle moves.
 
-import { AdditiveBlending, Color, CylinderGeometry, DoubleSide, Mesh, RepeatWrapping, ShaderMaterial } from "three";
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Mesh, RepeatWrapping, ShaderMaterial } from "three";
 
 import type { Circle } from "../game/modules/zone";
 import { canvasTexture, type Painter } from "./tex";
@@ -75,11 +79,39 @@ export class ZoneWall {
   readonly mesh: Mesh;
   private readonly mat: ShaderMaterial;
   private r = -1;
+  private x = Number.NaN;
+  private z = Number.NaN;
+  private readonly segs: number;
+  private readonly pos: BufferAttribute | null = null;
 
-  /** `view`: the tier's view distance (the curtain fades out before the haze). */
-  constructor(view: number, segments = 96) {
-    const geo = new CylinderGeometry(1, 1, 1, segments, 1, true);
-    geo.translate(0, 0.5, 0);
+  /**
+   * `view`: the tier's view distance (the curtain fades out before the haze). `groundAt`: the ground's height (the
+   * hills); without it, the flat world's curtain (a cylinder on the ground at 0).
+   */
+  constructor(view: number, segments = 96, private readonly groundAt?: (x: number, z: number) => number) {
+    this.segs = segments;
+    let geo: BufferGeometry;
+    if (groundAt) {
+      // Two rows (foot and top) of segments + 1 columns, placed in the world by set().
+      geo = new BufferGeometry();
+      const n = segments + 1;
+      this.pos = new BufferAttribute(new Float32Array(n * 2 * 3), 3);
+      const uv = new Float32Array(n * 2 * 2);
+      const idx: number[] = [];
+      for (let i = 0; i < n; i++) {
+        uv.set([i / segments, 0, i / segments, 1], i * 4);
+        if (i < segments) {
+          const a = i * 2;
+          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      }
+      geo.setAttribute("position", this.pos);
+      geo.setAttribute("uv", new BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+    } else {
+      geo = new CylinderGeometry(1, 1, 1, segments, 1, true);
+      geo.translate(0, 0.5, 0);
+    }
     const map = heatTexture();
     this.mat = new ShaderMaterial({
       uniforms: {
@@ -112,13 +144,26 @@ export class ZoneWall {
       return;
     }
     this.mesh.visible = true;
-    this.mesh.position.set(c.x, -0.6, c.z);
-    if (c.r !== this.r) {
-      this.r = c.r;
-      this.mesh.scale.set(c.r, HEIGHT, c.r);
-      // One streak picture every 14 m round the circle, however big it is.
-      this.mat.uniforms.around.value = Math.max(1, Math.round((c.r * Math.PI * 2) / 14));
+    if (c.r === this.r && c.x === this.x && c.z === this.z) return;
+    this.r = c.r;
+    this.x = c.x;
+    this.z = c.z;
+    // One streak picture every 14 m round the circle, however big it is.
+    this.mat.uniforms.around.value = Math.max(1, Math.round((c.r * Math.PI * 2) / 14));
+    if (this.pos && this.groundAt) {
+      const p = this.pos.array as Float32Array;
+      for (let i = 0; i <= this.segs; i++) {
+        const a = (i / this.segs) * Math.PI * 2;
+        const x = c.x + Math.sin(a) * c.r;
+        const z = c.z + Math.cos(a) * c.r;
+        const y = this.groundAt(x, z) - 0.6;
+        p.set([x, y, z, x, y + HEIGHT, z], i * 6);
+      }
+      this.pos.needsUpdate = true;
+      return;
     }
+    this.mesh.position.set(c.x, -0.6, c.z);
+    this.mesh.scale.set(c.r, HEIGHT, c.r);
   }
 
   update(dt: number): void {

@@ -106,7 +106,7 @@ export class MatchScene {
   constructor(o: MatchSceneOptions) {
     this.o = o;
     this.laser = new SkyLaser(o.tier);
-    this.wall = new ZoneWall(o.view, o.tier === 0 ? 64 : 96);
+    this.wall = new ZoneWall(o.view, o.tier === 0 ? 64 : 96, o.groundAt);
     this.items = new ItemsView(o.tier);
     this.prints = new Footprints(o.ground);
     this.pickFx = new PickupFx(o.tier);

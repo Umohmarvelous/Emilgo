@@ -22,6 +22,7 @@
 //                                        the total time under each function called from fnName
 //   {"offline": true}                    (drop the network, or bring it back with false)
 //   {"net": [kbps, rttMs]}               (throttle the network from here on; [0, 0] lifts it)
+//   {"cpu": rate}                        (throttle the CPU from here on: 4 = a mid phone, 1 lifts it)
 
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -117,6 +118,7 @@ async function main() {
   await send("Page.navigate", { url });
 
   for (const s of steps) {
+    if (s.cpu) await send("Emulation.setCPUThrottlingRate", { rate: s.cpu });
     if (s.wait) await sleep(s.wait);
     if (s.until) {
       const start = Date.now();
