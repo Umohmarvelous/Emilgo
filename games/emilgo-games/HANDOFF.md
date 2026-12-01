@@ -1,5 +1,34 @@
 # EMILGO Games: session handoff
 
+> **1 Dec 2026: v10 (LOOTLINE, the Africa world) is built except row 9** ([docs/SPEC-V10.md](../../docs/SPEC-V10.md)).
+> Protocol **26** (bumped once for all of v10). The EMILGO app's copy is rebuilt from a clean `git archive` (22dfa5a).
+> Done: the Africa world (seeded terrain, 30 villages, downloaded trees/rocks/mountains/huts, coast and rivers), the
+> glyph reveals and guide arrows, the Glyph Shield (`wardtest`), the world's edge band (`edgetest`), spiders and their
+> egg sacs (`spidertest`), Sahara night sky + lightning, wind gusts and leaves, the haboob, the CODM-style HUD and
+> satellite map, the grass trio, billboards (61, rural timber + LED towers), the Glyph Portal (`portaltest`; key U),
+> dust-snap eliminations, vultures, dust devils, the heat mirage. Dev page: `dev/open.html?play=1&max=1&idle=1`
+> (`&night=1`, `&storm=1`, `&boards=1`; `window.__lightning`, `window.__devils`, `window.__wind`).
+>
+> **Not done / waiting on the owner:**
+> - **Row 9, the score**: Pixabay refuses scripted downloads and there is no `FREESOUND_TOKEN` in `tools/assets/.env`.
+>   Add a Freesound API token there, or download the Pixabay tracks by hand into `custom-assets/`.
+> - **The hut pick**: replace HM6 (an open stick barn) with HM3 (recommended), HM8, HM2, or mud houses only.
+> - **The egg sacs are shader-drawn** (no downloaded sac model was in the list); say if you want a model found.
+> - **The launch check (row 17)** at 4x CPU throttle, Treasure Hunt practice pinned to Lagos: **Low 19–22 ms a
+>   frame (holds its 30 fps cap)**; **Medium 32–38 ms (22–25 fps), short of 30 fps** on this Mac, which was loaded
+>   (load average 8–20) the whole time, so the readings swing ±5 ms. Fixed on the way (profiled): the downloaded
+>   foliage and the litter drew twice with a shader re-check each frame; the HUD re-laid its controls every frame;
+>   Medium now redraws shadows every other frame. Medium has about 150 draws there. Check it on a real mid-range
+>   phone; if it's short, the next lever is Medium without shadows on the Africa world.
+>
+> **The owner's deploy steps for v10, in order** (nothing here was run: each bills, publishes or needs your keys):
+> 1. **Game server first** (protocol 26): `fly deploy` from `games/emilgo-games`.
+> 2. **The site, straight after**, from this checkout (the baked Africa models in `assets-site/lib/africa/` are
+>    git-ignored): `scripts/deploy-site.sh` (and `BUILD=lagoslife scripts/deploy-site.sh`).
+> 3. **The EMILGO app** ships its new embedded copy with its next build (already committed).
+> 4. **Regenerate the Sketchfab token** in `tools/assets/.env` (it was used for every v10 download).
+>
+
 > **29 Nov 2026: v9 is built: every row of [docs/SPEC-V9.md](../../docs/SPEC-V9.md) is done** (the owner's brief, 23
 > rows lighter → heavier, built without waiting; the launch check, row 18, last). Protocol 25, still unreleased: the
 > server and the site go out together (steps below). Done: the Vatar sandbox fix, drop-in assets
