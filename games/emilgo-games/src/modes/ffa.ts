@@ -12,7 +12,7 @@ import { Vector3 } from "three";
 
 import { RADIO_IDS, RADIO_NAME, type RadioId } from "../audio/radio";
 import { GROWTH, GUN_KINDS, GUNS, HARMATTAN, MOVE, VEHICLES } from "../config";
-import { ITEM_DEFS } from "../content/items";
+import { ITEM_DEFS, portalAct } from "../content/items";
 import { type ModeDef } from "../content/modes";
 import { Rng } from "../core/rng";
 import type { Contestant } from "../game/core/body";
@@ -460,6 +460,20 @@ export class FfaMode implements GameMode {
     this.play.onInteract = (down) => this.interact(down);
     this.play.onUse = (slot) => (this.packAct = ((++this.packN & 511) << 5) | slot);
     this.play.onDrop = (slot) => (this.packAct = ((++this.packN & 511) << 5) | 16 | slot);
+    // v10 (row 15): a Glyph Portal: the full map opens; the region tapped is where it opens (the server checks it).
+    this.play.onPortal = () => {
+      const m = this.src.match;
+      const me = this.src.me;
+      const regions = m.world.regions;
+      const items = m.module<ItemsModule>("items");
+      if (!regions?.length || !me || !items || items.portals[me.index] <= 0 || items.opening[me.index] >= 0) return;
+      h.hud.map.pick(
+        regions.map((r, i) => ({ name: r.name, x: r.x, z: r.z, ok: items.portalOk(m, me, i) })),
+        (i) => {
+          if (i !== null) this.packAct = portalAct(++this.packN, i);
+        },
+      );
+    };
 
     // The controls: Free For All's buttons and keys.
     const c = h.controls;
@@ -862,6 +876,10 @@ export class FfaMode implements GameMode {
         this.endKillCam();
         if (this.endAt < 0) this.endAt = performance.now() + RESULTS_AFTER_MS;
         if (!m.winner) h.hud.pushFeed(t("Time"), "info");
+        break;
+      case "portal":
+        // v10 (row 15): through your own Glyph Portal: the camera there at once (not swept across the world).
+        if (e.id === me.id && e.at === -1) h.rig.follow(true, { x: me.x, z: me.z, y: me.y, stance: me.stance, ground: me.h }, h.rig.yaw, 0.12);
         break;
       case "respawn": {
         // v8 (B9, v7 3.4): a real respawn: the body drops in from the sky, lands in a crouch and rises; your camera

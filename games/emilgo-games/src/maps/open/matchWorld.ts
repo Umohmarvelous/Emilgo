@@ -223,5 +223,7 @@ export function matchWorldOf(layout: OpenLayout, space: Space, map = layout.id):
   const named = [...layout.landmarks.map((l) => ({ id: l.id, x: l.x, z: l.z, r: 18 })), ...layout.areas.map((a) => ({ id: a.id, x: a.x, z: a.z, r: a.r }))];
   // v10: the Africa world's coast (the edge's band runs along it, out in the shallows).
   const coast = layout.sea !== undefined ? coastDistance : undefined;
-  return { space, spawns, places, stash, route: NAIJA_ROUTE, roads, fuel: fuelStands(layout), generators, named, rooms, ...(coast ? { coast } : {}), ...(arena ? { arena } : { zips: zipLines(layout, space), docks: boatDocks(layout, space) }) };
+  // v10 (row 15): a Glyph Portal opens to the Africa world's villages (not on an arena's part of it).
+  const regions = coast && !arena ? layout.areas.map((a) => ({ id: a.id, name: a.name, x: a.x, z: a.z, r: a.r })) : undefined;
+  return { space, spawns, places, stash, route: NAIJA_ROUTE, roads, fuel: fuelStands(layout), generators, named, rooms, ...(regions ? { regions } : {}), ...(coast ? { coast } : {}), ...(arena ? { arena } : { zips: zipLines(layout, space), docks: boatDocks(layout, space) }) };
 }

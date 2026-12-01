@@ -9,6 +9,7 @@
 
 import { gameSize } from "./rotate";
 import { el } from "./dom";
+import { t } from "./i18n";
 
 export interface MapMark {
   x: number;
@@ -59,6 +60,10 @@ export class Minimap {
   print = 0;
   /** Find the Flag: the radio hints, each a circle the flag is somewhere in (the newest drawn strongest). */
   hints: { x: number; z: number; r: number }[] = [];
+  /** v10 (row 15): picking a Glyph Portal's region: the regions (ok: it can open there) and what to call with the pick. */
+  private picking: { regions: readonly { name: string; x: number; z: number; ok: boolean }[]; done: (i: number | null) => void } | null = null;
+  /** The full map's last drawing: world → its canvas pixels. */
+  private readonly bigAt = { x0: 0, z0: 0, k: 1, dpr: 1 };
 
   constructor(parent: HTMLElement) {
     this.root.dataset.ui = "1";
@@ -71,7 +76,29 @@ export class Minimap {
     this.big.append(this.bigCanvas);
     this.bg = this.bigCanvas.getContext("2d")!;
     this.root.addEventListener("click", () => this.expand(true));
-    this.big.addEventListener("click", () => this.expand(false));
+    this.big.addEventListener("click", (e) => {
+      const p = this.picking;
+      if (p) {
+        // A tap on the map: the nearest region it can open to, within a finger's width; anywhere else: never mind.
+        let pick: number | null = null;
+        if (e.target === this.bigCanvas) {
+          const { x0, z0, k, dpr } = this.bigAt;
+          const wx = x0 + (e.offsetX * dpr) / k;
+          const wz = z0 + (e.offsetY * dpr) / k;
+          let best = (34 * dpr) / k;
+          p.regions.forEach((r, i) => {
+            const d = Math.hypot(r.x - wx, r.z - wz);
+            if (r.ok && d < best) {
+              best = d;
+              pick = i;
+            }
+          });
+        }
+        this.picking = null;
+        p.done(pick);
+      }
+      this.expand(false);
+    });
     parent.append(this.big);
     this.setSize("medium");
   }
@@ -87,7 +114,24 @@ export class Minimap {
     this.terrain = t;
   }
 
+  /** v10 (row 15): open the full map to pick a region (a Glyph Portal's far end); `done(null)`: tapped away. */
+  pick(regions: readonly { name: string; x: number; z: number; ok: boolean }[], done: (i: number | null) => void): void {
+    this.picking?.done(null);
+    this.picking = { regions, done };
+    this.at = 0;
+    this.expand(true);
+  }
+
+  get pickingNow(): boolean {
+    return this.picking !== null;
+  }
+
   expand(on: boolean): void {
+    if (!on && this.picking) {
+      const p = this.picking;
+      this.picking = null;
+      p.done(null);
+    }
     this.expanded = on;
     this.big.classList.toggle("visible", on);
   }
@@ -406,6 +450,7 @@ export class Minimap {
     const x0 = t ? t.x0 : -wide / 2;
     const z0 = t ? t.z0 : -span;
     g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
+    Object.assign(this.bigAt, { x0, z0, k, dpr });
     if (t) g.drawImage(t.image, t.x0, t.z0, t.x1 - t.x0, t.z1 - t.z0);
     const r = Math.max(1.4, 3 / k);
     if (this.zone) this.zoneMark(g, { x: x0 + wide / 2, z: z0 + span / 2 }, Math.max(wide, span), 1 / k);
@@ -413,7 +458,10 @@ export class Minimap {
     for (const m of marks) this.mark(g, m, r);
     if (doll) this.dollMark(g, doll, r * 1.8);
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.names.length) {
+    // v10: picking a portal's region: those it can open to are the names (the rest stay unnamed).
+    const names = this.picking ? this.picking.regions.filter((r) => r.ok) : this.names;
+    if (this.picking) this.pickMarks(g, x0, z0, k, dpr);
+    if (names.length) {
       g.font = `600 ${Math.round(10 * dpr)}px Montserrat, sans-serif`;
       g.textAlign = "center";
       g.lineWidth = 3 * dpr;
@@ -422,7 +470,7 @@ export class Minimap {
       // A name that would cover one already written moves below its point, or is left out.
       const used: [number, number, number, number][] = [];
       const lh = 12 * dpr;
-      for (const n of this.names) {
+      for (const n of names) {
         const w2 = g.measureText(n.name).width / 2 + 2 * dpr;
         const x = (n.x - x0) * k;
         for (const y of [(n.z - z0) * k, (n.z - z0) * k + lh, (n.z - z0) * k - lh]) {
@@ -447,5 +495,42 @@ export class Minimap {
       g.fillText(txt, W / 2, 18 * dpr);
     }
     this.arrow(g, (me.x - x0) * k, (me.z - z0) * k, me.heading, Math.max(14 * dpr, r * k * 2.2), me.out);
+    if (this.picking) this.pickBanner(g, dpr, W);
+  }
+
+  /** v10 (row 15): the regions a portal can open to: blue glyph rings, pulsing, named; the rest dimmed; a banner. */
+  private pickMarks(g: CanvasRenderingContext2D, x0: number, z0: number, k: number, dpr: number): void {
+    const p = this.picking!;
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
+    for (const r of p.regions) {
+      const x = (r.x - x0) * k;
+      const y = (r.z - z0) * k;
+      const R = (9 + (r.ok ? 3 * pulse : 0)) * dpr;
+      g.beginPath();
+      g.arc(x, y, R, 0, Math.PI * 2);
+      g.lineWidth = 2.4 * dpr;
+      g.strokeStyle = r.ok ? `rgba(140, 210, 255, ${0.7 + 0.3 * pulse})` : "rgba(150, 150, 150, 0.45)";
+      g.fillStyle = r.ok ? "rgba(70, 130, 255, 0.28)" : "rgba(0, 0, 0, 0.25)";
+      g.fill();
+      g.stroke();
+      if (!r.ok) continue;
+      g.beginPath();
+      g.arc(x, y, R * 0.45, 0, Math.PI * 2);
+      g.fillStyle = "#e9fbff";
+      g.fill();
+    }
+  }
+
+  private pickBanner(g: CanvasRenderingContext2D, dpr: number, W: number): void {
+    g.textAlign = "center";
+    const txt = t("PICK WHERE THE PORTAL OPENS");
+    g.font = `800 ${Math.round(13 * dpr)}px Montserrat, sans-serif`;
+    const tw = g.measureText(txt).width + 28 * dpr;
+    g.fillStyle = "rgba(10, 20, 40, 0.8)";
+    g.fillRect(W / 2 - tw / 2, 8 * dpr, tw, 26 * dpr);
+    g.fillStyle = "#9fd8ff";
+    g.fillRect(W / 2 - tw / 2, 32 * dpr, tw, 2 * dpr);
+    g.fillStyle = "#eaf6ff";
+    g.fillText(txt, W / 2, 26 * dpr);
   }
 }

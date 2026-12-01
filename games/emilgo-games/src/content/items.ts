@@ -22,7 +22,9 @@ export type ItemId =
   // v7 (H8): Fool's Gold.
   | "fools-gold"
   // v10 (row 3): the Glyph Shield.
-  | "glyph-shield";
+  | "glyph-shield"
+  // v10 (row 15): the Glyph Portal.
+  | "glyph-portal";
 
 export type ItemEffect =
   /** Faster for a while: run and sprint × mult. */
@@ -52,7 +54,9 @@ export type ItemEffect =
   /** v7: health back over `s` seconds (`hp` in all); the zone's gas can't hurt you meanwhile. */
   | { kind: "heal"; hp: number; s: number }
   /** v10: the Glyph Shield: a Mandala disc stops every bullet from the front for `s` seconds; kept on a counter. */
-  | { kind: "ward"; s: number };
+  | { kind: "ward"; s: number }
+  /** v10: the Glyph Portal: a portal to a region you pick on the map; kept on a counter. */
+  | { kind: "portal" };
 
 /**
  * v10 (row 3, the owner): the Glyph Shield. Picked up onto a counter (not a backpack slot), as many as WARD.max; one
@@ -62,6 +66,20 @@ export type ItemEffect =
 export const WARD = { s: 3, max: 5, cone: Math.cos((70 * Math.PI) / 180), gesture: 0.35 } as const;
 /** The backpack action that means "use a Glyph Shield" (a slot no backpack has). */
 export const WARD_SLOT = 15;
+
+/**
+ * v10 (row 15, the owner: "a portal to another region of the same match, the player picks on the map"): the Glyph
+ * Portal. Picked up onto a counter like the shield (as many as `max`). Used: you pick a region (a village) inside the
+ * safe circle on the full map; a Celestial circle opens at your feet and another there; `open` seconds later (rooted,
+ * no firing) you step through and come out within `ring` m of the region's middle. Hurt while it opens: it holds.
+ */
+export const PORTAL = { open: 1.6, max: 3, ring: [8, 26] as const } as const;
+/** The backpack action that means "open a Glyph Portal"; the region (its index + 1) rides in the action's bits 14–20. */
+export const PORTAL_SLOT = 14;
+/** The pack action word for a portal to region `r` (counter: the press's own count). */
+export const portalAct = (counter: number, r: number): number => ((counter & 511) << 5) | PORTAL_SLOT | ((r + 1) << 14);
+/** Kept on a counter, not in a backpack slot. */
+export const COUNTED: ReadonlySet<string> = new Set(["glyph-shield", "glyph-portal"]);
 
 export interface ItemDef {
   id: ItemId;
@@ -126,6 +144,8 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
   "fools-gold": { ...def("fools-gold", "Fool's Gold", "Fool's Gold", "Drop a fake treasure at your feet. Whoever grabs it is stunned 1.5 s and shown on every map for 3 s", "Drop fake treasure for your leg. Who carry am go hang 1.5 seconds, and everybody go see am for map 3 seconds", { kind: "gadget" }, true, "treasure"), counter: { en: "A real treasure dropped falls out of a body; one lying alone near a rival may be bait", pcm: "Real treasure dey fall comot from person body; the one wey dey alone near enemy fit be trap" } },
   // v10 (row 3): the Glyph Shield.
   "glyph-shield": { ...def("glyph-shield", "Glyph Shield", "Glyph Shield", "A glyph disc stops every bullet from the front for 3 s. Each one you pick up adds to the counter", "Glyph disc go block every bullet from your front for 3 seconds. Every one you pick go add to the count", { kind: "ward", s: WARD.s }, false, "guns"), counter: { en: "Flank them: it guards only the front, and they can't shoot while it's up", pcm: "Go their side: e dey block only front, and dem no fit shoot as e dey up" } },
+  // v10 (row 15): the Glyph Portal (only where the world has regions: the Africa world).
+  "glyph-portal": { ...def("glyph-portal", "Glyph Portal", "Glyph Portal", "Open a portal to any village inside the safe circle: pick it on the map. Each one you pick up adds to the counter", "Open portal go any village wey dey inside safe circle: pick am for map. Every one you pick go add to the count", { kind: "portal" }, true), counter: { en: "A portal takes 1.6 s to open and both ends glow: catch them before they step through, or wait where it opens", pcm: "Portal dey take 1.6 seconds to open and the two sides dey shine: catch dem before dem pass, or wait where e dey open" } },
   // Vehicles' (Phase 5).
   jerrycan: def("jerrycan", "Fuel Jerrycan", "Fuel Jerrycan", "+15 s of fuel for the car you're in or beside", "+15 seconds fuel for the motor wey you dey inside or near", { kind: "fuel" }, true, "vehicles"),
   "danfo-key": def("danfo-key", "Van Key", "Van Key", "Calls a minibus to the road nearby", "E go call minibus come the road wey near", { kind: "call" }, true, "vehicles"),
@@ -143,8 +163,8 @@ export const LOOT_TABLES: Record<string, LootTable> = {
   // v6 max: the two boosters join (3.2).
   // v7 (the owner: "Remove the smoke canister item"): out of both tables; its rule and look stay in the code, unused.
   // v7 (2.2, the owner: "players pick up health ... and use it when they are about to die outside of safe zone"): the Med Kit.
-  "ffa-core": [["glyph-shield", 1.8], ["med-kit", 2.6], ["decoy-flag", 1.2], ["talking-drum", 2.4], ["aso-ebi", 1.6], ["titan-serum", 2], ["map-print", 0.5], ["strength-booster", 1.1], ["speed-booster", 1.3], ["fools-gold", 0.5]],
-  airfall: [["glyph-shield", 1], ["med-kit", 1], ["fools-gold", 0.5], ["titan-serum", 1.4], ["map-print", 1], ["talking-drum", 0.5], ["strength-booster", 0.9], ["speed-booster", 0.9]],
+  "ffa-core": [["glyph-portal", 0.7], ["glyph-shield", 1.8], ["med-kit", 2.6], ["decoy-flag", 1.2], ["talking-drum", 2.4], ["aso-ebi", 1.6], ["titan-serum", 2], ["map-print", 0.5], ["strength-booster", 1.1], ["speed-booster", 1.3], ["fools-gold", 0.5]],
+  airfall: [["glyph-portal", 0.8], ["glyph-shield", 1], ["med-kit", 1], ["fools-gold", 0.5], ["titan-serum", 1.4], ["map-print", 1], ["talking-drum", 0.5], ["strength-booster", 0.9], ["speed-booster", 0.9]],
 };
 
 /**

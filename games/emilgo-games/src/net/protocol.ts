@@ -356,7 +356,7 @@ export function parseClient(raw: string): ClientMsg | null {
       const a = o.a === undefined ? 0 : int(o.a, 0, 255);
       const g = o.g === undefined ? 0 : int(o.g, 0, 255);
       const i = o.i === undefined ? 0 : int(o.i, 0, 511);
-      const k = o.k === undefined ? 0 : int(o.k, 0, 16383);
+      const k = o.k === undefined ? 0 : int(o.k, 0, 2097151);
       const y = o.y === undefined ? 0 : int(o.y, -3142, 3142);
       const p = o.p === undefined ? 0 : int(o.p, -1100, 1100);
       const w = o.w === undefined ? 0 : int(o.w, 0, 1023);

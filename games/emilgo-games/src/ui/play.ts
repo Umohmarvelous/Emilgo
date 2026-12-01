@@ -14,7 +14,7 @@
 //   the whole screen           a warm tint outside the zone, a heat flash when
 //                              the laser hits near you; out: when you're back
 
-import { ITEM_DEFS, type ItemId, WARD_SLOT } from "../content/items";
+import { ITEM_DEFS, type ItemId, PORTAL_SLOT, WARD_SLOT } from "../content/items";
 import { el, fmtTime } from "./dom";
 import { getLang, t } from "./i18n";
 import { hudIcon, icon } from "./icons";
@@ -32,6 +32,8 @@ export interface PlayHudState {
   pack: readonly (ItemId | null)[];
   /** v10 (row 3): Glyph Shields on the counter. */
   wards?: number;
+  /** v10 (row 15): Glyph Portals on the counter, and whether one is opening. */
+  portals?: number;
   /** v10 (row 5): in the edge's restricted band: seconds left, and how much "signal" is left (1 at the band's
    * inner line, 0 at the world's end). null: not in it. */
   edge?: { left: number; signal: number } | null;
@@ -61,7 +63,7 @@ export const ITEM_ICON: Record<ItemId, string> = {
   "talking-drum": "signal", "aso-ebi": "outfit", "golden-slipper": "bundle", jerrycan: "fuel", "danfo-key": "car",
   zanku: "dance", shaku: "fire", odogwu: "crown", breakdance: "dance",
   "titan-serum": "serum", "map-print": "map", "strength-booster": "fist", "speed-booster": "bolt", "med-kit": "heal",
-  "fools-gold": "fool", "glyph-shield": "glyph",
+  "fools-gold": "fool", "glyph-shield": "glyph", "glyph-portal": "portal",
 };
 
 export function itemName(k: ItemId): string {
@@ -79,6 +81,7 @@ const EFFECT_NAME: Record<string, { item: ItemId; label: string }> = {
   speed: { item: "speed-booster", label: "Speed" },
   heal: { item: "med-kit", label: "Med Kit" },
   ward: { item: "glyph-shield", label: "Glyph Shield" },
+  portal: { item: "glyph-portal", label: "Glyph Portal" },
   strength: { item: "strength-booster", label: "Strength" },
   shield: { item: "zone-shield", label: "Zone Shield" },
   bait: { item: "zanku", label: "Wobble Bait" },
@@ -111,6 +114,11 @@ export class PlayHud {
   readonly wardBtn = el("button", "pward ibtn glass");
   private readonly wardCount = el("b", "dot-badge");
   private lastWards = -1;
+  /** v10 (row 15): the Glyph Portal button and its counter: pressed, the full map opens to pick where (onPortal). */
+  readonly portalBtn = el("button", "pportal ibtn glass ibar it");
+  private readonly portalCount = el("b", "dot-badge");
+  private lastPortals = -1;
+  onPortal: () => void = () => {};
   /** v10 (row 8): the item bar's two quick slots: your best heal and your best boost from the pack, with counts. */
   readonly quickBtns = [el("button", "pquick ibtn glass ibar"), el("button", "pquick ibtn glass ibar")] as const;
   private readonly quickCount = [el("b", "ct"), el("b", "ct")] as const;
@@ -178,6 +186,16 @@ export class PlayHud {
       e.preventDefault();
       this.onUse(WARD_SLOT);
     });
+    this.portalBtn.innerHTML = hudIcon("portal", 32);
+    this.portalBtn.append(this.portalCount);
+    this.portalBtn.dataset.ui = "1";
+    this.portalBtn.dataset.ctl = "portal";
+    this.portalBtn.setAttribute("aria-label", "Glyph Portal");
+    this.portalBtn.hidden = true;
+    this.portalBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.onPortal();
+    });
     this.ribbon.innerHTML = `<i class="haz"></i><div class="rb"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 2 1 21h22z" fill="#ffd23a"/><path d="M12 8v6" stroke="#1a0a06" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.4" fill="#1a0a06"/></svg><div><b>${t("RETURN TO THE COMBAT AREA")}</b></div></div><i class="haz r"></i>`;
     this.ribbon.querySelector(".rb > div")!.append(this.ribbonCode);
     this.ribbon.querySelector(".rb")!.append(this.ribbonCount);
@@ -197,7 +215,7 @@ export class PlayHud {
         if (this.quickSlot[i] >= 0) this.onUse(this.quickSlot[i]);
       });
     });
-    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.wardBtn, ...this.quickBtns, this.packBtn, this.fx, this.dead, this.radial);
+    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.wardBtn, this.portalBtn, ...this.quickBtns, this.packBtn, this.fx, this.dead, this.radial);
 
     // Interact: a tap picks up; holding opens a crate.
     const down = (e: Event) => {
@@ -242,6 +260,10 @@ export class PlayHud {
   key(slot: number, drop: boolean): void {
     if (slot === WARD_SLOT) {
       if (!drop && !this.wardBtn.hidden) this.onUse(WARD_SLOT);
+      return;
+    }
+    if (slot === PORTAL_SLOT) {
+      if (!drop && !this.portalBtn.hidden) this.onPortal();
       return;
     }
     if (slot < 0 || slot >= this.pack.length || !this.pack[slot]) return;
@@ -362,6 +384,14 @@ export class PlayHud {
       this.wardCount.hidden = w <= 1;
     }
     this.wardBtn.classList.toggle("up", s.effects.some((e) => e.key === "ward"));
+    const pn = s.portals ?? 0;
+    if (pn !== this.lastPortals) {
+      this.lastPortals = pn;
+      this.portalBtn.hidden = pn <= 0;
+      this.portalCount.textContent = pn > 1 ? String(pn) : "";
+      this.portalCount.hidden = pn <= 1;
+    }
+    this.portalBtn.classList.toggle("up", s.effects.some((e) => e.key === "portal"));
 
     // ── The backpack ──
     this.pack = s.pack;

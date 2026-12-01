@@ -60,12 +60,14 @@ export const SPIDERS = {
 } as const;
 
 /** What a dead spider leaves: pickups from the guns (rounds, plates) or the items (a med kit, a booster, a shield). */
-export const SPIDER_LOOT: readonly { what: "ammo" | "plate" | "med-kit" | "speed-booster" | "glyph-shield"; w: number }[] = [
+export const SPIDER_LOOT: readonly { what: "ammo" | "plate" | "med-kit" | "speed-booster" | "glyph-shield" | "glyph-portal"; w: number }[] = [
   { what: "ammo", w: 40 },
   { what: "plate", w: 18 },
   { what: "med-kit", w: 22 },
   { what: "speed-booster", w: 8 },
   { what: "glyph-shield", w: 12 },
+  // v10 (row 15, the owner: "rarely a portal item").
+  { what: "glyph-portal", w: 3 },
 ];
 
 export interface Spider {

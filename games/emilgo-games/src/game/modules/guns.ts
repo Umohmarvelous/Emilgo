@@ -311,7 +311,7 @@ export class GunsModule implements RuleModule {
       const ready = K.hold <= 0 || pressed || t >= this.holdAt[i];
       // (v6 max: not while swimming.)
       // (v10: not behind a Glyph Shield: the arm is up.)
-      if (a.trigger && ready && !c.swim && this.reloadAt[i] < 0 && this.mag[i][s] > 0 && t >= this.nextAt[i] && m.effect(c, "ward") <= 0) {
+      if (a.trigger && ready && !c.swim && this.reloadAt[i] < 0 && this.mag[i][s] > 0 && t >= this.nextAt[i] && m.effect(c, "ward") <= 0 && m.effect(c, "portal") <= 0) {
         const melee = m.module<MeleeModule>("melee");
         // Knocked down or held: no shooting.
         if (!melee || (!melee.isDown(i) && melee.heldBy[i] < 0)) this.fire(m, c, kind, s);

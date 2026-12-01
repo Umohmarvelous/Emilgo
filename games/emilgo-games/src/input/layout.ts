@@ -35,7 +35,7 @@ export type CtlId =
   | "fist" | "slap" | "push" | "grab" | "brace" | "emote" | "quick" | "chat"
   | "interact" | "weapon"
   // v10 (row 8): the item bar's Glyph Shield and two quick slots (your best heal, your best boost).
-  | "ward" | "quick1" | "quick2";
+  | "ward" | "portal" | "quick1" | "quick2";
 
 export interface CtlSpot {
   /** Centre, share of the game area (0..1). */
@@ -73,6 +73,7 @@ export const CTLS: readonly CtlDef[] = [
   { id: "reload", name: "Reload", icon: "c-reload", round: false, w: BW, h: BH },
   { id: "pack", name: "Backpack", icon: "c-pack", round: false, w: TILE, h: TILE },
   { id: "ward", name: "Glyph Shield", icon: "glyph", round: false, w: TILE, h: TILE },
+  { id: "portal", name: "Glyph Portal", icon: "portal", round: false, w: TILE, h: TILE },
   { id: "quick1", name: "Quick slot: heal", icon: "c-pack", round: false, w: TILE, h: TILE },
   { id: "quick2", name: "Quick slot: boost", icon: "c-pack", round: false, w: TILE, h: TILE },
   { id: "radio", name: "Radio", icon: "radio", round: false, w: BW, h: BH },
@@ -94,9 +95,9 @@ export const CTL = Object.fromEntries(CTLS.map((c) => [c.id, c])) as Record<CtlI
  * slots (best heal, best boost), the backpack (the radio in a car). Jump and crouch went round FIRE, sprint above
  * the move stick (placeClusters).
  */
-const LOWER: CtlId[] = ["ward", "quick1", "quick2", "pack", "radio"];
+const LOWER: CtlId[] = ["ward", "portal", "quick1", "quick2", "pack", "radio"];
 /** v10 (row 8): the item bar's places, left to right (fixed: a slot that's empty keeps its place). */
-const BAR: CtlId[] = ["ward", "quick1", "quick2", "pack"];
+const BAR: CtlId[] = ["ward", "portal", "quick1", "quick2", "pack"];
 /** v8 (B7): the right-hand cluster, COD-style: two arcs round FIRE (inner first, from its left going up). */
 const RIGHT_ARC: CtlId[] = ["reload", "grab", "fist", "brace", "slap", "push"];
 /** v8 (B7): the left-hand cluster: a column up the left edge above the stick. */

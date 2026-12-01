@@ -151,6 +151,8 @@ export type MatchEvent =
   | { type: "shot"; id: string; tg: string | null; head: boolean; ammo: number }
   // v10 (row 3): a shot stopped by a Glyph Shield.
   | { type: "warded"; tg: string; by: string }
+  // v10 (row 15): a Glyph Portal: opening (at: when you step through, to x, z, h), through (at −1), or gone (at −2).
+  | { type: "portal"; id: string; x: number; z: number; h: number; at: number }
   // v10 (row 5): into the edge's restricted band (`until`: when the countdown runs out), out of it (−1), or put
   // back inside at (x, z).
   | { type: "edge"; id: string; until: number; x?: number; z?: number }

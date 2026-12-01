@@ -1411,6 +1411,11 @@ export class Sound {
         this.tone(330, t + 0.3, 0.5, { type: "triangle", gain: 0.07, to: 990 });
         this.tone(660, t + 0.45, 0.9, { type: "sine", gain: 0.05, to: 700 });
         break;
+      case "glyph-portal": // v10: the Glyph Portal: a deep swelling hum and a shimmer rising as it opens.
+        this.tone(110, t, 1.6, { type: "sine", gain: 0.09, to: 220 });
+        this.tone(440, t + 0.2, 1.3, { type: "triangle", gain: 0.04, to: 1320 });
+        for (let k = 0; k < 8; k++) this.noise(t + 0.2 + k * 0.17, 0.05, { gain: 0.05, freq: 3000 + k * 500, type: "bandpass" });
+        break;
       case "zobo": // A flask: two gulps.
         this.tone(260, t, 0.12, { type: "sine", gain: 0.16, to: 140 });
         this.tone(240, t + 0.2, 0.12, { type: "sine", gain: 0.14, to: 130 });

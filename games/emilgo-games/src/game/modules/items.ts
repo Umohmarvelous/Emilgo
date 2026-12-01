@@ -23,7 +23,8 @@ import { SpotGrid } from "../core/spotgrid";
 
 /** The items' lookup grid (m). */
 const ITEM_CELL = 8;
-import { builtLoot, ITEM_DEFS, type ItemId, type LootTable, WARD, WARD_SLOT } from "../../content/items";
+import { builtLoot, ITEM_DEFS, type ItemId, type LootTable, PORTAL, PORTAL_SLOT, WARD, WARD_SLOT } from "../../content/items";
+import type { ZoneModule } from "./zone";
 import type { Contestant } from "../core/body";
 import type { Match } from "../core/match";
 import type { MatchEvent, RuleModule } from "../core/module";
@@ -79,6 +80,10 @@ export class ItemsModule implements RuleModule {
   printed = new Uint8Array(0);
   /** v10 (row 3): each body's Glyph Shields (a counter, not backpack slots). */
   wards = new Uint8Array(0);
+  /** v10 (row 15): each body's Glyph Portals (a counter); one opening: when they step through (−1: none), and where to. */
+  portals = new Uint8Array(0);
+  opening = new Float64Array(0);
+  private readonly dest: { x: number; z: number; h: number }[] = [];
   readonly table: string;
   readonly density: number;
 
@@ -93,12 +98,16 @@ export class ItemsModule implements RuleModule {
     this.noAuto = new Int32Array(m.contestants.length).fill(-1);
     this.printed = new Uint8Array(m.contestants.length);
     this.wards = new Uint8Array(m.contestants.length);
+    this.portals = new Uint8Array(m.contestants.length);
+    this.opening = new Float64Array(m.contestants.length).fill(-1);
+    for (let i = 0; i < m.contestants.length; i++) this.dest[i] = { x: 0, z: 0, h: 0 };
     this.scatter(m);
   }
 
   private scatter(m: Match): void {
     // (v9: "vehicles" there only for the boats doesn't bring the car items.)
-    const loot = builtLoot(this.table, (id) => (id === "vehicles" ? !!m.module<VehiclesModule>("vehicles")?.roads : m.module(id) !== null));
+    // (v10: the Glyph Portal only where the world has regions to open to.)
+    const loot = builtLoot(this.table, (id) => (id === "vehicles" ? !!m.module<VehiclesModule>("vehicles")?.roads : m.module(id) !== null)).filter(([id]) => id !== "glyph-portal" || !!m.world.regions?.length);
     if (!loot.length || this.density <= 0) return;
     const rng = m.rng("items");
     const reach = m.reach;
@@ -143,7 +152,15 @@ export class ItemsModule implements RuleModule {
 
   /** v6 max: the power-up's rise: rooted while it plays (the phone's copy too: it predicts its own body). */
   pre(m: Match): void {
-    for (const c of m.contestants) if (c.status === "alive" && m.effect(c, "rise") > 0) m.slow(c, 0);
+    for (const c of m.contestants) {
+      if (c.status !== "alive") continue;
+      if (m.effect(c, "rise") > 0) m.slow(c, 0);
+      // v10: rooted while a Glyph Portal opens.
+      if (this.opening[c.index] >= 0) {
+        m.slow(c, 0);
+        m.noSprint(c);
+      }
+    }
   }
 
   view(m: Match): void {
@@ -159,6 +176,21 @@ export class ItemsModule implements RuleModule {
       // v10: behind the Glyph Shield, no sprinting.
       if (m.effect(c, "ward") > 0) m.noSprint(c);
     }
+    // v10: Glyph Portals opening: through when it's time; gone if you're out or seated meanwhile.
+    for (const c of m.contestants) {
+      const i = c.index;
+      if (this.opening[i] < 0) continue;
+      const d = this.dest[i];
+      if (c.status !== "alive" || m.seated(c)) {
+        this.opening[i] = -1;
+        m.emit({ type: "portal", id: c.id, x: d.x, z: d.z, h: d.h, at: -2 });
+        continue;
+      }
+      if (m.elapsed < this.opening[i]) continue;
+      this.opening[i] = -1;
+      through(c, d);
+      m.emit({ type: "portal", id: c.id, x: d.x, z: d.z, h: d.h, at: -1 });
+    }
   }
 
   /** v6: walk into an item or a loot bag and it goes in the backpack (when there's room). */
@@ -173,9 +205,10 @@ export class ItemsModule implements RuleModule {
     }
     const t = this.target(c, LOOT.auto);
     if (!t || (t.item && t.item.index === this.noAuto[i])) return;
-    // A full backpack still takes a booster (it's used, not carried), and a Glyph Shield (it's on its counter).
-    if (t.item?.kind === "glyph-shield" && this.wards[i] >= WARD.max) return;
-    if (!this.packs[i].includes(null) && !(t.item && (ITEM_DEFS[t.item.kind].instant || t.item.kind === "glyph-shield"))) return;
+    // A full backpack still takes a booster (it's used, not carried), and a Glyph Shield or Portal (on a counter).
+    const ctr = t.item ? this.counter(t.item.kind) : null;
+    if (ctr && ctr.arr[i] >= ctr.max) return;
+    if (!this.packs[i].includes(null) && !(t.item && (ITEM_DEFS[t.item.kind].instant || ctr))) return;
     // v7: two Med Kits at most; a third stays on the ground for someone else.
     if (t.item && t.item.kind === "med-kit" && this.packs[i].filter((k) => k === "med-kit").length >= MED_KITS_MAX) return;
     this.interact(m, c, t);
@@ -195,9 +228,11 @@ export class ItemsModule implements RuleModule {
       if (!c) return;
       this.growth[c.index] = 0;
       const kinds = this.packs[c.index].filter((k): k is ItemId => k !== null);
-      // v10: the Glyph Shields go in the bag too.
+      // v10: the Glyph Shields and Portals go in the bag too; a portal opening closes.
       for (let w = 0; w < this.wards[c.index]; w++) kinds.push("glyph-shield");
+      for (let w = 0; w < this.portals[c.index]; w++) kinds.push("glyph-portal");
       this.wards[c.index] = 0;
+      this.portals[c.index] = 0;
       this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
       if (!kinds.length) return;
       const bag: LootBag = { index: this.bags.length, id: c.id, x: e.x, z: e.z, h: e.h, at: m.elapsed, kinds };
@@ -208,6 +243,8 @@ export class ItemsModule implements RuleModule {
       if (c) {
         this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
         this.wards[c.index] = 0;
+        this.portals[c.index] = 0;
+        this.opening[c.index] = -1;
       }
     }
   }
@@ -279,13 +316,14 @@ export class ItemsModule implements RuleModule {
       this.power(m, c, t.item.kind);
       return;
     }
-    if (t.item?.kind === "glyph-shield") {
-      // v10: onto the counter (slot −1), up to WARD.max.
-      if (this.wards[c.index] >= WARD.max) {
+    const ctr = t.item ? this.counter(t.item.kind) : null;
+    if (t.item && ctr) {
+      // v10: onto its counter (slot −1), up to its most.
+      if (ctr.arr[c.index] >= ctr.max) {
         m.emit({ type: "full", id: c.id });
         return;
       }
-      this.wards[c.index]++;
+      ctr.arr[c.index]++;
       t.item.taken = true;
       m.emit({ type: "take", id: c.id, item: t.item.index, kind: t.item.kind, slot: -1 });
       return;
@@ -303,17 +341,17 @@ export class ItemsModule implements RuleModule {
     }
     const bag = t.bag;
     const took: ItemId[] = [];
-    // v10: a bag's Glyph Shields onto the counter first (they need no slot).
-    for (let k = bag.kinds.length - 1; k >= 0 && this.wards[c.index] < WARD.max; k--)
-      if (bag.kinds[k] === "glyph-shield") {
-        bag.kinds.splice(k, 1);
-        this.wards[c.index]++;
-        took.push("glyph-shield");
-      }
+    // v10: a bag's Glyph Shields and Portals onto their counters first (they need no slot).
+    for (let k = bag.kinds.length - 1; k >= 0; k--) {
+      const ct = this.counter(bag.kinds[k]);
+      if (!ct || ct.arr[c.index] >= ct.max) continue;
+      ct.arr[c.index]++;
+      took.push(bag.kinds.splice(k, 1)[0]);
+    }
     while (bag.kinds.length) {
       const slot = pack.indexOf(null);
       if (slot < 0) break;
-      const k = bag.kinds.findIndex((x) => x !== "glyph-shield");
+      const k = bag.kinds.findIndex((x) => !this.counter(x));
       if (k < 0) break;
       pack[slot] = bag.kinds.splice(k, 1)[0];
       took.push(pack[slot]!);
@@ -325,6 +363,10 @@ export class ItemsModule implements RuleModule {
   private packAct(m: Match, c: Contestant, act: number): void {
     if ((act & 31) === WARD_SLOT) {
       this.ward(m, c);
+      return;
+    }
+    if ((act & 31) === PORTAL_SLOT) {
+      this.portal(m, c, m.packArg(c) - 1);
       return;
     }
     const pack = this.packs[c.index];
@@ -414,6 +456,50 @@ export class ItemsModule implements RuleModule {
     m.emit({ type: "use", id: c.id, kind: "glyph-shield", slot: -1 });
   }
 
+  /** v10: the counter an item goes on (the Glyph Shield, the Glyph Portal), or null: it takes a backpack slot. */
+  counter(kind: ItemId): { arr: Uint8Array; max: number } | null {
+    return kind === "glyph-shield" ? { arr: this.wards, max: WARD.max } : kind === "glyph-portal" ? { arr: this.portals, max: PORTAL.max } : null;
+  }
+
+  /** Can a Glyph Portal open to region r now (inside the zone, not where you stand)? */
+  portalOk(m: Match, c: Contestant, r: number): boolean {
+    const g = m.world.regions?.[r];
+    if (!g) return false;
+    if (Math.hypot(g.x - c.x, g.z - c.z) < g.r + 30) return false;
+    const z = m.module<ZoneModule>("zone");
+    return !z || Math.hypot(g.x - z.now.x, g.z - z.now.z) <= z.now.r - 10;
+  }
+
+  /** v10 (row 15): a Glyph Portal used: one off the counter, the far end found, open for PORTAL.open s. */
+  private portal(m: Match, c: Contestant, r: number): void {
+    const i = c.index;
+    if (this.portals[i] <= 0 || this.opening[i] >= 0 || m.seated(c) || c.stun > 0 || !this.portalOk(m, c, r)) return;
+    if (m.module<TagModule>("tag")?.isOjuju(i)) return;
+    const g = m.world.regions![r];
+    const z = m.module<ZoneModule>("zone");
+    // The far end: open ground round the region's middle (a golden-angle spiral out), inside the zone.
+    const reach = m.reach;
+    const [r0, r1] = PORTAL.ring;
+    const turn = m.rng("portal").range(0, Math.PI * 2);
+    let at: { x: number; z: number; h: number } | null = null;
+    for (let k = 0; k < 48 && !at; k++) {
+      const a = turn + k * 2.39996;
+      const d = r0 + ((r1 - r0) * k) / 47;
+      const x = g.x + Math.cos(a) * d;
+      const zz = g.z + Math.sin(a) * d;
+      const cell = reach.cell(x, zz);
+      if (cell < 0 || !reach.ground[cell]) continue;
+      if (z && !z.inside(x, zz)) continue;
+      at = { x, z: zz, h: reach.h[cell] };
+    }
+    if (!at) return;
+    this.portals[i]--;
+    this.opening[i] = m.elapsed + PORTAL.open;
+    Object.assign(this.dest[i], at);
+    m.setEffect(c, "portal", PORTAL.open);
+    m.emit({ type: "portal", id: c.id, x: at.x, z: at.z, h: at.h, at: this.opening[i] });
+  }
+
   /** v6 max (3.2): a booster taken: its effect, the rise, and the "use" every phone hears (slot −1). */
   private power(m: Match, c: Contestant, kind: ItemId): void {
     const fx = ITEM_DEFS[kind].effect;
@@ -438,7 +524,10 @@ export class ItemsModule implements RuleModule {
     switch (e.type) {
       case "take":
         if (e.item >= 0 && this.items[e.item]) this.items[e.item].taken = true;
-        if (c && e.kind === "glyph-shield") this.wards[c.index] = Math.min(WARD.max, this.wards[c.index] + 1);
+        if (c) {
+          const ct = this.counter(e.kind);
+          if (ct) ct.arr[c.index] = Math.min(ct.max, ct.arr[c.index] + 1);
+        }
         if (pack && e.slot >= 0) {
           while (pack.length <= e.slot) pack.push(null);
           pack[e.slot] = e.kind;
@@ -474,14 +563,16 @@ export class ItemsModule implements RuleModule {
       case "bag":
         this.bags[e.bag] = { index: e.bag, id: e.id, x: e.x, z: e.z, h: e.h, at: m.elapsed, kinds: e.kinds.slice() };
         if (pack) pack.fill(null);
+        if (c) this.wards[c.index] = this.portals[c.index] = 0;
         break;
       case "loot": {
         const bag = this.bags[e.bag];
         if (bag) for (const k of e.kinds) bag.kinds.splice(bag.kinds.indexOf(k), 1);
         if (pack && c) for (const k of e.kinds) {
-          // v10: a Glyph Shield goes on its counter.
-          if (k === "glyph-shield") {
-            this.wards[c.index] = Math.min(WARD.max, this.wards[c.index] + 1);
+          // v10: a Glyph Shield or Portal goes on its counter.
+          const ct = this.counter(k);
+          if (ct) {
+            ct.arr[c.index] = Math.min(ct.max, ct.arr[c.index] + 1);
             continue;
           }
           const slot = pack.indexOf(null);
@@ -489,9 +580,28 @@ export class ItemsModule implements RuleModule {
         }
         break;
       }
+      case "portal": {
+        if (!c) break;
+        const i = c.index;
+        if (e.at >= 0) {
+          this.portals[i] = Math.max(0, this.portals[i] - 1);
+          this.opening[i] = e.at;
+          Object.assign(this.dest[i], { x: e.x, z: e.z, h: e.h });
+          m.setEffect(c, "portal", Math.max(0, e.at - m.elapsed));
+        } else {
+          this.opening[i] = -1;
+          // Through: the phone's own copy of the body goes there too (its prediction mustn't fight it).
+          if (e.at === -1) through(c, e);
+        }
+        break;
+      }
       case "eliminated":
       case "respawn":
-        if (c && e.type === "respawn") this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
+        if (c) this.opening[c.index] = -1;
+        if (c && e.type === "respawn") {
+          this.packs[c.index] = new Array<ItemId | null>(this.size(m)).fill(null);
+          this.wards[c.index] = this.portals[c.index] = 0;
+        }
         if (c && e.type === "eliminated") this.growth[c.index] = 0;
         break;
     }
@@ -502,7 +612,14 @@ export class ItemsModule implements RuleModule {
     const pack = this.packs[c.index];
     let spill = 0;
     for (const kind of kinds) {
-      const slot = pack.indexOf(null);
+      // v10: a Glyph Shield or Portal from a crate goes on its counter (when there's room on it).
+      const ct = this.counter(kind);
+      if (ct && ct.arr[c.index] < ct.max) {
+        ct.arr[c.index]++;
+        m.emit({ type: "take", id: c.id, item: -1, kind, slot: -1 });
+        continue;
+      }
+      const slot = ct ? -1 : pack.indexOf(null);
       if (slot >= 0) {
         pack[slot] = kind;
         m.emit({ type: "take", id: c.id, item: -1, kind, slot });
@@ -542,4 +659,13 @@ export function pick(table: LootTable, u: number): ItemId {
     if (r < 0) return id;
   }
   return table[table.length - 1][0];
+}
+
+/** v10: through a Glyph Portal: standing at its far end, still. */
+function through(c: Contestant, d: { x: number; z: number; h: number }): void {
+  c.x = d.x;
+  c.z = d.z;
+  c.h = d.h;
+  c.vx = c.vz = 0;
+  c.y = c.vy = 0;
 }

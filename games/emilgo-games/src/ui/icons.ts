@@ -121,6 +121,8 @@ const P: Record<string, string> = {
   drag: `<circle cx="17" cy="5" r="2"/><path d="M17 7.5V14l-2 6.5M17 14l2 6.5M17 9.5l-4 2"/><path d="M11 11.5H3.5M6.5 8.5l-3 3 3 3"/>`,
   heal: `<rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>`,
   // v10: the Glyph Shield: a ringed eight-point star (two squares), a hand-drawn glyph, ours.
+  // v10: the Glyph Portal: an upright gateway ring round a swirl.
+  portal: `<ellipse cx="12" cy="12" rx="6.5" ry="9"/><path d="M12 7.5a3.5 4.5 0 1 1-3 6.6"/><path d="M12 11a1.2 1.5 0 1 1-1 2"/>`,
   glyph: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M7 7h10v10H7z"/><path d="M12 4.9 19.1 12 12 19.1 4.9 12z"/>`,
   ammo: `<path d="M7 20V9.5a2 2 0 0 1 4 0V20M13 20V9.5a2 2 0 0 1 4 0V20M5.5 20h13M7 12h4M13 12h4"/>`,
   gun: `<path d="M3.5 9h15l1.5 2h-4v2.5h-3.5l-1 4.5H8l1-4.5H6.5L5.5 11H3.5z"/>`,
@@ -175,9 +177,10 @@ const HUD: Record<string, string> = {
   shield: `<circle cx="24" cy="24" r="17" fill="none" stroke="url(#hi-g)" stroke-width="2.4"/><circle cx="24" cy="24" r="12.5" fill="none" stroke="url(#hi-g)" stroke-width="1.2"/><path d="M24 9.5l3 6h-6zM24 38.5l3-6h-6zM9.5 24l6-3v6zM38.5 24l-6-3v6z" fill="url(#hi-g)"/><rect x="17.5" y="17.5" width="13" height="13" fill="none" stroke="url(#hi-g)" stroke-width="1.6" transform="rotate(45 24 24)"/><rect x="17.5" y="17.5" width="13" height="13" fill="none" stroke="url(#hi-g)" stroke-width="1.6"/><circle cx="24" cy="24" r="2.6" fill="#fff6df"/>`,
   medkit: `<rect x="9" y="13" width="30" height="24" rx="4" fill="url(#hi-w)"/><path d="M18 13v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3" fill="none" stroke="url(#hi-w)" stroke-width="2.4"/><path d="M24 18v14M17 25h14" stroke="#c8261c" stroke-width="4.4" stroke-linecap="round"/>`,
   flask: `<path d="M19 6h10v4l-2 2v6l7 14a4 4 0 0 1-3.6 6H17.6a4 4 0 0 1-3.6-6l7-14v-6l-2-2z" fill="url(#hi-w)"/><path d="M16.5 30h15l2.6 5a2 2 0 0 1-1.8 3H15.7a2 2 0 0 1-1.8-3z" fill="#c8261c" opacity=".85"/>`,
+  portal: `<ellipse cx="24" cy="24" rx="13" ry="18" fill="none" stroke="url(#hi-p)" stroke-width="3.2"/><ellipse cx="24" cy="24" rx="9" ry="13.5" fill="url(#hi-p)" opacity=".35"/><path d="M24 14a7 9.5 0 1 1-6.2 13.6" fill="none" stroke="#e9fbff" stroke-width="2.2" stroke-linecap="round"/><path d="M24 20.5a2.8 3.6 0 1 1-2.5 5" fill="none" stroke="#e9fbff" stroke-width="1.8" stroke-linecap="round"/><path d="M24 4l1.4 3h-2.8zM24 44l1.4-3h-2.8z" fill="url(#hi-g)"/>`,
   boost: `<path d="M30 8l10 10-4 4-2-2-14 14-6 1 1-6 14-14-2-2z" fill="url(#hi-w)"/><path d="M12 36l-4 4" stroke="url(#hi-w)" stroke-width="3" stroke-linecap="round"/><path d="M22 24l4 4" stroke="#2fbf6a" stroke-width="3"/>`,
 };
-const HUD_DEFS = `<defs><linearGradient id="hi-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#dfe3e8"/><stop offset="1" stop-color="#9aa3ad"/></linearGradient><linearGradient id="hi-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c9"/><stop offset=".5" stop-color="#ffc45a"/><stop offset="1" stop-color="#e2861c"/></linearGradient></defs>`;
+const HUD_DEFS = `<defs><linearGradient id="hi-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#dfe3e8"/><stop offset="1" stop-color="#9aa3ad"/></linearGradient><linearGradient id="hi-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c9"/><stop offset=".5" stop-color="#ffc45a"/><stop offset="1" stop-color="#e2861c"/></linearGradient><linearGradient id="hi-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9ff3ff"/><stop offset=".5" stop-color="#5aa8ff"/><stop offset="1" stop-color="#9a5cff"/></linearGradient></defs>`;
 
 /** v10 (row 8): a filled HUD icon (sprint, crouch, jump, pack, shield, medkit, flask, boost). */
 let hudN = 0;
@@ -185,6 +188,6 @@ export function hudIcon(name: string, size = 30): string {
   // Each its own gradient ids: a gradient defined inside a hidden button isn't drawn anywhere (Chrome), so shared
   // ids would leave every icon after it blank.
   const k = `h${++hudN}`;
-  const body = (HUD[name] ?? HUD.pack).replace(/#hi-(w|g)/g, `#hi-$1-${k}`);
-  return `<svg class="ico hudi" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${HUD_DEFS.replace(/id="hi-(w|g)"/g, `id="hi-$1-${k}"`)}${body}</svg>`;
+  const body = (HUD[name] ?? HUD.pack).replace(/#hi-(w|g|p)/g, `#hi-$1-${k}`);
+  return `<svg class="ico hudi" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${HUD_DEFS.replace(/id="hi-(w|g|p)"/g, `id="hi-$1-${k}"`)}${body}</svg>`;
 }

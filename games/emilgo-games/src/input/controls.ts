@@ -1280,6 +1280,8 @@ export class Controls {
     else if (k === "b") this.onPack?.();
     // v10 (row 3): H raises the Glyph Shield (the backpack's reserved action).
     else if (k === "h") this.onSlot?.(15, false);
+    // v10 (row 15): U opens a Glyph Portal (the map to pick where).
+    else if (k === "u") this.onSlot?.(14, false);
     else if (k === "n" && this.driving) this.onRadio?.();
     else if (/^digit\d$/.test(e.code.toLowerCase())) {
       const d = Number(e.code.slice(5));

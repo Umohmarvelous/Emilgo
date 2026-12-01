@@ -155,7 +155,12 @@ export class MatchScene {
           this.o.crowd.revive(c.index);
           this.o.crowd.setPack(c.index, true);
           // v10: every drop-in lands on the Ancestral war-circle.
-          if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(3, e.x, this.groundY(e.x, e.z, c.h), e.z);
+          if (near(e.x, e.z, GLYPH_RANGE) > 0) {
+            const gy = this.groundY(e.x, e.z, c.h);
+            this.glyphs.cast(3, e.x, gy, e.z);
+            // v10 (row 15): the glyph portal drop-in: a Celestial ring opens in the sky and the body falls out of it.
+            this.glyphs.cast(2, e.x, gy + 17, e.z, { scale: 0.55, life: 1.4 });
+          }
           if (c === me) this.prints.wipe();
           break;
         }
@@ -198,6 +203,28 @@ export class MatchScene {
             }
           }
           break;
+        case "portal": {
+          // v10 (row 15): a Glyph Portal: a standing Celestial ring before the body and another on the ground where it
+          // opens; through, the far ring flares; gone (out meanwhile), nothing more.
+          const c = m.get(e.id);
+          if (!c) break;
+          if (e.at >= 0) {
+            const life = Math.max(0.4, e.at - m.elapsed) + 0.5;
+            if (near(c.x, c.z, GLYPH_RANGE) > 0) {
+              this.glyphs.cast(2, c.x + Math.sin(c.heading) * 1.1, c.h + 1.2, c.z + Math.cos(c.heading) * 1.1, { stand: c.heading, scale: 1.7, life });
+              this.o.sound?.useItem("glyph-portal");
+            }
+            if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(2, e.x, this.groundY(e.x, e.z, e.h), e.z, { scale: 0.7, life: life + 1 });
+            if (c === me) this.o.hud.pushFeed(t("The portal is opening"), "safe");
+          } else if (e.at === -1) {
+            if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.burst(e.x, this.groundY(e.x, e.z, e.h) + 1, e.z, 2);
+            if (c === me) {
+              this.prints.wipe();
+              this.o.sound?.crack(true);
+            }
+          }
+          break;
+        }
         case "edge":
           // Put back inside at zero: the Shatter where you land, the crack of it.
           if (e.x !== undefined && e.z !== undefined && near(e.x, e.z, GLYPH_RANGE) > 0) {
@@ -361,6 +388,7 @@ export class MatchScene {
       ...(zone?.slow ? { graceLeft: (1 - exposure) * ZONE.grace } : {}),
       pack: items?.packs[i] ?? [],
       wards: items?.wards[i] ?? 0,
+      portals: items?.portals[i] ?? 0,
       edge: edgeHud,
       target,
       effects: m.effects(me),

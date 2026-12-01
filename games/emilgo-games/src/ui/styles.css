@@ -3282,7 +3282,7 @@ border: 1px solid rgba(107, 106, 82, 0.35);
    quick boost, backpack); jump and crouch round FIRE; sprint above the move stick. Placed by input/layout.ts
    (placeClusters, round where FIRE really is; a player's own arrangement still wins). The rules above for these
    controls stay as they were; these come last and take over. ── */
-[data-ctl="jump"].ctl, [data-ctl="crouch"].ctl, [data-ctl="sprint"].ctl, [data-ctl="pack"].ctl, [data-ctl="ward"].ctl,
+[data-ctl="jump"].ctl, [data-ctl="crouch"].ctl, [data-ctl="sprint"].ctl, [data-ctl="pack"].ctl, [data-ctl="ward"].ctl, [data-ctl="portal"].ctl,
 [data-ctl="quick1"].ctl, [data-ctl="quick2"].ctl, [data-ctl="radio"].ctl { position: absolute !important; left: var(--cx) !important; top: var(--cy) !important; right: auto !important; bottom: auto !important; }
 /* The item bar's tiles: dark glass lit from above, a filled icon, its count in the corner; an item's tile edged gold. */
 .ibar.ctl { width: 52px !important; height: 52px !important; border-radius: 10px !important; display: grid; place-items: center; padding: 0; color: #fff; clip-path: none !important;
@@ -3293,6 +3293,9 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 .ibar .ct { position: absolute; right: 4px; bottom: 2px; font: 800 11px var(--num); color: #fff; text-shadow: 0 1px 2px #000; }
 .ibar .dot-badge { position: absolute; right: 2px; bottom: 2px; top: auto; left: auto; }
 .ibar[hidden], .pquick[hidden] { display: none !important; }
+.playhud .pportal { position: absolute; pointer-events: auto; }
+.playhud .pportal.ibar.ctl { border-color: rgba(120, 190, 255, 0.75) !important; }
+.playhud .pportal.up.ctl { box-shadow: 0 0 14px 3px rgba(110, 170, 255, 0.8) !important; border-color: #9fd8ff !important; }
 .playhud .pward.up.ctl { box-shadow: 0 0 14px 3px rgba(255, 170, 60, 0.75) !important; border-color: #ffd27a !important; }
 /* Jump and crouch: glass circles round FIRE; sprint a glass tile above the stick (its stamina bar under the icon). */
 .abtn.jump.ctl, .abtn.crouch.ctl { width: 54px !important; height: 54px !important; border-radius: 50% !important; clip-path: none !important;

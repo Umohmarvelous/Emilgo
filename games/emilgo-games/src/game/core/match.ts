@@ -78,6 +78,8 @@ export interface MatchWorld {
   readonly docks?: readonly { x: number; z: number; hd: number }[];
   /** Compound Wars: the courtyard's rooms and their doorways. */
   readonly rooms?: readonly CourtRoom[];
+  /** v10 (row 15): the regions a Glyph Portal can open to (the Africa world's villages), in the layout's order. */
+  readonly regions?: readonly { id: string; name: string; x: number; z: number; r: number }[];
   /** The named places (landmarks and areas) by id. */
   readonly named?: readonly { id: string; x: number; z: number; r: number }[];
   /** The street generators (Lights Out: they run in a power cut, light what's near, and shock what touches them). */
@@ -412,7 +414,13 @@ export class Match {
   setPack(id: string, act: number): void {
     const c = this.byId.get(id);
     if (!c || !Number.isInteger(act)) return;
-    this.inPack[c.index] = act & 0x3fff;
+    // v10: bits 14–20 carry a Glyph Portal's region (content/items.ts portalAct).
+    this.inPack[c.index] = act & 0x1fffff;
+  }
+
+  /** v10: the argument riding with c's latest backpack request (a Glyph Portal's region + 1; 0: none). */
+  packArg(c: Contestant): number {
+    return (this.inPack[c.index] >> 14) & 127;
   }
 
   /** A new interact tap from c since the last call (each tap counts once). */
