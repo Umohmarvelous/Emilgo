@@ -12,9 +12,13 @@ import findPic from "./ui/howto/treasure-hunt.webp?url";
 import uploadPic from "./ui/howto/basics-zone.webp?url";
 
 import { Game } from "./game/session";
+import { watchLoads } from "./ui/busy";
 import { loadOperators, loadScans } from "./world/human";
 import { detectHost } from "./platform";
 import { loadSettings } from "./settings";
+
+// v11: the loading container counts the game's asset loads from the start.
+watchLoads();
 
 const bootFill = document.getElementById("boot-fill");
 const bootText = document.getElementById("boot-text");

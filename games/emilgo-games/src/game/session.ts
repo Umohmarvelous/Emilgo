@@ -53,6 +53,7 @@ import { Rotator, gameSize } from "../ui/rotate";
 import { EMOTE_PACK, PRODUCT_BY_ID, fromWire, toWireLook } from "../shop/catalog";
 import { ShopClient } from "../shop/client";
 import { Hud } from "../ui/hud";
+import { busyWhile } from "../ui/busy";
 import { QuickChat } from "../ui/quickchat";
 import { Scoreboard } from "../ui/scoreboard";
 import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode, type StoreState } from "../ui/screens";
@@ -2574,7 +2575,17 @@ export class Game {
       }
       case "set": {
         const key = d.key;
-        if (key === "graphics" && ["auto", "low", "medium", "high", "max"].includes(d.val ?? "")) this.settings.graphics = d.val as Settings["graphics"];
+        // v11: a new graphics level loads and builds its assets: the loading panel first (ui/busy.ts), then the change.
+        if (key === "graphics" && ["auto", "low", "medium", "high", "max"].includes(d.val ?? "") && d.val !== this.settings.graphics) {
+          this.settings.graphics = d.val as Settings["graphics"];
+          this.showSettings();
+          busyWhile(t("Applying graphics"), () => {
+            this.applySettings();
+            saveSettings(this.host, this.settings);
+            if (this.screens.name === "settings") this.showSettings();
+          });
+          break;
+        }
         if (key === "moveStick" && (d.val === "fixed" || d.val === "float")) this.settings.moveStick = d.val;
         if (key === "lookPreset" && d.val && LOOK_PRESETS[d.val]) [this.settings.sens, this.settings.lookAccel] = LOOK_PRESETS[d.val];
         if (key === "mouseLook" && (d.val === "lock" || d.val === "stick")) this.settings.mouseLook = d.val;
