@@ -620,7 +620,7 @@ export class Game {
     // (v9: the bundled copy: concepts/ is design work and never ships, so the old path was missing on the site.)
     this.stage.setBackdrop(LOBBY_ART_URL);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
-    if (!this.tryKit) this.stage.setKit(this.myKit());
+    if (!this.tryKit) this.stageKit();
 
     // Rotation (unchanged).
     const pick = this.ffaPick();
@@ -1718,6 +1718,9 @@ export class Game {
     const w = this.myKit(), it = KIT_BY_ID[this.tryKit];
     if (it) w[it.slot] = it.id;
     this.stage.setKit(w);
+    // the profile frame worn (or tried on): styles.css draws it round your avatar
+    if (w.flair === "plain") delete document.documentElement.dataset.frame;
+    else document.documentElement.dataset.frame = w.flair;
   }
 
   /** Wear an item you have (its slot's default to take it off). */
