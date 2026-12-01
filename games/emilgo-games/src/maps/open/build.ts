@@ -16,6 +16,7 @@ import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
 import { moonDir, nightSky } from "../../world/nightSky";
 import { Lightning } from "../../world/lightning";
+import { DustDevils } from "../../world/dustDevils";
 import { paintSatellite } from "./satellite";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
@@ -757,11 +758,22 @@ function groundAtlas(lib: WorldLibrary, tile: number): { a: CanvasTexture; n: Ca
  * between neighbouring kinds over the kind map's four nearest texels (one on
  * Low), the neutral picture over it for the road lines and the wear.
  */
-function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTexture, atlas: { a: Texture; n: Texture | null }, half: number, kpx: number, shaped = false): Material {
+/**
+ * v10 (row 16, F10 "heat mirage", approved: "a silver water sheen on the ground ahead at midday, only on Medium and
+ * up; off at night and on Low"): far, flat, dry ground seen at a grazing angle takes the sky's colour, shimmering.
+ */
+export interface Mirage {
+  time: { value: number };
+  sky: Color;
+  far: number;
+}
+
+function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTexture, atlas: { a: Texture; n: Texture | null }, half: number, kpx: number, shaped = false, mirage: Mirage | null = null): Material {
   const m = spec.pbr ? new MeshStandardMaterial({ map: macro, roughness: 0.93, alphaTest: 0.5 }) : new MeshLambertMaterial({ map: macro, alphaTest: 0.5 });
   const taps = spec.tier === 0 ? 1 : 4;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uKind: { value: kinds }, uGA: { value: atlas.a }, uGN: { value: atlas.n }, uHalf: { value: half }, uKN: { value: kpx }, uRep: { value: GROUND_REP }, uSat: { value: shaped ? GROUND_SAT_AFRICA : GROUND_SAT } });
+    if (mirage) Object.assign(sh.uniforms, { uMirT: mirage.time, uMirC: { value: mirage.sky }, uMirFar: { value: mirage.far } });
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vGround;\nvarying vec3 vTN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;\nvTN = normal;");
@@ -784,6 +796,7 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
           float col = mod(float(k), 4.0); float row = floor(float(k) / 4.0);
           return textureGrad(uGA, vec2((col + f.x) / 4.0, (1.0 - row + f.y) / 2.0), dx, dy).rgb;
         }
+        ${mirage ? "uniform float uMirT; uniform vec3 uMirC; uniform float uMirFar;" : ""}
         vec3 desat(vec3 c, int k) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return mix(vec3(l), c, uSat[k]); }
         vec2 tileUv(int k, out vec2 dx, out vec2 dy) {
           vec2 w = vGround / uRep[k];
@@ -841,6 +854,22 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
           gN = nacc * 2.0 - 1.0;
         }`,
       );
+    if (mirage)
+      sh.fragmentShader = sh.fragmentShader.replace(
+        "#include <fog_fragment>",
+        `{
+          // The mirage: sand (and bare earth, less) far off at a grazing angle shows the sky, shimmering in bands.
+          vec2 mk = vec2((vGround.x + uHalf) / (2.0 * uHalf), 1.0 - (vGround.y + uHalf) / (2.0 * uHalf));
+          int kk = int(texture2D(uKind, mk).r * 255.0 / 30.0);
+          float dry = kk == 5 ? 1.0 : kk == 4 ? 0.45 : 0.0;
+          float d = length(vViewPosition);
+          float graze = 1.0 - abs(dot(normalize(vViewPosition), normalize((viewMatrix * vec4(normalize(vTN), 0.0)).xyz)));
+          float shim = gNoise(vGround * vec2(0.05, 0.11) + vec2(uMirT * 0.35, -uMirT * 0.6)) * 0.6 + gNoise(vGround * 0.23 + vec2(-uMirT * 1.1, uMirT * 0.4)) * 0.4;
+          float k = dry * smoothstep(30.0, 90.0, d) * (1.0 - smoothstep(uMirFar * 0.75, uMirFar * 0.98, d)) * pow(clamp(graze, 0.0, 1.0), 6.0) * smoothstep(0.3, 0.7, shim);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uMirC * (0.92 + 0.16 * shim), clamp(k * 0.7, 0.0, 0.7));
+        }
+        #include <fog_fragment>`,
+      );
     if (spec.pbr && atlas.n)
       sh.fragmentShader = sh.fragmentShader.replace(
         "#include <normal_fragment_maps>",
@@ -859,7 +888,7 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
         }`,
       );
   };
-  m.customProgramCacheKey = () => `open-ground-tex-${taps}-${!!atlas.n}-${shaped}`;
+  m.customProgramCacheKey = () => `open-ground-tex-${taps}-${!!atlas.n}-${shaped}-${!!mirage}`;
   return m;
 }
 
@@ -1264,6 +1293,10 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   }
   // v10 (row 15): the night's far-off storm (its bolt, the sky's flash, the land lit a moment, the thunder later).
   const lightning = africaNight ? new Lightning(view) : null;
+  // v10 (row 16): dust devils over the Sahara and the Sahel by day.
+  const devils = L.props?.length && L.terrain && !night ? new DustDevils(spec.tier, (x, z) => L.terrain!.at(x, z), new Color(0xd6c0a0), view) : null;
+  if (devils) group.add(devils.points);
+  if (devils && import.meta.env.DEV) (window as unknown as { __devils: DustDevils }).__devils = devils;
   if (lightning && import.meta.env.DEV) (window as unknown as { __lightning: Lightning }).__lightning = lightning;
   if (africaNight) {
     for (const c of sky.group.children) c.visible = false;
@@ -1306,7 +1339,9 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     const kt = new CanvasTexture(kc);
     kt.magFilter = kt.minFilter = NearestFilter;
     kt.generateMipmaps = false;
-    gmat = texturedGround(spec, gtex, kt, lib!.atlases?.ground ?? groundAtlas(lib!, texSize(spec.tier)), L.half, kpx, !!L.terrain);
+    // v10 (row 16): the heat mirage on the Africa world by day, Medium and up.
+    const mirage: Mirage | null = L.props?.length && !night && spec.tier >= 1 ? { time: uTime, sky: haze.clone().lerp(new Color(0xbfd4ea), 0.5), far: view } : null;
+    gmat = texturedGround(spec, gtex, kt, lib!.atlases?.ground ?? groundAtlas(lib!, texSize(spec.tier)), L.half, kpx, !!L.terrain, mirage);
   } else {
     const grain = canvasTexture("sand", 128, sand);
     grain.wrapS = grain.wrapT = RepeatWrapping;
@@ -1725,6 +1760,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       uTime.value += dt;
       windStep(dt);
       sky.update(dt, cam);
+      devils?.update(dt, cam);
       if (lightning) {
         lightning.update(dt, cam);
         hemi.intensity = hemiBase + lightning.light * 1.6;
@@ -1771,6 +1807,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     },
     dispose() {
       lightning?.dispose();
+      devils?.dispose();
       grass?.dispose();
       props?.dispose();
       sky.dispose();
