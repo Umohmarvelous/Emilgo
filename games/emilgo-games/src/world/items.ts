@@ -1,8 +1,8 @@
 // Items on the ground, loot bags and Airfall crates, drawn (SPEC-V3 §6.2, §7,
 // §10.3). One instanced draw per kind of thing ("one draw per prefab"), only
 // for what is near: beyond the tier's item distance nothing is drawn (the
-// compass points to the nearest). v9: no pillars of light; small items turn and
-// float, heavy ones rest on the ground (STILL). GLOW stays for the pickup's own light.
+// compass points to the nearest). v9: no pillars of light. v11 (the owner: "all items must float, not just stationary
+// on the ground where players cannot see them"): every item turns and floats at waist height, bigger, seen further.
 //
 // Airfall: a red flare column stands where the crate will land from the moment
 // it is announced; the crate drops the last few seconds under an Ankara-cloth
@@ -46,7 +46,7 @@ export interface ItemsState {
 }
 
 /** Items are drawn within this distance, by tier (metres). */
-const ITEM_VIEW = [40, 55, 70] as const;
+const ITEM_VIEW = [55, 75, 95] as const;
 /** The crate falls for this long before it lands, from this high. */
 const FALL_S = 8;
 const FALL_H = 70;
@@ -429,14 +429,10 @@ export class ItemsView {
       const mesh = this.kinds.get(l)!;
       // v6 (the owner: "make items spin around or move up and down constantly ... like the guns"): turning and
       // floating above the ground like a gun on the ground, the glow pulsing in the item's own colour.
-      // v9: no light pillar; small things turn and float, heavy ones rest still on the ground.
-      if (STILL.has(l)) {
-        _q.setFromAxisAngle(_up, i * 1.7);
-        mesh.setMatrixAt(n, _m.compose(_p.set(it.x, it.h + this.foot.get(l)! * 1.3 + 0.01, it.z), _q, _s.set(1.3, 1.3, 1.3)));
-      } else {
-        _q.setFromAxisAngle(_up, t * 1.6 + i * 1.7);
-        mesh.setMatrixAt(n, _m.compose(_p.set(it.x, it.h + 0.32 + Math.sin(t * 2.4 + i) * 0.09, it.z), _q, _s.set(1.4, 1.4, 1.4)));
-      }
+      // v9: no light pillar. v11: everything floats (the heavy things turn slower), its foot clear of the grass.
+      const slow = STILL.has(l) ? 0.55 : 1;
+      _q.setFromAxisAngle(_up, t * 1.6 * slow + i * 1.7);
+      mesh.setMatrixAt(n, _m.compose(_p.set(it.x, it.h + 0.62 + this.foot.get(l)! * 1.7 + Math.sin(t * 2.4 * slow + i) * 0.1, it.z), _q, _s.set(1.7, 1.7, 1.7)));
       this.counts.set(l, n + 1);
     }
     for (const l of LOOKS) {

@@ -113,7 +113,9 @@ export class ItemsModule implements RuleModule {
     const reach = m.reach;
     if (!reach.open.length) return;
     const b = m.world.space.bounds;
-    const count = Math.round((LOOT.perHectare * (b.x1 - b.x0) * (b.z1 - b.z0) * this.density) / 10000);
+    // v11 (the owner: "add more items placed everywhere"): the Africa world (the one with regions) scatters 1.8 times as many.
+    const more = m.world.regions ? 1.8 : 1;
+    const count = Math.round((LOOT.perHectare * (b.x1 - b.x0) * (b.z1 - b.z0) * this.density * more) / 10000);
     const places = m.world.places;
     const sp2 = LOOT.spacing * LOOT.spacing;
     const grid = new SpotGrid(Math.max(1, LOOT.spacing));
