@@ -24,6 +24,8 @@ export interface GameBodyIn {
   chains: { name: string; first: number; count: number; feel: Record<string, number> }[];
   capsules: [string, string, number][];
   sockets: { name: string; joint: string; at: number[] }[];
+  /** her skull (ground frame): the ellipsoid the shaved head was rebuilt on, for fitting hair items */
+  skull: { c: number[]; r: number[] };
 }
 
 const HEIGHT = 1.69; // the old operator's
@@ -156,6 +158,7 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
     const lv = levels.slice(0, use + 1).map((l) => { const a = wide ? new Uint32Array(l.length) : new Uint16Array(l.length); for (let i = 0; i < l.length; i++) a[i] = map[l[i]]; return a; });
     const head = {
       n, mn, mx, wide, levels: lv.map((l) => l.length), labels: d.labels,
+      skull: { c: d.skull.c.map((x) => +(x * k).toFixed(4)), r: d.skull.r.map((x) => +(x * k).toFixed(4)) },
       rest: Object.fromEntries(BONES.map((b) => [b, rest[b].map((x) => +x.toFixed(5))])),
       dyn: {
         scale: k,

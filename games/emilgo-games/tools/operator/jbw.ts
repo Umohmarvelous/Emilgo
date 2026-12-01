@@ -33,6 +33,7 @@ const welded = await jbwWelded(); // P: welded, ground frame
 const { m, keep } = welded;
 let { P, I } = welded;
 let NV = P.length / 3;
+let skull = { c: [0, 1.751, 0.07], r: [0.093, 0.11, 0.102] };
 const segLab = JSON.parse(readFileSync("dev/operator/out/jbw-seg-lab.json", "utf8")) as { labels: string[]; lab: string };
 const labels = segLab.labels;
 let lab = new Uint8Array(Buffer.from(segLab.lab, "base64"));
@@ -126,6 +127,7 @@ if (!process.env.NOEDIT) {
   ({ P, N, J, W, lab, I } = editJbw({ P, N, J, W, lab, I }, o));
   // her default hair: a woven dread and its cuff (tools/operator/jbw-hair.ts)
   ({ P, N, J, W, lab, I } = await addHair({ P, N, J, W, lab, I }, labels, m.joints.indexOf("head"), o.skull!));
+  skull = o.skull!;
   NV = P.length / 3;
 }
 
@@ -301,4 +303,4 @@ writeFileSync(OUT, bin);
 console.log(`${OUT}: ${(bin.byteLength / 1e6).toFixed(2)} MB, ${root.listAnimations().map((a) => a.getName()).join(", ")}`);
 
 // ---- the game's operator body (src/world/human/op/jbw*.bin): her, on the game's own skeleton
-await writeGameBody({ P, N, J, W, lab, I, DI, DW, labels, joints: m.joints, ibm, particles: part, chains, capsules, sockets });
+await writeGameBody({ P, N, J, W, lab, I, DI, DW, labels, joints: m.joints, ibm, particles: part, chains, capsules, sockets, skull });

@@ -2,6 +2,7 @@
 //   /dev/humans.html?tier=1&set=outfits|hair|tiers|face|poses&pose=hair&cam=front|back|face
 // Players are the scanned people; &gen=1 shows the generated ones instead (the fallback).
 import { KITS } from "../src/world/human/gear";
+import { KIT_BY_ID, wornFrom } from "../src/shop/kit";
 import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer } from "three";
 import { FIGURINES, figurineLook } from "../src/shop/figurines";
 import { Human, loadOperators, loadScans, type Tier } from "../src/world/human";
@@ -149,6 +150,14 @@ looks.forEach((l, i) => {
     const kinds = ["shambler", "runner", "crawler", "bloater", "screamer", "brute", "lurker", "masked"];
     h.setZombie(zq === "all" ? kinds[i % kinds.length] : zq, q.get("blood") === "1");
     if (q.get("still") !== "1") h.anim.undead = true;
+  }
+  // &wear=hair.face.back.skin.flair (shop/kit.ts wire form), or &wear=all: each one item across; &mann=1 the mannequin
+  const kq = q.get("wear");
+  if (kq !== null || q.get("mann")) {
+    const all = ["afro", "cornrows", "nubian", "headwrap", "locs", "tribal_mask", "pharaoh_mask", "iron_spear", "war_axe", "war_shield", "shotel"];
+    const ways = ["", "night", "jade", "ash", "royal"];
+    const w = kq === "all" ? (() => { const id = all[(i + Number(q.get("from") ?? 0)) % all.length]; const it = KIT_BY_ID[id]; return wornFrom([it.slot === "hair" ? id : "", it.slot === "face" ? id : "", it.slot === "back" ? id : "", ways[i % ways.length]].join(".")); })() : wornFrom(kq ?? "");
+    h.setKit(w, q.get("mann") === "1");
   }
   scene.add(h.mesh);
   people.push(h);

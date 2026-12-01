@@ -49,7 +49,9 @@ import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
 import { CLIPS as OP_CLIPS, onOperatorsReady, operatorBody, operatorDyn, operatorsReady } from "./op";
 import { JbwDynamics } from "./jbwDyn";
-import { jbwPaint } from "./jbwPaint";
+import { jbwPaint, WAYS, type PaintCtl } from "./jbwPaint";
+import { KIT_BONE, kitMaterial, loadKit } from "./kit";
+import { KIT_DEFAULT, type Worn } from "../../shop/kit";
 import { danceReady } from "./mocapPose";
 import type { FigurineDef } from "../../shop/figurines";
 
@@ -621,7 +623,11 @@ export class Human {
 
   /** Her dynamics (jbwDyn.ts) while wearing her body, and the switch for her default hair. */
   private dyn: JbwDynamics | null = null;
-  private hairOn: { value: number } | null = null;
+  private ctl: PaintCtl | null = null;
+  /** The kit worn (shop/kit.ts) and whether she shows as the plain mannequin (other players, lobby rooms). */
+  private worn: Worn = { ...KIT_DEFAULT };
+  private mannequin = false;
+  private readonly items = new Map<"hair" | "face" | "back", { id: string; meshes: SkinnedMesh[] }>();
   private dynDt = 0;
   private readonly dynM: Matrix4[] = [];
 
@@ -629,10 +635,10 @@ export class Human {
   private warriorMaterial(): Material {
     const d = operatorDyn()!;
     const base = this.tier === 0 ? new MeshLambertMaterial() : new MeshStandardMaterial({ roughness: 0.7, metalness: 0 });
-    const { mat, hook, hair } = jbwPaint(new Matrix4().makeScale(1 / d.scale, 1 / d.scale, 1 / d.scale), base);
+    const { mat, hook, ...ctl } = jbwPaint(new Matrix4().makeScale(1 / d.scale, 1 / d.scale, 1 / d.scale), base);
     // Her skirt, sash and cuffs are single sheets.
     mat.side = DoubleSide;
-    this.hairOn = hair;
+    this.ctl = ctl;
     const sk = this.mesh.skeleton;
     for (let j = 0; j < BONES.length; j++) this.dynM.push(new Matrix4());
     this.dyn = new JbwDynamics(d, {
@@ -643,12 +649,54 @@ export class Human {
       index: (n) => BONES.indexOf(n as BoneName),
     });
     this.dyn.patch(mat, hook, `jbw${this.tier === 0 ? "L" : "S"}`);
+    queueMicrotask(() => this.showKit());
     return mat;
   }
 
-  /** Her default hair (the dread and its cuff) on or off: off while another hair item is worn. */
-  setHair(on: boolean): void {
-    if (this.hairOn) this.hairOn.value = on ? 1 : 0;
+  /**
+   * Wear a kit (shop/kit.ts: hair, mask, back weapon, colourway; the frame is the profile's), or show as the
+   * plain mannequin: what other players look like in the lobby rooms (the owner, 1 Dec 2026).
+   */
+  setKit(worn: Worn, mannequin = false): void {
+    this.worn = { ...worn };
+    this.mannequin = mannequin;
+    this.showKit();
+  }
+
+  private showKit(): void {
+    const c = this.ctl;
+    if (!c) return;
+    const w = this.worn, mann = this.mannequin;
+    c.mann.value = mann ? 1 : 0;
+    c.way.value = Math.max(0, WAYS.indexOf(w.skin as (typeof WAYS)[number]));
+    c.hair.value = w.hair === KIT_DEFAULT.hair ? 1 : 0;
+    c.spear.value = w.back === KIT_DEFAULT.back ? 1 : 0;
+    for (const slot of ["hair", "face", "back"] as const) {
+      const id = mann || w[slot] === KIT_DEFAULT[slot] ? "" : w[slot];
+      const cur = this.items.get(slot);
+      if (cur?.id === id) continue;
+      if (cur) for (const m of cur.meshes) { this.mesh.remove(m); (m.material as Material).dispose(); }
+      this.items.delete(slot);
+      if (!id) continue;
+      const entry = { id, meshes: [] as SkinnedMesh[] };
+      this.items.set(slot, entry);
+      void loadKit(id).then((parts) => {
+        if (!parts || this.items.get(slot) !== entry) return;
+        const bone = BONES.indexOf(KIT_BONE[slot]);
+        for (const p of parts) {
+          const si = p.geometry.getAttribute("skinIndex").array as Uint8Array;
+          if (si[0] !== bone) for (let i = 0; i < si.length; i += 4) si[i] = bone;
+          const m = new SkinnedMesh(p.geometry, kitMaterial(p, this.tier));
+          m.bind(this.mesh.skeleton, new Matrix4());
+          m.bindMode = DetachedBindMode;
+          m.frustumCulled = false;
+          m.castShadow = this.shadow;
+          this.mesh.add(m);
+          entry.meshes.push(m);
+        }
+        this.skinDirty = true;
+      });
+    }
   }
 
   /** Step her chains (at render, after the skin has read the bones): near bodies only. */
@@ -1334,6 +1382,7 @@ export class Human {
     (this.mesh.material as Material).dispose();
     this.opMat?.dispose();
     this.dyn?.tex.dispose();
+    for (const it of this.items.values()) for (const m of it.meshes) (m.material as Material).dispose();
     this.baseMat?.dispose();
     this.mesh.skeleton.dispose();
     this.mesh.removeFromParent();

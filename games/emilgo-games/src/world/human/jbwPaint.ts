@@ -6,23 +6,49 @@
 // beadwork collars, bronze, bone claws, wound cotton at the wrists.
 import { Color, type Material, type Matrix4, MeshPhysicalMaterial, type WebGLProgramParametersWithUniforms } from "three";
 
+/** Her colourways (src/shop/kit.ts skins), in the order the shader knows them. */
+export const WAYS = ["jaguar", "night", "jade", "ash", "royal"] as const;
+
+export interface PaintCtl {
+  /** 0 hides her default hair (the dread and its cuff): another hair item is worn */
+  hair: { value: number };
+  /** 0 hides her spear: another weapon is on her back */
+  spear: { value: number };
+  /** her colourway (WAYS index) */
+  way: { value: number };
+  /** 1: a plain mannequin (other players in the lobby rooms), every part one clay grey */
+  mann: { value: number };
+}
+
 /**
- * `rest` maps the position attribute to her ground frame (metres, as sculpted). `hair.value` 0 hides her
- * default hair (the dread and its cuff), for another hair item worn instead. `mat`: the material to
+ * `rest` maps the position attribute to her ground frame (metres, as sculpted). `mat`: the material to
  * paint (the game's own per tier); by default a physical one with a little sheen.
  */
-export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix4, mat?: M): { mat: M; hook: (sh: WebGLProgramParametersWithUniforms) => void; hair: { value: number } } {
+export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix4, mat?: M): { mat: M; hook: (sh: WebGLProgramParametersWithUniforms) => void } & PaintCtl {
   mat ??= new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.6, sheen: 0.35, sheenColor: new Color(0x6b4a3a), sheenRoughness: 0.6, clearcoat: 0.04, clearcoatRoughness: 0.5 }) as unknown as M;
-  const uRest = { value: rest }, hair = { value: 1 };
+  const uRest = { value: rest }, hair = { value: 1 }, spear = { value: 1 }, way = { value: 0 }, mann = { value: 0 };
   const hook = (sh: WebGLProgramParametersWithUniforms) => {
     sh.uniforms.uRest = uRest;
     sh.uniforms.uHair = hair;
+    sh.uniforms.uSpear = spear;
+    sh.uniforms.uWay = way;
+    sh.uniforms.uMann = mann;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float _part; uniform mat4 uRest; flat varying float vMat; varying vec3 vRest;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMat = _part; vRest = (uRest * vec4(position, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-flat varying float vMat; varying vec3 vRest; uniform float uHair;
+flat varying float vMat; varying vec3 vRest; uniform float uHair; uniform float uSpear; uniform float uWay; uniform float uMann;
+// colourways: jaguar, night, jade, ash, royal
+const vec3 PELT_A[5] = vec3[5](vec3(0.3, 0.15, 0.035), vec3(0.014, 0.012, 0.014), vec3(0.3, 0.15, 0.035), vec3(0.5, 0.5, 0.48), vec3(0.55, 0.34, 0.04));
+const vec3 PELT_B[5] = vec3[5](vec3(0.42, 0.24, 0.07), vec3(0.035, 0.03, 0.034), vec3(0.42, 0.24, 0.07), vec3(0.68, 0.67, 0.64), vec3(0.78, 0.52, 0.1));
+const vec3 INK[5] = vec3[5](vec3(0.02, 0.014, 0.01), vec3(0.07, 0.06, 0.065), vec3(0.02, 0.014, 0.01), vec3(0.05, 0.05, 0.06), vec3(0.06, 0.03, 0.01));
+const vec3 CLOTH_A[5] = vec3[5](vec3(0.36, 0.015, 0.012), vec3(0.09, 0.008, 0.008), vec3(0.0, 0.18, 0.12), vec3(0.62, 0.62, 0.6), vec3(0.5, 0.31, 0.03));
+const vec3 CLOTH_B[5] = vec3[5](vec3(0.48, 0.03, 0.02), vec3(0.13, 0.012, 0.012), vec3(0.01, 0.26, 0.18), vec3(0.74, 0.74, 0.72), vec3(0.66, 0.44, 0.06));
+const vec3 THREAD[5] = vec3[5](vec3(0.03, 0.06, 0.28), vec3(0.02, 0.02, 0.02), vec3(0.02, 0.32, 0.38), vec3(0.03, 0.06, 0.28), vec3(0.02, 0.015, 0.01));
+const vec3 TROUSER[5] = vec3[5](vec3(0.022, 0.019, 0.017), vec3(0.016, 0.015, 0.016), vec3(0.012, 0.03, 0.022), vec3(0.16, 0.16, 0.16), vec3(0.02, 0.016, 0.012));
+const vec3 BAND[5] = vec3[5](vec3(0.42, 0.08, 0.025), vec3(0.2, 0.02, 0.01), vec3(0.0, 0.28, 0.2), vec3(0.03, 0.06, 0.28), vec3(0.7, 0.48, 0.08));
+const vec3 METAL[5] = vec3[5](vec3(0.55, 0.34, 0.14), vec3(0.26, 0.17, 0.09), vec3(0.75, 0.55, 0.2), vec3(0.62, 0.62, 0.64), vec3(0.95, 0.7, 0.25));
 float h3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
@@ -44,8 +70,9 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
 `)
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
-  vec3 p = vRest; int M = int(vMat + 0.5);
-  if (uHair < 0.5 && (M == 19 || M == 20)) discard;
+  vec3 p = vRest; int M = int(vMat + 0.5), WY = int(uWay + 0.5);
+  if ((uHair < 0.5 || uMann > 0.5) && (M == 19 || M == 20)) discard;
+  if ((uSpear < 0.5 || uMann > 0.5) && (M == 13 || M == 14)) discard;
   vec3 c = vec3(0.5); gR = 0.6; gM = 0.0;
   float n1 = fb(p*9.0), n2 = vn(p*90.0)*fade(p.x*90.0);
   float ang = atan(p.x, p.z);
@@ -64,7 +91,7 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     c = mix(vec3(0.03, 0.015, 0.01), c, smoothstep(1.86, 1.7, p.y) * 0.8 + 0.2); gR = 0.75;
   } else if (M == 3 || M == 11) {
     // bronze, dark with wear
-    c = vec3(0.55, 0.34, 0.14)*(0.75 + 0.3*n1); gR = 0.35; gM = 1.0;
+    c = METAL[WY]*(0.75 + 0.3*n1); gR = 0.35; gM = 1.0;
   } else if (M == 4) {
     // the bead roll at her waist: bone and red, alternate rows
     float k = p.y*160.0 + n1;
@@ -77,27 +104,28 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
       vec2 g = vec2(ang*16.0, bandY/0.3*3.0); vec2 f = fract(g), cl = floor(g);
       float fret = mod(cl.x + cl.y, 2.0) < 1.0 ? step(f.y, f.x) : step(f.x, f.y);
       float edge = step(bandY, 0.03) + step(0.27, bandY);
-      c = mix(mix(vec3(0.42, 0.08, 0.025), vec3(0.02, 0.015, 0.012), fret*fade(g.x)), vec3(0.6, 0.45, 0.2), min(1.0, edge)); gR = 0.7;
+      c = mix(mix(BAND[WY], vec3(0.02, 0.015, 0.012), fret*fade(g.x)), METAL[WY]*1.1, min(1.0, edge)); gR = 0.7;
     }
   } else if (M == 7 || M == 12) {
     // jaguar pelt: tawny gold, paler low, black rosettes
     float ink; float heart = pelt(p, ink);
-    c = mix(vec3(0.3, 0.15, 0.035), vec3(0.42, 0.24, 0.07), n1) * (0.85 + 0.25*vn(p*300.0));
+    c = mix(PELT_A[WY], PELT_B[WY], n1) * (0.85 + 0.25*vn(p*300.0));
     c = mix(c, c*0.62, heart);
-    c = mix(c, vec3(0.02, 0.014, 0.01), ink*fade(p.y*34.0));
+    c = mix(c, INK[WY], ink*fade(p.y*34.0));
+    if (WY == 4) { gM = 0.6; gR = 0.45; }
     gR = 0.85;
   } else if (M == 6 || M == 10) {
     // Maasai shuka: deep red, a check of black and cobalt threads
     vec2 g = vec2(ang*(M == 6 ? 5.0 : 9.0), p.y*(M == 6 ? 18.0 : 30.0));
     vec2 f = fract(g);
     float blk = max(step(f.x, 0.07), step(f.y, 0.07))*fade(g.y), blu = max(step(abs(f.x - 0.5), 0.025), step(abs(f.y - 0.5), 0.025))*fade(g.y);
-    c = mix(vec3(0.36, 0.015, 0.012), vec3(0.48, 0.03, 0.02), n1);
+    c = mix(CLOTH_A[WY], CLOTH_B[WY], n1);
     c = mix(c, vec3(0.03, 0.02, 0.02), blk*0.85);
-    c = mix(c, vec3(0.03, 0.06, 0.28), blu*0.8);
+    c = mix(c, THREAD[WY], blu*0.8);
     gR = 0.82;
   } else if (M == 8 || M == 16) {
     // black war trousers (and the tassel's cord, fused into them): cotton dyed in iron and mud, the weave just showing
-    c = mix(vec3(0.022, 0.019, 0.017), vec3(0.045, 0.036, 0.03), n1) * (0.85 + 0.3*n2); gR = 0.9;
+    c = mix(TROUSER[WY], TROUSER[WY]*2.0 + 0.008, n1) * (0.85 + 0.3*n2); gR = 0.9;
   } else if (M == 9) {
     // rawhide strips bound with crossed thongs
     c = mix(vec3(0.33, 0.22, 0.12), vec3(0.45, 0.32, 0.18), n1);
@@ -127,10 +155,11 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     // bone claws, darker at the points
     c = mix(vec3(0.82, 0.75, 0.6), vec3(0.3, 0.2, 0.12), smoothstep(1.24, 1.19, p.y))*(0.85 + 0.15*n1); gR = 0.35;
   }
+  if (uMann > 0.5) { c = vec3(0.34, 0.35, 0.37)*(0.9 + 0.1*n1); gR = 0.55; gM = 0.0; }
   diffuseColor.rgb = c;
 }`)
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = gM;")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = gR;");
   };
-  return { mat, hook, hair };
+  return { mat, hook, hair, spear, way, mann };
 }
