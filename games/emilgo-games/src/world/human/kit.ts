@@ -1,11 +1,11 @@
 // The warrior's wearable kit: hair, masks and back weapons (src/shop/kit.ts lists them), each a small
 // model baked by tools/operator/kit.ts into the operator's rest frame (op/kit/<id>.glb). Loaded the
 // first time someone wears it (once for everyone), drawn as a skinned mesh on her head or chest bone.
-import { BufferAttribute, BufferGeometry, type Material, Matrix4, MeshLambertMaterial, MeshStandardMaterial, type Texture } from "three";
+import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, type Material, Matrix4, MeshLambertMaterial, MeshStandardMaterial, type Texture } from "three";
 
 const FILES = import.meta.glob("./op/kit/*.glb", { query: "?url", import: "default" }) as Record<string, () => Promise<string>>;
 
-export interface KitPart { geometry: BufferGeometry; map: Texture | null; color: number; vertexColors: boolean; roughness: number; metalness: number }
+export interface KitPart { geometry: BufferGeometry; map: Texture | null; color: number; vertexColors: boolean; roughness: number; metalness: number; alphaTest: number }
 
 const cache = new Map<string, Promise<KitPart[] | null>>();
 
@@ -27,7 +27,11 @@ export function loadKit(id: string): Promise<KitPart[] | null> {
           import("three/examples/jsm/libs/meshopt_decoder.module.js"),
           file(),
         ]);
-        const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+        const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+        // (the operator preview's host serves no binaries: there the file is base64 in JSON)
+        const gltf = url.endsWith(".json")
+          ? await loader.parseAsync(Uint8Array.from(atob((await (await fetch(url)).json()).b64), (c) => c.charCodeAt(0)).buffer, "")
+          : await loader.loadAsync(url);
         gltf.scene.updateMatrixWorld(true);
         const parts: KitPart[] = [];
         gltf.scene.traverse((o) => {
@@ -59,7 +63,7 @@ export function loadKit(id: string): Promise<KitPart[] | null> {
           g.computeBoundingSphere();
           const mat = m.material as MeshStandardMaterial;
           // (an unlit model's photo texture: lit here, as everything on her is)
-          parts.push({ geometry: g, map: mat.map ?? null, color: mat.color.getHex(), vertexColors: !!g.getAttribute("color"), roughness: mat.roughness ?? 0.7, metalness: mat.metalness ?? 0 });
+          parts.push({ geometry: g, map: mat.map ?? null, color: mat.color.getHex(), vertexColors: !!g.getAttribute("color"), roughness: mat.roughness ?? 0.7, metalness: mat.metalness ?? 0, alphaTest: mat.alphaTest || (mat.transparent ? 0.45 : 0) });
         });
         return parts;
       })().catch((e) => {
@@ -72,7 +76,8 @@ export function loadKit(id: string): Promise<KitPart[] | null> {
 
 /** A part's material for a tier (Lambert on Low). */
 export function kitMaterial(p: KitPart, tier: number): Material {
-  const o = { map: p.map, color: p.color, vertexColors: p.vertexColors };
+  // hair cards: cut out by their alpha, both faces drawn
+  const o = { map: p.map, color: p.color, vertexColors: p.vertexColors, alphaTest: p.alphaTest, side: p.alphaTest > 0 ? DoubleSide : FrontSide };
   return tier === 0 ? new MeshLambertMaterial(o) : new MeshStandardMaterial({ ...o, roughness: p.roughness, metalness: p.metalness });
 }
 

@@ -35,7 +35,7 @@ interface Fit {
 export interface KitSrc { id: string; uid: string; tris: number; tex: number; fit: Fit; colour?: [number, number, number]; drop?: RegExp; flip?: boolean; raw?: boolean }
 
 export const KIT_SRC: KitSrc[] = [
-  { id: "afro", uid: "4b2ab828306a4369a0665d9860b13541", tris: 4000, tex: 512, fit: { slot: "head", size: 1.32, y: 0.035, z: -0.008 } },
+  { id: "afro", uid: "4b2ab828306a4369a0665d9860b13541", tris: 10000, tex: 512, fit: { slot: "head", size: 1.5, y: 0.07, z: 0.02 } },
   { id: "cornrows", uid: "c8052613e7894027a272e5af04ca8da4", tris: 3500, tex: 512, fit: { slot: "head", size: 1.08, y: 0.008, z: -0.01 } },
   { id: "nubian", uid: "cdc2aa02d18f40cd9fbbe2762554520f", tris: 2600, tex: 512, fit: { slot: "head", size: 1.22, y: 0.02, z: -0.01 } },
   { id: "headwrap", uid: "30cddcf08c2e4f0fbdc19eb3ced5ed75", tris: 2600, tex: 0, colour: [0.42, 0.05, 0.03], fit: { slot: "head", size: 1.16, y: 0.045, z: -0.005 } },

@@ -155,6 +155,12 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     // bone claws, darker at the points
     c = mix(vec3(0.82, 0.75, 0.6), vec3(0.3, 0.2, 0.12), smoothstep(1.24, 1.19, p.y))*(0.85 + 0.15*n1); gR = 0.35;
   }
+  // another hair worn: her scalp under it dark as hair (hair items are cards over a cap), above her hairline
+  if (uHair < 0.5 && M == 0) {
+    float fr = atan(p.x, p.z - 0.07), line = 1.74 + 0.055*cos(fr) - 0.02*cos(2.0*fr);
+    float cap = smoothstep(line - 0.012, line + 0.006, p.y) * step(abs(p.x), 0.13);
+    c = mix(c, vec3(0.012, 0.01, 0.009)*(0.8 + 0.4*vn(p*600.0)), cap); gR = mix(gR, 0.85, cap);
+  }
   if (uMann > 0.5) { c = vec3(0.34, 0.35, 0.37)*(0.9 + 0.1*n1); gR = 0.55; gM = 0.0; }
   diffuseColor.rgb = c;
 }`)
