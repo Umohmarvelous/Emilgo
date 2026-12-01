@@ -15,6 +15,7 @@ import { GrassField, windStep } from "./grass";
 import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
 import { moonDir, nightSky } from "../../world/nightSky";
+import { Lightning } from "../../world/lightning";
 import { paintSatellite } from "./satellite";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
@@ -101,6 +102,8 @@ export interface OpenWorld {
   setDim(k: number): void;
   /** The Harmattan (Phase 6): 0 clear … 1 a sandstorm (dusty haze, `see` metres of view). */
   setDust(k: number, see: number): void;
+  /** v10 (row 15): the night's thunder: a strike `dist` metres off has just been heard (the Africa world's night only). */
+  onThunder: ((dist: number) => void) | null;
   /** What's drawn now (for the dev page and the perf gate). */
   stats(): { cells: number; pvsCut: number };
   /** The HDR sky's light (an equirect HDR), for the lit tiers' environment; null without the library. */
@@ -1259,9 +1262,13 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     sphere.frustumCulled = false;
     sky.group.add(sphere);
   }
+  // v10 (row 15): the night's far-off storm (its bolt, the sky's flash, the land lit a moment, the thunder later).
+  const lightning = africaNight ? new Lightning(view) : null;
+  if (lightning && import.meta.env.DEV) (window as unknown as { __lightning: Lightning }).__lightning = lightning;
   if (africaNight) {
     for (const c of sky.group.children) c.visible = false;
-    sky.group.add(nightSky(view * 0.94, uTime, spec.tier > 0));
+    sky.group.add(nightSky(view * 0.94, uTime, spec.tier > 0, lightning!.flash));
+    group.add(lightning!.mesh);
   }
   const hemi = africaNight ? new HemisphereLight(0x3a4a78, 0x0e0d10, 1.05) : new HemisphereLight(photo ? (night ? 0x5a6a90 : 0xdfe8f2) : night ? 0x6a7ab0 : 0xf2e0c4, photo ? (night ? 0x202024 : 0x5a5650) : 0x6a5038, night ? 1.3 : 1.25);
   // (Africa at night: the moon, cool and soft; it casts no shadow.)
@@ -1676,6 +1683,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const cutSky = new Color(0x080a12);
   const dustSky = new Color(0xc9a46a);
   const lit = { hemi: hemi.intensity, sun: sun.intensity };
+  let hemiBase = hemi.intensity;
   const air: { dim: number; dust: number; see: number } = { dim: 0, dust: 0, see: view };
   const fogNear = fog.near;
   const fogFar = fog.far;
@@ -1700,6 +1708,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     setDim(k) {
       const d = Math.max(0, Math.min(1, k));
       hemi.intensity = lit.hemi * (1 - 0.82 * d);
+      hemiBase = hemi.intensity;
       sun.intensity = lit.sun * (1 - 0.95 * d);
       air.dim = d;
       mix();
@@ -1716,6 +1725,10 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       uTime.value += dt;
       windStep(dt);
       sky.update(dt, cam);
+      if (lightning) {
+        lightning.update(dt, cam);
+        hemi.intensity = hemiBase + lightning.light * 1.6;
+      }
       grass?.update(cam);
       props?.update(cam);
       const here = cellIndex(cam.x, cam.z);
@@ -1753,7 +1766,11 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
       for (const c of cells) for (const o of c.objects) o.visible = true;
       await renderer.compileAsync(scene, camera);
     },
+    set onThunder(f: ((dist: number) => void) | null) {
+      if (lightning) lightning.onThunder = f;
+    },
     dispose() {
+      lightning?.dispose();
       grass?.dispose();
       props?.dispose();
       sky.dispose();

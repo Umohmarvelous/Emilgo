@@ -708,6 +708,16 @@ export class Sound {
     this.tone(70, t + 0.03, 1.1, { type: "sine", gain: 0.3 * g, to: 38 });
   }
 
+  /** v10 (row 15): far thunder (the night's storm, `dist` metres off): a soft crack nearer, then a long low roll. */
+  thunder(dist: number): void {
+    const t = this.now;
+    const g = Math.max(0.25, Math.min(1, 600 / dist));
+    if (dist < 650) this.noise(t, 0.12, { gain: 0.08 * g, freq: 1800, type: "bandpass" });
+    this.noise(t + 0.05, 3.2, { gain: 0.2 * g, freq: 160, type: "lowpass" });
+    this.tone(52, t + 0.1, 2.6, { type: "sine", gain: 0.16 * g, to: 34 });
+    this.noise(t + 0.9, 2.2, { gain: 0.1 * g, freq: 110, type: "lowpass" });
+  }
+
   /** A low, ominous drum after a catch (step 6): a deep hit and its softer echo. */
   drum(near: boolean): void {
     const t = this.now + 0.12;

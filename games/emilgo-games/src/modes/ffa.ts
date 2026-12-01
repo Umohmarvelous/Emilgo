@@ -7,7 +7,7 @@
 // pulls the camera back and swings it behind the car); the session lends the renderer, the people, the HUD
 // and the controls (modes/types.ts).
 
-import { Birds } from "../maps/birds";
+import { Birds, Vultures } from "../maps/birds";
 import { Vector3 } from "three";
 
 import { RADIO_IDS, RADIO_NAME, type RadioId } from "../audio/radio";
@@ -237,6 +237,8 @@ export class FfaMode implements GameMode {
   private kcCard = { who: "", what: "" };
   /** v8 (A19): the flocks in the sky. */
   private readonly birds: Birds | null;
+  /** v10 (row 15): the Africa world's vultures, by day. */
+  private readonly vultures: Vultures | null;
   private kcOn = false;
   private dryAt = 0;
   private autoTick = 0;
@@ -363,6 +365,10 @@ export class FfaMode implements GameMode {
     this.gadgets = new GadgetView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
     // v8 (A19): the flocks from Ball Haunt's sky, crossing Free For All's (by day: not Dead Streets' night, not Lights Out).
     this.birds = !m.module("blackout") ? new Birds(m.seed, 0, true) : null;
+    this.vultures = world.layout.props?.length && h.settings.lightMode !== "dark" && !m.module("blackout") ? new Vultures() : null;
+    if (this.vultures) h.scene.add(this.vultures.group);
+    // v10 (row 15): the night's thunder, heard here.
+    world.onThunder = (d) => h.sound.thunder(d);
     if (this.birds) h.scene.add(this.birds.group);
     h.scene.add(this.gadgets.group);
     this.modes6 = new ModesView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
@@ -845,6 +851,8 @@ export class FfaMode implements GameMode {
         break;
       }
       case "eliminated": {
+        // v10: the vultures come over to circle where someone fell near you.
+        if (this.vultures && Math.hypot(e.x - me.x, e.z - me.z) < 250) this.vultures.gather(e.x, e.z);
         // The announcer: who is out (you, a teammate, an enemy; the name is on screen).
         const c = m.get(e.id);
         if (c) h.sound.voice.eliminated(c === me ? "you" : m.sameSquad(c, me) ? "mate" : "enemy");
@@ -1256,6 +1264,9 @@ export class FfaMode implements GameMode {
     if (this.birds) {
       this.birds.follow(cam.x, me.h, cam.z);
       this.birds.update(dt);
+    }
+    if (this.vultures) {
+      this.vultures.update(dt, cam.x, me.h, cam.z);
     }
     // The kill cam: the bodies as they were, from behind whoever took you out.
     const kc = this.killCam?.frame(m) ?? null;
@@ -1942,9 +1953,14 @@ export class FfaMode implements GameMode {
   dispose(): void {
     const h = this.host;
     h.sound.muffle(0);
+    this.world.onThunder = null;
     if (this.birds) {
       h.scene.remove(this.birds.group);
       this.birds.dispose();
+    }
+    if (this.vultures) {
+      h.scene.remove(this.vultures.group);
+      this.vultures.dispose();
     }
     this.sendBoards();
     this.gone = true;

@@ -189,3 +189,115 @@ export class Birds {
     (this.mesh.material as MeshLambertMaterial).dispose();
   }
 }
+
+/**
+ * v10 (row 15, F11 "vultures", approved; cost asked: ~6 birds, one draw): a kettle of vultures riding a thermal over
+ * the Africa world by day. They circle wide and slow, banked into the turn, wings held out (a slow flex, rarely a
+ * flap), high over the land round you; when someone falls near you they drift over to circle there. The flocks'
+ * shape (birdGeometry), bigger and broader-winged. One instanced mesh; a matrix a bird a frame.
+ */
+const KETTLE = 6;
+
+export class Vultures {
+  readonly group = new Group();
+  private readonly mesh: InstancedMesh;
+  private readonly uTime = { value: 0 };
+  private time = 0;
+  /** The thermal's middle (where they circle), where it's going, and since when that was chosen. */
+  private readonly at = new Vector3(1e9, 0, 0);
+  private readonly to = new Vector3();
+  private since = 0;
+  private readonly ring: { r: number; w: number; a: number; h: number }[] = [];
+  private seed = 4111;
+
+  constructor() {
+    const geo = birdGeometry();
+    const phase = new Float32Array(KETTLE);
+    for (let i = 0; i < KETTLE; i++) phase[i] = this.rnd() * 6.28;
+    geo.setAttribute("aPhase", new InstancedBufferAttribute(phase, 1));
+    const mat = new MeshLambertMaterial({ color: 0x2a221c });
+    mat.side = 2;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.uTime;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aWing;\nattribute float aPhase;\nuniform float uTime;")
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          // Gliding: the wings flex slowly; now and then (a few seconds in thirty) a few deep beats.
+          float beat = smoothstep(0.93, 0.97, sin(uTime * 0.21 + aPhase * 3.0));
+          float f = sin(uTime * 1.3 + aPhase) * 0.25 * (1.0 - beat) + sin(uTime * 7.0 + aPhase) * beat;
+          transformed.y += f * aWing * 0.26 + aWing * aWing * 0.06;
+          // Broader, fingered wings than the flocks' swallows.
+          transformed.z += aWing * 0.09;`,
+        );
+    };
+    this.mesh = new InstancedMesh(geo, mat, KETTLE);
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.name = "vultures";
+    this.group.add(this.mesh);
+    for (let i = 0; i < KETTLE; i++) this.ring.push({ r: 16 + this.rnd() * 22, w: (0.16 + this.rnd() * 0.1) * (this.rnd() < 0.3 ? -1 : 1), a: this.rnd() * 6.28, h: 28 + this.rnd() * 24 });
+  }
+
+  private rnd(): number {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647;
+  }
+
+  /** Someone fell at (x, z): they come over to circle there (if it's near enough to matter to you). */
+  gather(x: number, z: number): void {
+    this.to.set(x, 0, z);
+    this.since = this.time;
+  }
+
+  /** Per frame: round the camera (x, ground y, z). */
+  update(dt: number, x: number, y: number, z: number): void {
+    this.time += dt;
+    this.uTime.value = this.time;
+    // Too far from you (a new match, a portal, a long run): a new thermal near you.
+    const far = Math.hypot(this.at.x - x, this.at.z - z) > 320;
+    if (far || (this.time - this.since > 75 && Math.hypot(this.to.x - x, this.to.z - z) > 200)) {
+      const a = this.rnd() * 6.28;
+      const d = 70 + this.rnd() * 90;
+      this.to.set(x + Math.cos(a) * d, 0, z + Math.sin(a) * d);
+      if (far) this.at.copy(this.to);
+      this.since = this.time;
+    }
+    // The thermal drifts to where they're going (they glide there at ~7 m/s).
+    const dx = this.to.x - this.at.x;
+    const dz = this.to.z - this.at.z;
+    const l = Math.hypot(dx, dz);
+    if (l > 0.5) {
+      const s = Math.min(l, 7 * dt);
+      this.at.x += (dx / l) * s;
+      this.at.z += (dz / l) * s;
+    }
+    this.at.y += (y - this.at.y) * Math.min(1, dt * 0.3);
+    for (let i = 0; i < KETTLE; i++) {
+      const b = this.ring[i];
+      b.a += b.w * dt;
+      const px = this.at.x + Math.cos(b.a) * b.r;
+      const pz = this.at.z + Math.sin(b.a) * b.r;
+      // Heading along the circle; banked into the turn.
+      const s = Math.sign(b.w);
+      const yaw = Math.atan2(-Math.sin(b.a) * s, Math.cos(b.a) * s);
+      _q.setFromAxisAngle(UP, yaw);
+      _q2.setFromAxisAngle(FWD, 0.38 * s);
+      _q.multiply(_q2);
+      _p.set(px, this.at.y + b.h + Math.sin(this.time * 0.3 + i) * 2, pz);
+      _s.setScalar(2.8);
+      _m.compose(_p, _q, _s);
+      this.mesh.setMatrixAt(i, _m);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as MeshLambertMaterial).dispose();
+  }
+}
+
+const _q2 = new Quaternion();
+const FWD = new Vector3(0, 0, 1);

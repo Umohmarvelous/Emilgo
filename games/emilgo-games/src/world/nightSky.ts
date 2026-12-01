@@ -3,24 +3,25 @@
 // warm glow at the horizon; stars of every brightness, a few coloured, twinkling; the Milky Way as a dusty band
 // with dark lanes across a great circle; a low full moon with a halo. No texture. One draw.
 
-import { BackSide, Mesh, ShaderMaterial, SphereGeometry, type Vector3 } from "three";
+import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from "three";
 
 /** Where the moon hangs (and the moonlight comes from): low in the south-west. */
 export function moonDir(out: Vector3): Vector3 {
   return out.set(-0.55, 0.42, 0.72).normalize();
 }
 
-export function nightSky(radius: number, time: { value: number }, hq: boolean): Mesh {
+/** v10 (row 15): `flash`: a lightning strike's light on the clouds (world/lightning.ts), strength and direction. */
+export function nightSky(radius: number, time: { value: number }, hq: boolean, flash?: { uFlash: { value: number }; uFlashDir: { value: Vector3 } }): Mesh {
   const g = new SphereGeometry(radius, 48, 24);
   const m = new ShaderMaterial({
-    uniforms: { uTime: time },
+    uniforms: { uTime: time, uFlash: flash?.uFlash ?? { value: 0 }, uFlashDir: flash?.uFlashDir ?? { value: new Vector3(1, 0, 0) } },
     defines: { HQ: hq ? 1 : 0 },
     side: BackSide,
     depthWrite: false,
     fog: false,
     vertexShader: /* glsl */ `varying vec3 vD;
       void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `uniform float uTime; varying vec3 vD;
+    fragmentShader: /* glsl */ `uniform float uTime; uniform float uFlash; uniform vec3 uFlashDir; varying vec3 vD;
       float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
@@ -65,6 +66,12 @@ export function nightSky(radius: number, time: { value: number }, hq: boolean): 
         float disc = smoothstep(0.99955, 0.9997, mc);
         col += vec3(0.88, 0.89, 0.84) * disc * (0.82 + 0.18 * n3(d * 900.0));
         col += vec3(0.14, 0.16, 0.22) * pow(max(mc, 0.0), 180.0) + vec3(0.03, 0.035, 0.05) * pow(max(mc, 0.0), 12.0);
+        // Lightning: the clouds lit round the strike, and a little everywhere (dimming the stars).
+        if (uFlash > 0.0) {
+          float near = pow(max(dot(d, uFlashDir), 0.0), 5.0);
+          float cloud = 0.55 + 0.45 * fbm(d * 7.0 + 11.0);
+          col = col * (1.0 - 0.5 * uFlash) + vec3(0.32, 0.36, 0.5) * uFlash * (near * 1.4 + 0.12) * cloud * smoothstep(-0.05, 0.25, up);
+        }
         // Below the horizon: the dark ground's own glow (the fog takes over there).
         col = mix(col, vec3(0.012, 0.012, 0.016), smoothstep(0.0, -0.08, up));
         gl_FragColor = vec4(col, 1.0);
