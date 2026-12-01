@@ -25,7 +25,6 @@
 import { GROWTH, GUN_KINDS, GUNS, POWER, VEHICLES, WEAK, type GunKind } from "../../config";
 import { WARD } from "../../content/items";
 import type { ItemsModule } from "./items";
-import type { AbilitiesModule } from "./abilities";
 import { SpotGrid } from "../core/spotgrid";
 import type { Contestant } from "../core/body";
 import type { Match } from "../core/match";
@@ -587,9 +586,6 @@ export class GunsModule implements RuleModule {
     // takes little.
     if (!bare && by && by !== c && how !== "blast" && how !== "zone" && m.effect(by, "strength") > 0) amount *= how === "melee" ? POWER.strength.melee : POWER.strength.gun;
     if (!bare && m.effect(c, "rise") > 0) amount *= POWER.riseTake;
-    // 1 Dec 2026: Blood of the Leopard's gold shell soaks what it can first (modules/abilities.ts).
-    if (!bare) amount = m.module<AbilitiesModule>("abilities")?.soak(m, c, amount) ?? amount;
-    if (amount <= 0) return;
     let left = amount;
     if (this.armour[i] > 0 && !bare) {
       const a = Math.min(this.armour[i], amount * GUNS.armour.share);
@@ -625,7 +621,7 @@ export class GunsModule implements RuleModule {
   }
 
   /** A blast: damage falling from `dmg` at its heart to nothing at `r` (walls between shield), other drums go up too. */
-  blast(m: Match, x: number, y: number, z: number, r: number, dmg: number, by: Contestant | null): void {
+  private blast(m: Match, x: number, y: number, z: number, r: number, dmg: number, by: Contestant | null): void {
     for (const c of m.contestants) {
       if (c.status !== "alive") continue;
       const d = Math.hypot(c.x - x, c.h + 1 - y, c.z - z);
