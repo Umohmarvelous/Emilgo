@@ -134,6 +134,8 @@ export class Game {
   private readonly fx = new Effects();
   /** High only: bloom, grade, vignette. */
   private post: Post | null = null;
+  /** v10: frames drawn (Medium's shadow map every other one). */
+  private drawN = 0;
   /** Medium's grade pass; Low grades through the lights, the exposure and the veil. */
   private grade: Grade | null = null;
   private readonly gradeVeil = document.createElement("div");
@@ -1584,6 +1586,12 @@ export class Game {
    * the lights, the exposure and the veil).
    */
   private draw(look: GradeLook = this.lookNow()): void {
+    // v10 (row 17, the launch check): Medium redraws its shadow map every other frame (the map and its matrix stay a
+    // pair, so nothing tears; a moving shadow trails a frame): the shadow pass was a fifth of Medium's frame on the
+    // Africa world at 4× throttle. High and Max every frame.
+    const sm = this.renderer.shadowMap;
+    sm.autoUpdate = this.spec.tier !== 1;
+    if (!sm.autoUpdate) sm.needsUpdate = (this.drawN++ & 1) === 0;
     if (this.spec.fancy) {
       this.world?.beforeRender(this.renderer, this.scene, this.camera);
       if (!this.post) this.post = new Post();

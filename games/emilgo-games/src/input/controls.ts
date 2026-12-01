@@ -673,6 +673,10 @@ export class Controls {
 
   /** Show or hide the in-play buttons (they never show on menus). */
   showActions(on: boolean): void {
+    // v10 (row 17): called every frame in a match; the clusters are placed only when the buttons come on (placing
+    // reads the layout back: every frame it cost a forced layout or two).
+    const was = this.actionsOn;
+    this.actionsOn = on;
     this.actions.hidden = !on;
     // Off, the chat button may still stand alone (rooms, results): .play marks the full set.
     this.actions.classList.toggle("play", on);
@@ -682,8 +686,9 @@ export class Controls {
     if (!on) this.setNear(false, false);
     this.placeMoveHome();
     // v8 (B7): shown, the side clusters can measure where FIRE is.
-    if (on) requestAnimationFrame(() => placeClusters([this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots], this.ctlLayout));
+    if (on && !was) requestAnimationFrame(() => placeClusters([this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots], this.ctlLayout));
   }
+  private actionsOn = false;
 
   /** Which bottom-centre buttons apply right now: someone in reach to attack, a ball to grab (Free For All: brace with the attacks). */
   setNear(attack: boolean, grab: boolean): void {

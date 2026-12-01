@@ -689,7 +689,7 @@ export class TreasureView {
     this.ringParts.push(ringMesh, disc);
     this.machine.add(body, lit, screen, ringMesh, disc);
     // v7 (H6): while an upload runs, a pulse rolls out from the machine across the ground every PULSE_EVERY s.
-    const pulseMat = new MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
+    const pulseMat = new MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true });
     for (let k = 0; k < 2; k++) {
       const pm = new Mesh(new RingGeometry(0.9, 1, 96, 1).rotateX(-Math.PI / 2), k ? pulseMat.clone() : pulseMat);
       pm.position.y = 0.12;
@@ -701,7 +701,7 @@ export class TreasureView {
     }
     {
       const red = new MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.95, depthWrite: false });
-      const ring = new Mesh(new RingGeometry(0.34, 0.42, 32), new MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.8, side: DoubleSide, depthWrite: false, blending: AdditiveBlending }));
+      const ring = new Mesh(new RingGeometry(0.34, 0.42, 32), new MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.8, side: DoubleSide, depthWrite: false, blending: AdditiveBlending, forceSinglePass: true }));
       this.bountyMark.add(new Mesh(new OctahedronGeometry(0.2), red), ring);
       this.bountyMark.visible = false;
       this.bountyMark.renderOrder = 4;

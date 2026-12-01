@@ -6,7 +6,7 @@
 // Each model comes back as its parts merged by material (one draw a material), standing on y = 0, centred,
 // in metres (the bake normalised it: content/africaModels.ts has its size, which the server uses too).
 
-import { BufferAttribute, type BufferGeometry, type Material, Mesh, MeshLambertMaterial, type MeshStandardMaterial, type Texture } from "three";
+import { BufferAttribute, type BufferGeometry, DoubleSide, type Material, Mesh, MeshLambertMaterial, type MeshStandardMaterial, type Texture } from "three";
 import type { AfricaModel } from "../content/africaModels";
 import { ktx2Loader, libJson } from "./ktx";
 import { LIB_BASE } from "./library";
@@ -99,7 +99,11 @@ async function load(id: string, level: AfricaLevel, pbr: boolean): Promise<Afric
       if (!g) continue;
       g.computeBoundingSphere();
       tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
-      parts.push({ geometry: g, material: pbr ? m : lambert(m as MeshStandardMaterial) });
+      const mat = pbr ? m : lambert(m as MeshStandardMaterial);
+      // v10 (row 17): leaves and fronds come blended and double-sided: three.js would draw each twice (back, then
+      // front), re-checking its program both times, every frame. One pass is enough for alpha-cut foliage.
+      if (mat.transparent && mat.side === DoubleSide) mat.forceSinglePass = true;
+      parts.push({ geometry: g, material: mat });
     }
     return parts.length ? { id, level, parts, tris } : null;
   } catch {

@@ -306,6 +306,9 @@ export class Scenery {
     this.reach = leafy ? 20 : 34;
     const lg = new PlaneGeometry(1, 1);
     const lmat = new MeshBasicMaterial({ map: litterTexture(), transparent: true, alphaTest: 0.3, side: DoubleSide });
+    // v10 (row 17): one pass (alpha-tested, order doesn't matter): three.js draws a transparent double-sided material
+    // twice otherwise, re-checking its program both times, every frame.
+    lmat.forceSinglePass = true;
     lmat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", "#include <common>\nattribute float aKind;")
