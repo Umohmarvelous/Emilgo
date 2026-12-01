@@ -25,6 +25,7 @@ import { MeshoptEncoder } from "meshoptimizer";
 import { GROUND, JBW_SRC, pieces } from "./jbw-load";
 import { editJbw } from "./jbw-edit";
 import { addHair } from "./jbw-hair";
+import { writeGameBody } from "./jbw-game";
 import { jbwWelded } from "./jbw-seg";
 
 const OUT = "dev/operator/out/jbw-rig.glb";
@@ -98,9 +99,11 @@ keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J
     const T = a + b;
     if (T < 1e-3) continue;
     if (isDrape) {
+      // (1 Dec, for the game's long strides and crouches: half of the legs' share hangs from the hips)
       const s = smoothX(-0.1, 0.1, X(i) - cx);
-      rest.set(thl, (rest.get(thl) ?? 0) + T * s);
-      rest.set(thr, (rest.get(thr) ?? 0) + T * (1 - s));
+      rest.set(pelvis, (rest.get(pelvis) ?? 0) + T * 0.5);
+      rest.set(thl, (rest.get(thl) ?? 0) + T * 0.5 * s);
+      rest.set(thr, (rest.get(thr) ?? 0) + T * 0.5 * (1 - s));
       put(i, rest); nd++;
     } else {
       // a hard left/right seam ran down the middle: near it the cloth now hangs from the pelvis,
@@ -296,3 +299,6 @@ doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({
 const bin = await io.registerDependencies({ "meshopt.encoder": MeshoptEncoder }).writeBinary(doc);
 writeFileSync(OUT, bin);
 console.log(`${OUT}: ${(bin.byteLength / 1e6).toFixed(2)} MB, ${root.listAnimations().map((a) => a.getName()).join(", ")}`);
+
+// ---- the game's operator body (src/world/human/op/jbw*.bin): her, on the game's own skeleton
+await writeGameBody({ P, N, J, W, lab, I, DI, DW, labels, joints: m.joints, ibm, particles: part, chains, capsules, sockets });

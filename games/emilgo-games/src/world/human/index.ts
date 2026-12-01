@@ -47,8 +47,9 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { CLIPS as OP_CLIPS, onOperatorsReady, operatorBody, operatorsReady } from "./op";
-import { suitMaterial } from "./suit";
+import { CLIPS as OP_CLIPS, onOperatorsReady, operatorBody, operatorDyn, operatorsReady } from "./op";
+import { JbwDynamics } from "./jbwDyn";
+import { jbwPaint } from "./jbwPaint";
 import { danceReady } from "./mocapPose";
 import type { FigurineDef } from "../../shop/figurines";
 
@@ -541,7 +542,10 @@ export class Human {
     // redo 40 matrix products and re-upload the texture every frame for every
     // body in view. Rebuilt only after a pose (updateSkin).
     mesh.bindMode = DetachedBindMode;
-    mesh.skeleton.update = () => this.updateSkin();
+    mesh.skeleton.update = () => {
+      this.updateSkin();
+      this.stepDyn();
+    };
     mesh.scale.setScalar(look.height);
     // Bound the whole reachable pose (arms up, lying down), not just the rest pose.
     mesh.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.6);
@@ -602,7 +606,7 @@ export class Human {
       this.rebone();
       if (wantOp) {
         this.baseMat ??= this.mesh.material as Material;
-        this.opMat ??= suitMaterial(this.look, this.tier, this.body.rest);
+        this.opMat ??= this.warriorMaterial();
         this.mesh.material = this.opMat;
       } else if (this.baseMat) this.mesh.material = this.baseMat;
       this.anim.mocap = wantOp || !!this.zkind;
@@ -613,6 +617,51 @@ export class Human {
       this.showArmour();
       this.applyFx();
     }
+  }
+
+  /** Her dynamics (jbwDyn.ts) while wearing her body, and the switch for her default hair. */
+  private dyn: JbwDynamics | null = null;
+  private hairOn: { value: number } | null = null;
+  private dynDt = 0;
+  private readonly dynM: Matrix4[] = [];
+
+  /** The warrior's paint (jbwPaint.ts) on the tier's material, her chains patched in. */
+  private warriorMaterial(): Material {
+    const d = operatorDyn()!;
+    const base = this.tier === 0 ? new MeshLambertMaterial() : new MeshStandardMaterial({ roughness: 0.7, metalness: 0 });
+    const { mat, hook, hair } = jbwPaint(new Matrix4().makeScale(1 / d.scale, 1 / d.scale, 1 / d.scale), base);
+    // Her skirt, sash and cuffs are single sheets.
+    mat.side = DoubleSide;
+    this.hairOn = hair;
+    const sk = this.mesh.skeleton;
+    for (let j = 0; j < BONES.length; j++) this.dynM.push(new Matrix4());
+    this.dyn = new JbwDynamics(d, {
+      bone: (j) => this.dynM[j],
+      ibm: (j) => sk.boneInverses[j],
+      world: () => this.mesh.matrixWorld,
+      bind: () => this.mesh.bindMatrix,
+      index: (n) => BONES.indexOf(n as BoneName),
+    });
+    this.dyn.patch(mat, hook, `jbw${this.tier === 0 ? "L" : "S"}`);
+    return mat;
+  }
+
+  /** Her default hair (the dread and its cuff) on or off: off while another hair item is worn. */
+  setHair(on: boolean): void {
+    if (this.hairOn) this.hairOn.value = on ? 1 : 0;
+  }
+
+  /** Step her chains (at render, after the skin has read the bones): near bodies only. */
+  private stepDyn(): void {
+    const dyn = this.dyn;
+    if (!dyn) return;
+    dyn.enabled = this.op && this.level >= 2;
+    if (dyn.enabled) {
+      this.mesh.updateWorldMatrix(true, false);
+      for (let j = 0; j < this.dynM.length; j++) this.dynM[j].multiplyMatrices(this.mesh.matrixWorld, this.local[j]);
+    }
+    dyn.step(this.dynDt);
+    this.dynDt = 0;
   }
 
   /** The body at a level: the operator's while dressed as one, else the look's own. */
@@ -831,6 +880,7 @@ export class Human {
   /** Advance and pose. `speed` m/s on the ground; `stance` 0..2; `air` 0..1 (1: jumping); `slide` 0/1. */
   update(dt: number, speed: number, stance = 0, air = 0, slide = 0, moveYaw = 0): void {
     const a = this.anim;
+    this.dynDt += dt;
     mythicClock.value = performance.now() / 1000;
     // v9: the whole-body clip runs its course.
     if (a.clip) {
@@ -1030,6 +1080,12 @@ export class Human {
 
   /** v6 max (3.7): growth's armour for the body's level now (or none). v9: the mythic armour, unless a figurine. */
   private showArmour(): void {
+    // 1 Dec 2026: the warrior wears her own kit: the robotic armour (growth's, the mythic stages') was cut
+    // for the old mannequin operator and stays off her.
+    if (this.op) {
+      if (this.armour) this.armour.visible = false;
+      return;
+    }
     const myth = this.mythicStage;
     if (myth > 0) {
       // The veins switched off: the geometry without them (stage 1's), whatever the stage.
@@ -1277,6 +1333,7 @@ export class Human {
     releaseTexture(this.tex);
     (this.mesh.material as Material).dispose();
     this.opMat?.dispose();
+    this.dyn?.tex.dispose();
     this.baseMat?.dispose();
     this.mesh.skeleton.dispose();
     this.mesh.removeFromParent();

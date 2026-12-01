@@ -113,6 +113,19 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
       }
     }
     const pelvisJ = o.joints.indexOf("pelvis");
+    // a leg's share: the thigh, handing over to the calf across the knee (±kw); near the middle the two
+    // legs cross over smoothly (±8 cm) and the pelvis takes the very middle, so a stride spreads the
+    // cloth between her legs instead of tearing it along one line
+    const legShare = (p: V3, amount: number, kw: number, m: Map<number, number>) => {
+      const add = (j: number, x: number) => m.set(j, (m.get(j) ?? 0) + x);
+      const d = p[0] - cx, f = 1 - smooth(0.0, 0.05, Math.abs(d)), sl = smooth(-0.08, 0.08, d);
+      add(pelvisJ, amount * f);
+      legs.forEach((l, li) => {
+        const share = amount * (1 - f) * (li === 0 ? sl : 1 - sl), sc = smooth(l.b[1] + kw, l.b[1] - kw, p[1]);
+        add(o.joints.indexOf(`thigh_${l.s}`), share * (1 - sc));
+        add(o.joints.indexOf(`calf_${l.s}`), share * sc);
+      });
+    };
     const hem = (p: V3) => { const th = Math.atan2(p[2] - cz, p[0] - cx); return 0.795 + 0.01 * Math.sin(3 * th + 0.4) + 0.006 * Math.sin(7 * th + 1.3); };
     let nIn = 0;
     for (let v = 0; v < NV0; v++) {
@@ -127,13 +140,9 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
       const q: V3 = [pl.a[0] + (pl.dx / (pl.r || 1)) * rn, p[1], pl.a[2] + (pl.dz / (pl.r || 1)) * rn];
       const np: V3 = [p[0] + (q[0] - p[0]) * t, p[1], p[2] + (q[2] - p[2]) * t];
       g.P.splice(v * 3, 3, ...np);
-      // weights: the trousers' at the new place
-      // its leg: the thigh, handing over to the calf across the knee; near the middle, the pelvis
-      const knee = legs[li].b[1], sc = smooth(knee + 0.05, knee - 0.05, np[1]), f = 1 - smooth(0.02, 0.08, Math.abs(np[0] - cx));
-      const m = g.w(v, 1 - t), add = (j: number, x: number) => m.set(j, (m.get(j) ?? 0) + x);
-      add(o.joints.indexOf(`thigh_${legs[li].s}`), t * (1 - f) * (1 - sc));
-      add(o.joints.indexOf(`calf_${legs[li].s}`), t * (1 - f) * sc);
-      add(pelvisJ, t * f);
+      // weights: her legs'
+      const m = g.w(v, 1 - t);
+      legShare(np, t, 0.05, m);
       g.setW(v, m);
       if (t > 0.5) g.lab[v] = TROUSERS;
       touched.add(v); nIn++;
@@ -147,11 +156,8 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
       if ((g.lab[v] !== TROUSERS && g.lab[v] !== TAIL) || touched.has(v)) continue;
       const p = g.p(v), u = smooth(0.78, 0.68, p[1]);
       if (u <= 0) continue;
-      const li = legOf(p), knee = legs[li].b[1], sc = smooth(knee + 0.08, knee - 0.08, p[1]), f = 1 - smooth(0.02, 0.08, Math.abs(p[0] - cx));
-      const m = g.w(v, 1 - u), add = (j: number, x: number) => m.set(j, (m.get(j) ?? 0) + x);
-      add(o.joints.indexOf(`thigh_${legs[li].s}`), u * (1 - f) * (1 - sc));
-      add(o.joints.indexOf(`calf_${legs[li].s}`), u * (1 - f) * sc);
-      add(pelvisJ, u * f);
+      const m = g.w(v, 1 - u);
+      legShare(p, u, 0.08, m);
       g.setW(v, m); nT++;
     }
     console.log(`trousers (and the cord fused to them): ${nT} re-weighted to their own leg`);
@@ -233,6 +239,21 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
   }
   const cutAway: number[] = [];
   for (let v = 0; v < NV0; v++) { const [x, y, z] = g.p(v); if (gone[v] && y > 1.62 && Math.hypot(x, z - skull.c[2]) < 0.14) cutAway.push(v); }
+  // where the sculpt fused her hands to her hips (the right hand rests on the skirt): the triangles that
+  // join a forearm or hand to the hips or the skirt would stretch from hip to hand once she moves
+  {
+    const isJ = (re: RegExp) => new Set(o.joints.map((n, i) => (re.test(n) ? i : -1)).filter((i) => i >= 0));
+    const handJ = isJ(/^(lowerarm|hand)_/), hipJ = isJ(/^(pelvis|thigh_|spine_01)/);
+    const share = (v: number, set: Set<number>) => { let w = 0; for (let k = 0; k < 4; k++) if (set.has(g.J[v * 4 + k])) w += g.W[v * 4 + k]; return w; };
+    const kt = keepTri.splice(0);
+    let cut = 0;
+    for (let t = 0; t < kt.length; t += 3) {
+      const vs = [kt[t], kt[t + 1], kt[t + 2]];
+      if (vs.some((v) => share(v, handJ) > 0.5) && vs.some((v) => share(v, hipJ) > 0.5)) { cut++; continue; }
+      keepTri.push(...vs);
+    }
+    console.log(`hands parted from the hips: ${cut} triangles`);
+  }
   const removedBangle = new Set<number>();
   for (let v = 0; v < NV0; v++) if (g.lab[v] === BANGLE && g.P[v * 3 + 1] < 1.08) removedBangle.add(v);
 

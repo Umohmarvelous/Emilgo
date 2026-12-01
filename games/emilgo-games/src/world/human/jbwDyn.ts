@@ -1,26 +1,42 @@
-// Dev only (for now): the warrior's dynamics at run time — additive corrections on top of the
-// rigger's skinning (tools/operator/jbw.ts bakes the data).
+// The warrior operator's dynamics (her dread, earrings, beads, skirt, sash tie, necklaces): additive
+// corrections on top of her skinning, baked by tools/operator/jbw.ts (chains, particles, capsules).
 //
-// Each particle's GOAL is where the rig itself carries its rest point (the rigger's own weights, LBS).
+// Each particle's GOAL is where the skin itself carries its rest point (its host bones' weights, LBS).
 // A verlet sim lags behind the goals (inertia, stiffness, damping), partly keeps its world rest
 // direction when she tilts (hang), keeps its link lengths and stays out of her body capsules (never
 // deeper than the goal itself sits). Each link's correction is C = T(x_parent)·R(goal dir → sim dir)·T(−g_parent):
-// the identity whenever the sim sits on its goals, so a still (or switched-off) warrior is the
-// original rig, vertex for vertex. In the shader, after skinning: v' = Σ w·C·v + (1 − Σw)·v.
+// the identity whenever the sim sits on its goals, so a still (or switched-off) body is the plain
+// skin, vertex for vertex. In the shader, after skinning: v' = Σ w·C·v + (1 − Σw)·v.
+//
+// The rig is whatever skins her: the game's skeleton (src/world/human/index.ts) or her own glTF joints
+// (the dev viewer, dev/operator/warrior.ts).
 import {
-  BufferAttribute, BufferGeometry, DataTexture, FloatType, LineBasicMaterial, LineSegments, Material, Matrix4,
-  Quaternion, RGBAFormat, SkinnedMesh, Vector3, type WebGLProgramParametersWithUniforms,
+  BufferAttribute, BufferGeometry, DataTexture, FloatType, LineBasicMaterial, LineSegments, type Material, Matrix4,
+  Quaternion, RGBAFormat, Vector3, type WebGLProgramParametersWithUniforms,
 } from "three";
 
-export interface JbwData {
-  ground: number; labels: string[]; joints: string[]; ibm: number[];
-  capsules: [string, string, number][];
-  sockets: { name: string; joint: string; at: [number, number, number] }[];
-  chains: { name: string; first: number; count: number; feel: { stiff: number; damp: number; hang: number; collide: number; max: number } }[];
+export interface DynFeel { stiff: number; damp: number; hang: number; collide: number; max: number }
+export interface DynData {
+  chains: { name: string; first: number; count: number; feel: DynFeel }[];
+  /** rest: skinning space before the bind matrix; host: bone indices and weights */
   particles: { rest: number[]; parent: number[]; hostJ: number[]; hostW: number[]; chain: number[] };
+  /** bone names and radius */
+  capsules: [string, string, number][];
+}
+export interface DynRig {
+  /** bone j's world matrix as posed now */
+  bone(j: number): Matrix4;
+  /** bone j's inverse bind (skinning space) */
+  ibm(j: number): Matrix4;
+  /** the skinned mesh's world matrix and its bind matrix */
+  world(): Matrix4;
+  bind(): Matrix4;
+  /** a bone's index by name (−1: none) */
+  index(name: string): number;
 }
 
 const STEP = 1 / 60;
+const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 export class JbwDynamics {
   enabled = true;
@@ -28,18 +44,16 @@ export class JbwDynamics {
   readonly tex: DataTexture;
   readonly lines: LineSegments;
   private x: Float32Array; private xp: Float32Array; private g: Float32Array;
-  private ibm: Matrix4[];
-  private feel: { stiff: number; damp: number; hang: number; collide: number; max: number }[];
+  private feel: DynFeel[];
   private acc = 0;
   private fresh = true;
+  private still = false;
 
-  constructor(readonly mesh: SkinnedMesh, readonly d: JbwData) {
+  constructor(readonly d: DynData, readonly rig: DynRig) {
     this.np = d.particles.rest.length / 3;
     this.x = new Float32Array(this.np * 3); this.xp = new Float32Array(this.np * 3); this.g = new Float32Array(this.np * 3);
-    this.ibm = d.joints.map((_, j) => new Matrix4().fromArray(d.ibm, j * 16));
     this.feel = d.particles.chain.map((c) => d.chains[c].feel);
-    const data = new Float32Array(this.np * 12);
-    this.tex = new DataTexture(data, 3, this.np, RGBAFormat, FloatType);
+    this.tex = new DataTexture(new Float32Array(Math.max(1, this.np) * 12), 3, Math.max(1, this.np), RGBAFormat, FloatType);
     this.identity();
     const lg = new BufferGeometry();
     lg.setAttribute("position", new BufferAttribute(new Float32Array(this.np * 6), 3));
@@ -49,45 +63,37 @@ export class JbwDynamics {
     this.lines.visible = false;
   }
 
-  /** the skinning-space matrix that maps a pre-quantize (file-frame) point to its quantized one */
-  restFrame(): Matrix4 {
-    // the file's IBMs absorb the position quantization: Q = IBM_orig⁻¹ · IBM_file
-    return this.ibm[0].clone().invert().multiply(this.mesh.skeleton.boneInverses[0]);
-  }
-
   private identity(): void {
+    if (this.still) return;
     const a = this.tex.image.data as Float32Array;
-    for (let p = 0; p < this.np; p++) a.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], p * 12);
+    for (let p = 0; p < this.np; p++) a.set(ID, p * 12);
     this.tex.needsUpdate = true;
+    this.still = true;
   }
 
   reset(): void { this.fresh = true; }
 
   private v = new Vector3(); private s = new Vector3(); private m = new Matrix4();
-  /** where the rig carries every particle's rest point (world) */
+  /** where the skin carries every particle's rest point (world) */
   private goals(): void {
-    const { d, mesh } = this, bones = mesh.skeleton.bones, out = this.g, v = this.v, s = this.s, m = this.m;
+    const { d, rig } = this, out = this.g, v = this.v, s = this.s, m = this.m, bind = rig.bind();
     for (let p = 0; p < this.np; p++) {
       s.set(0, 0, 0);
       for (let k = 0; k < 4; k++) {
         const w = d.particles.hostW[p * 4 + k];
         if (w <= 0) continue;
         const j = d.particles.hostJ[p * 4 + k];
-        v.fromArray(d.particles.rest, p * 3).applyMatrix4(mesh.bindMatrix).applyMatrix4(m.multiplyMatrices(bones[j].matrixWorld, this.ibm[j]));
+        v.fromArray(d.particles.rest, p * 3).applyMatrix4(bind).applyMatrix4(m.multiplyMatrices(rig.bone(j), rig.ibm(j)));
         s.addScaledVector(v, w);
       }
       s.toArray(out, p * 3);
     }
   }
 
-  private caps: { a: Vector3; b: Vector3; r: number }[] = [];
+  private caps: { a: Vector3; b: Vector3; r: number; ia: number; ib: number }[] = [];
   private capsules(): void {
-    const bones = this.mesh.skeleton.bones;
-    if (!this.caps.length) this.caps = this.d.capsules.map(([, , r]) => ({ a: new Vector3(), b: new Vector3(), r }));
-    this.d.capsules.forEach(([a, b], i) => {
-      this.caps[i].a.setFromMatrixPosition(bones[this.d.joints.indexOf(a)].matrixWorld);
-      this.caps[i].b.setFromMatrixPosition(bones[this.d.joints.indexOf(b)].matrixWorld);
-    });
+    if (!this.caps.length) this.caps = this.d.capsules.map(([a, b, r]) => ({ a: new Vector3(), b: new Vector3(), r, ia: this.rig.index(a), ib: this.rig.index(b) })).filter((c) => c.ia >= 0 && c.ib >= 0);
+    for (const c of this.caps) { c.a.setFromMatrixPosition(this.rig.bone(c.ia)); c.b.setFromMatrixPosition(this.rig.bone(c.ib)); }
   }
 
   private t1 = new Vector3(); private t2 = new Vector3(); private t3 = new Vector3(); private t4 = new Vector3();
@@ -98,7 +104,7 @@ export class JbwDynamics {
 
   private sub(): void {
     const { x, xp, g, d } = this, par = d.particles.parent, rest = d.particles.rest;
-    const rot = this.q.setFromRotationMatrix(this.m.extractRotation(this.mesh.matrixWorld));
+    const rot = this.q.setFromRotationMatrix(this.m.extractRotation(this.rig.world()));
     const xi = this.t1, gd = this.t2, rd = this.t3, c = this.v, h = this.s;
     for (let p = 0; p < this.np; p++) {
       const pp = par[p];
@@ -135,21 +141,21 @@ export class JbwDynamics {
   }
 
   private q = new Quaternion(); private qi = new Quaternion(); private M = new Matrix4(); private Mi = new Matrix4(); private C = new Matrix4(); private R = new Matrix4();
-  /** call after the mixer has posed her and her matrices are up to date */
+  /** Call once a frame, after the pose, with the bones' and the mesh's matrices up to date. */
   step(dt: number): void {
     const { np, x, xp, g, d } = this, par = d.particles.parent;
+    if (!this.enabled) { this.fresh = true; this.identity(); this.updateLines(); return; }
     this.goals();
-    if (this.fresh || !this.enabled) { x.set(g); xp.set(g); this.fresh = !this.enabled; }
-    if (!this.enabled) { this.identity(); this.updateLines(); return; }
+    if (this.fresh) { x.set(g); xp.set(g); this.fresh = false; }
     this.capsules();
     this.acc = Math.min(this.acc + dt, STEP * 4);
     while (this.acc >= STEP) { this.sub(); this.acc -= STEP; }
     // the corrections, in the mesh's own (skinned) space
-    this.M.copy(this.mesh.matrixWorld); this.Mi.copy(this.M).invert();
+    this.M.copy(this.rig.world()); this.Mi.copy(this.M).invert();
     const a = this.tex.image.data as Float32Array, e = this.C.elements;
     for (let p = 0; p < np; p++) {
       const pp = par[p];
-      if (pp < 0) { a.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], p * 12); continue; }
+      if (pp < 0) { a.set(ID, p * 12); continue; }
       const gd = this.t1.set(g[p * 3] - g[pp * 3], g[p * 3 + 1] - g[pp * 3 + 1], g[p * 3 + 2] - g[pp * 3 + 2]).normalize();
       const sd = this.t2.set(x[p * 3] - x[pp * 3], x[p * 3 + 1] - x[pp * 3 + 1], x[p * 3 + 2] - x[pp * 3 + 2]).normalize();
       // never more than the chain's max swing off the goal
@@ -162,6 +168,7 @@ export class JbwDynamics {
       a.set([e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]], p * 12);
     }
     this.tex.needsUpdate = true;
+    this.still = false;
     this.updateLines();
   }
 
@@ -176,10 +183,10 @@ export class JbwDynamics {
     a.needsUpdate = true;
   }
 
-  /** inject the corrections into a material's vertex shader (after skinning; normals too) */
-  patch(mat: Material, prev?: (sh: WebGLProgramParametersWithUniforms) => void): void {
+  /** Inject the corrections into a material's vertex shader (after skinning; normals too). */
+  patch(mat: Material, prev?: (sh: WebGLProgramParametersWithUniforms) => void, key = "jbw"): void {
     const tex = this.tex;
-    mat.onBeforeCompile = (sh, r) => {
+    mat.onBeforeCompile = (sh) => {
       prev?.(sh);
       sh.uniforms.jbwTex = { value: tex };
       sh.vertexShader = sh.vertexShader
@@ -196,16 +203,8 @@ mat4 jbwMix(){ float s = dot(_dynw, vec4(1.0)); if (s <= 0.0) return mat4(1.0);
   m[3][3] = 1.0; return m; }`)
         .replace("#include <skinnormal_vertex>", "#include <skinnormal_vertex>\nobjectNormal = mat3(jbwMix()) * objectNormal;")
         .replace("#include <skinning_vertex>", "#include <skinning_vertex>\ntransformed = (jbwMix() * vec4(transformed, 1.0)).xyz;");
-      void r;
     };
-    mat.customProgramCacheKey = () => "jbw";
+    mat.customProgramCacheKey = () => key;
     mat.needsUpdate = true;
-  }
-
-  /** a socket's world point now: its rest point carried by its joint */
-  socket(name: string, out = new Vector3()): Vector3 {
-    const s = this.d.sockets.find((k) => k.name === name)!;
-    const j = this.d.joints.indexOf(s.joint);
-    return out.set(...s.at).applyMatrix4(this.mesh.bindMatrix).applyMatrix4(this.m.multiplyMatrices(this.mesh.skeleton.bones[j].matrixWorld, this.ibm[j]));
   }
 }

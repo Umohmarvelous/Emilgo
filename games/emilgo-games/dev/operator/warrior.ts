@@ -1,5 +1,5 @@
 // Dev only: the owner's rigged "Jungle Beaded Warrior" (tools/operator/jbw.ts → out/jbw-rig.glb): the
-// rigger's skeleton and walk clips untouched, plus the dynamics (lib/jbwDyn.ts) and paint (lib/jbwPaint.ts).
+// rigger's skeleton and walk clips untouched, plus the dynamics and paint (src/world/human/jbwDyn.ts, jbwPaint.ts).
 //   ?clip=Walk|Walk_2|Walk_Backwards|rest &view= &dyn=0 &chains=1 &bones=1 &turn=1 &clay=1 &ui=0 &still=1 &hair=0
 import {
   ACESFilmicToneMapping, AnimationMixer, CircleGeometry, Color, DirectionalLight, DoubleSide, Group, HemisphereLight, Matrix4,
@@ -10,8 +10,15 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { JbwDynamics, type JbwData } from "./lib/jbwDyn";
-import { jbwPaint } from "./lib/jbwPaint";
+import { JbwDynamics } from "../../src/world/human/jbwDyn";
+import { jbwPaint } from "../../src/world/human/jbwPaint";
+
+interface JbwData {
+  ground: number; labels: string[]; joints: string[]; ibm: number[];
+  capsules: [string, string, number][];
+  chains: ConstructorParameters<typeof JbwDynamics>[0]["chains"];
+  particles: ConstructorParameters<typeof JbwDynamics>[0]["particles"];
+}
 
 const q = new URLSearchParams(location.search);
 const el = (id: string) => document.getElementById(id)!;
@@ -60,9 +67,15 @@ mesh.castShadow = mesh.receiveShadow = true;
 mesh.frustumCulled = false;
 her.updateMatrixWorld(true);
 
-const dyn = new JbwDynamics(mesh, D);
+// her own joints skin her here (the game binds her to its skeleton instead: tools/operator/jbw-game.ts)
+const ibm = D.joints.map((_, j) => new Matrix4().fromArray(D.ibm, j * 16));
+const dyn = new JbwDynamics(D, {
+  bone: (j) => mesh.skeleton.bones[j].matrixWorld, ibm: (j) => ibm[j], world: () => mesh.matrixWorld, bind: () => mesh.bindMatrix,
+  index: (n) => D.joints.indexOf(n),
+});
 dyn.enabled = q.get("dyn") !== "0";
-const rest = new Matrix4().makeTranslation(0, D.ground, 0).multiply(dyn.restFrame());
+// the file's IBMs absorb the position quantization: Q = IBM_orig⁻¹ · IBM_file
+const rest = new Matrix4().makeTranslation(0, D.ground, 0).multiply(ibm[0].clone().invert().multiply(mesh.skeleton.boneInverses[0]));
 const clay = q.get("clay") === "1";
 const { mat: paint, hook, hair } = jbwPaint(rest);
 hair.value = q.get("hair") === "0" ? 0 : 1;

@@ -83,6 +83,8 @@ if (set === "outfits") {
 } else if (set === "poses") {
   for (const p of ["relaxed", "hip", "hair", "hero", "arms"]) looks.push(base({ body: p === "hero" || p === "arms" ? "m" : "f", hair: "afro", outfit: p === "hero" ? "hero" : "patch_dress", skin: 3 }));
 }
+// &n=1: only the first one(s), centred
+if (q.get("n")) looks.length = Math.min(looks.length, Number(q.get("n")));
 const people: Human[] = [];
 const gap = set === "face" ? 0.5 : 0.85;
 looks.forEach((l, i) => {
