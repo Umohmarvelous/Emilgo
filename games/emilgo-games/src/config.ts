@@ -940,7 +940,10 @@ export const NET = {
   // 24 (v6 max, 3.3): the big world's places drawn in toward the city and rebuilt (everything there moved).
   // 25 (v7): no Smoke Canister in the loot (the scatter changed), the farm's ridges gone from the solids, the Med Kit,
   //    the instant Treasure Hunt, the slower zone, the backpedal and the near-death pace (the body kernel changed).
-  protocol: 25,
+  // 26 (v10): the Africa world (its terrain, villages, props and billboards: everything moved), the spiders and their
+  //    egg sacs, the Glyph Shield and Glyph Portal (the pack action carries a region: `in.k` up to 21 bits), the
+  //    world's edge band, new events (warded, edge, sp*, spnest, portal), the "nest" hit kind.
+  protocol: 26,
   tickHz: 60,
   /** Server → client state broadcasts per second. */
   snapshotHz: 15,
