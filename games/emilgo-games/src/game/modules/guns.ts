@@ -64,8 +64,8 @@ export interface Breakable {
 }
 
 /** What a shot hit, for the phone's tracer, puff and hit marker. */
-export type HitKind = "none" | "wall" | "body" | "head" | "car" | "crate" | "drum" | "prop" | "armour" | "limb" | "spider";
-export const HIT_KINDS: readonly HitKind[] = ["none", "wall", "body", "head", "car", "crate", "drum", "prop", "armour", "limb", "spider"];
+export type HitKind = "none" | "wall" | "body" | "head" | "car" | "crate" | "drum" | "prop" | "armour" | "limb" | "spider" | "nest";
+export const HIT_KINDS: readonly HitKind[] = ["none", "wall", "body", "head", "car", "crate", "drum", "prop", "armour", "limb", "spider", "nest"];
 
 const PISTOL = 0;
 /** The slot a gun goes in: a pistol is the sidearm (0), anything else the primary (1). */
@@ -415,6 +415,9 @@ export class GunsModule implements RuleModule {
       else if (hit.kind === "spider") {
         const sm = m.module<SpidersModule>("spiders");
         if (sm) sm.hurt(m, sm.list[hit.index], amount, c);
+      } else if (hit.kind === "nest") {
+        const sm = m.module<SpidersModule>("spiders");
+        if (sm) sm.hurtNest(m, sm.nests[hit.index], amount, c);
       }
       if (p === 0 && (hit.kind === "body" || hit.kind === "head" || hit.kind === "limb" || hit.kind === "armour") && K.pellets > 1) first = hit.kind;
     }
@@ -548,6 +551,18 @@ export class GunsModule implements RuleModule {
           best = ts;
           kind = "spider";
           index = st.index;
+        }
+      }
+    }
+    // v10 (row 16): the nests' egg sacs, while up.
+    if (sm) {
+      for (const n of sm.nests) {
+        if (!n.open) continue;
+        const ts = sphere(ox, oy, oz, dx, dy, dz, n.sx, n.sh + SPIDERS.sacY, n.sz, SPIDERS.sacR);
+        if (ts >= 0 && ts < best) {
+          best = ts;
+          kind = "nest";
+          index = n.index;
         }
       }
     }

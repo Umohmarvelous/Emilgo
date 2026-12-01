@@ -38,6 +38,7 @@ import { FALL_TIME } from "./human/ragdoll";
 import { HOODIE_COLORS } from "./human/wardrobe";
 import { Color } from "three";
 import type { VehiclesModule } from "../game/modules/vehicles";
+import type { SpidersModule } from "../game/modules/spiders";
 
 /** The compass shows the nearest thing within this distance, metres. */
 const PIN_RANGE = 180;
@@ -220,6 +221,15 @@ export class MatchScene {
             }
           }
           break;
+        case "spnest": {
+          // v10 (row 16): an egg sac shot to nothing: a small glyph flash where it stood.
+          const n = m.module<SpidersModule>("spiders")?.nests[e.n];
+          if (e.on === 2 && n && near(n.sx, n.sz, GLYPH_RANGE) > 0) {
+            this.glyphs.burst(n.sx, n.sh + 0.4, n.sz, 1);
+            this.glyphs.cast(1, n.sx, this.groundY(n.sx, n.sz, n.sh), n.sz, { scale: 0.35, life: 1.6 });
+          }
+          break;
+        }
         case "portal": {
           // v10 (row 15): a Glyph Portal: a standing Celestial ring before the body and another on the ground where it
           // opens; through, the far ring flares; gone (out meanwhile), nothing more.

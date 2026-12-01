@@ -3,8 +3,10 @@
 // players who stand idle. Killing one drops a random item." (And an arachnophobia toggle: the view's business.)
 //
 //   nests      a share of the treasure boxes (Treasure Hunt), else of the world's stash spots (a village's doors),
-//              seeded: the server and every phone know where they are. A player coming within `wake` m wakes the
-//              nest: a few crawl out (a brood mother now and then), and it sleeps `rest` s before it wakes again
+//              seeded: the server and every phone know where they are. v10 (row 16, F11 approved): a player coming
+//              within `wake` m raises the nest's egg sac (knee-high silk, beside the box): it hatches `hatchN` at
+//              once and again every `hatch` s while someone is near (a brood mother now and then); nobody near for
+//              `stay` s and it sinks away (to rise again); shot to nothing (`sacHp`) it bursts, and no more come
 //   the chase  each spider runs at its quarry in legs (`leg` s each, a zig-zag, its own speed): the server decides a
 //              leg and sends where it ends and when; every phone moves it along the same straight line on the same
 //              clock (and the server rewinds along them to referee a shot), so nothing is sent per frame
@@ -33,6 +35,15 @@ export const SPIDERS = {
   nests: 12,
   wake: 17,
   rest: 35,
+  /** v10 (row 16): the egg sac: hatching this many every `hatch` s; its health; how long it stays with nobody near. */
+  hatch: 20,
+  hatchN: 2,
+  sacHp: 60,
+  stay: 25,
+  /** The sac: this far beside its box (m), its hit sphere (centre height, radius). */
+  sacOff: 1.4,
+  sacY: 0.36,
+  sacR: 0.5,
   /** Crawling out of a woken nest: this many (and a brood mother one time in `broodOdds`). */
   wave: [2, 4] as const,
   broodOdds: 4,
@@ -102,6 +113,16 @@ export interface Nest {
   readonly h: number;
   /** Asleep until (seconds of play). */
   wakes: number;
+  /** v10 (row 16): its egg sac: where it stands (beside the box), up or not, burst for good, its health. */
+  readonly sx: number;
+  readonly sz: number;
+  readonly sh: number;
+  open: boolean;
+  dead: boolean;
+  hp: number;
+  /** Server: the next hatching, and when someone was last near (seconds of play). */
+  next: number;
+  nearAt: number;
 }
 
 /** Where spider s is at time t (seconds of play), on the ground: the same on the server and every phone. */
@@ -157,7 +178,23 @@ export class SpidersModule implements RuleModule {
     for (let k = 0; k < want && spots.length; k++) {
       const i = Math.floor(seedRng.next() * spots.length);
       const s = spots.splice(i, 1)[0];
-      this.nests.push({ index: this.nests.length, x: s.x, z: s.z, h: s.h, wakes: 0 });
+      // The sac beside the box, on ground (a seeded side; the box's own spot if there's none round it).
+      let sx = s.x;
+      let sz = s.z;
+      let sh = s.h;
+      const a0 = seedRng.next() * Math.PI * 2;
+      for (let q = 0; q < 8; q++) {
+        const a = a0 + (q * Math.PI) / 4;
+        const x = s.x + Math.cos(a) * SPIDERS.sacOff;
+        const z = s.z + Math.sin(a) * SPIDERS.sacOff;
+        const f = m.world.space.floorAt(x, z, s.h + 1);
+        if (f.deep || f.water > 0.2 || Math.abs(f.h - s.h) > 0.6) continue;
+        sx = Math.round(x * 100) / 100;
+        sz = Math.round(z * 100) / 100;
+        sh = f.h;
+        break;
+      }
+      this.nests.push({ index: this.nests.length, x: s.x, z: s.z, h: s.h, wakes: 0, sx, sz, sh, open: false, dead: false, hp: SPIDERS.sacHp, next: 0, nearAt: 0 });
     }
     return this.nests;
   }
@@ -193,20 +230,33 @@ export class SpidersModule implements RuleModule {
         this.crawl(m, c, c.x, c.z, 2 + Math.floor(this.rng.next() * 2), 9);
       }
     }
-    // Nests wake.
+    // v10 (row 16): the nests' egg sacs: up when someone comes near, hatching while they're near, sunk when not.
     for (const n of this.nestsOf(m)) {
-      if (t < n.wakes) continue;
+      if (n.dead) continue;
       let near: Contestant | null = null;
-      let best: number = SPIDERS.wake;
+      let best: number = n.open ? SPIDERS.wake * 1.6 : SPIDERS.wake;
       for (const c of m.contestants) {
         if (c.bot || c.status !== "alive" || m.seated(c)) continue;
         const d = Math.hypot(c.x - n.x, c.z - n.z);
         if (d < best) [near, best] = [c, d];
       }
-      if (!near) continue;
-      n.wakes = t + SPIDERS.rest;
-      const count = SPIDERS.wave[0] + Math.floor(this.rng.next() * (SPIDERS.wave[1] - SPIDERS.wave[0] + 1));
-      this.crawl(m, near, n.x, n.z, count, 0.8);
+      if (!n.open) {
+        if (!near) continue;
+        n.open = true;
+        n.hp = SPIDERS.sacHp;
+        n.next = t;
+        m.emit({ type: "spnest", n: n.index, on: 1, by: null });
+      }
+      if (near) {
+        n.nearAt = t;
+        if (t >= n.next) {
+          n.next = t + SPIDERS.hatch;
+          this.crawl(m, near, n.sx, n.sz, SPIDERS.hatchN, 1.0);
+        }
+      } else if (t - n.nearAt > SPIDERS.stay) {
+        n.open = false;
+        m.emit({ type: "spnest", n: n.index, on: 0, by: null });
+      }
     }
     // Each one: run, bite, breed, give up.
     const guns = this.guns(m);
@@ -313,6 +363,16 @@ export class SpidersModule implements RuleModule {
     m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
   }
 
+  /** v10 (row 16): a shot on nest n's egg sac: at 0 it bursts, for good. */
+  hurtNest(m: Match, n: Nest, amount: number, by: Contestant): void {
+    if (!n.open || n.dead || amount <= 0) return;
+    n.hp -= amount;
+    if (n.hp > 0) return;
+    n.dead = true;
+    n.open = false;
+    m.emit({ type: "spnest", n: n.index, on: 2, by: by.id });
+  }
+
   /** A shot on spider s (GunsModule.fire): gone at 0, its loot left where it was. */
   hurt(m: Match, s: Spider, amount: number, by: Contestant): void {
     if (!s.alive || amount <= 0) return;
@@ -394,6 +454,13 @@ export class SpidersModule implements RuleModule {
       case "spdie": {
         const s = this.list[e.s];
         if (s?.alive) this.remove(s, m.elapsed);
+        break;
+      }
+      case "spnest": {
+        const n = this.nestsOf(m)[e.n];
+        if (!n) break;
+        n.open = e.on === 1;
+        if (e.on === 2) n.dead = true;
         break;
       }
     }

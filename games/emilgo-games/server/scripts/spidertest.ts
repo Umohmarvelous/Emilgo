@@ -169,6 +169,11 @@ console.log("shot down, they vanish and leave something:");
 
 console.log("they give up on a runner:");
 {
+  // (v10: two hatch at a time; if the shooting took both, wait by the nest for the next hatching.)
+  for (let k = 0; k < SPIDERS.hatch * 60 + 60 && !sm.live.some((q) => q.tg === p0.index); k++) run(m, DT, [], () => {
+    put(m, "p0", sx, sz);
+    g.hp[p0.index] = GUNS.hp;
+  });
   const ev4 = run(m, 1, [], () => put(m, "p0", YARD[0], YARD[1] + 120));
   check(sm.live.every((s) => s.tg !== p0.index) && of(ev4, "spdie").some((e) => e.by === null), `${SPIDERS.leash} m off: they burrow away`);
 }
@@ -199,6 +204,90 @@ console.log("standing idle:");
   const ev5 = run(mi, SPIDERS.breed + 2, [], still);
   check(of(ev5, "sp").length >= 1, `left unhurt ${SPIDERS.breed} s, more come (${of(ev5, "sp").length})`);
   check(smi.live.length <= SPIDERS.most && smi.live.filter((s) => s.tg === 0).length <= SPIDERS.perTarget, `never more than ${SPIDERS.perTarget} on one player`);
+}
+
+console.log("the egg sacs (row 16):");
+{
+  const mn = newMatch(21, true);
+  const gn = mn.module<GunsModule>("guns")!;
+  const sn = mn.module<SpidersModule>("spiders")!;
+  run(mn, 0.2);
+  sn.nestsOf(mn);
+  const n = sn.nests[0];
+  const pn = mn.get("p0")!;
+  check(sn.nests.every((q) => Math.hypot(q.sx - q.x, q.sz - q.z) <= SPIDERS.sacOff + 0.01) && !n.open, "each sac beside its box, down until someone comes");
+  // Open ground 7 m off the sac, on the far side from its box (the box would stop the shots), with a clear line.
+  const ba = Math.atan2(n.sz - n.z, n.sx - n.x);
+  let qx = n.sx + Math.cos(ba) * 7;
+  let qz = n.sz + Math.sin(ba) * 7;
+  for (const da of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) {
+    const x = n.sx + Math.cos(ba + da) * 7;
+    const z = n.sz + Math.sin(ba + da) * 7;
+    const f = space.floorAt(x, z, n.sh + 1);
+    const l = Math.hypot(n.sx - x, n.sz - z);
+    if (f.deep || Math.abs(f.h - n.sh) > 0.4 || space.ray(x, f.h + 1, z, (n.sx - x) / l, 0, (n.sz - z) / l, l) < l - 0.6) continue;
+    [qx, qz] = [x, z];
+    break;
+  }
+  const keep = () => {
+    put(mn, "p0", qx, qz);
+    put(mn, "p1", YARD[0] + 40, YARD[1]);
+    gn.hp[pn.index] = GUNS.hp;
+  };
+  const e1 = run(mn, 2, [], keep);
+  const up = of(e1, "spnest").find((e) => e.n === n.index && e.on === 1);
+  check(!!up && n.open && of(e1, "sp").length === SPIDERS.hatchN, `near: it rises and ${SPIDERS.hatchN} hatch at once`);
+  // Keep the spiders off (they'd bite): they burrow if killed... simply clear them each step.
+  const e2 = run(mn, SPIDERS.hatch, [], () => {
+    keep();
+    for (const s of [...sn.live]) s.hurtAt = mn.elapsed;
+  });
+  check(of(e2, "sp").filter((e) => e.tg === "p0").length >= SPIDERS.hatchN, `${SPIDERS.hatch} s on: ${SPIDERS.hatchN} more`);
+  // Shoot the sac.
+  const e3: MatchEvent[] = [];
+  let shots = 0;
+  while (!n.dead && shots < 60) {
+    while (gn.nextAt[pn.index] > mn.elapsed + 1e-9) run(mn, DT, e3, keep);
+    const o: [number, number, number] = [0, 0, 0];
+    const ty = n.sh + SPIDERS.sacY;
+    let ay = Math.atan2(-(n.sx - pn.x), -(n.sz - pn.z));
+    for (let k = 0; k < 6; k++) {
+      mn.setAim("p0", ay, 0, false, true, mn.aims[pn.index].reload, mn.aims[pn.index].swap);
+      gn.muzzle(mn, pn, o);
+      ay = Math.atan2(-(n.sx - o[0]), -(n.sz - o[2]));
+    }
+    mn.setAim("p0", ay, 0, false, true, mn.aims[pn.index].reload, mn.aims[pn.index].swap);
+    gn.muzzle(mn, pn, o);
+    const pitch = Math.asin(-(ty - o[1]) / Math.hypot(n.sx - o[0], ty - o[1], n.sz - o[2]));
+    mn.setAim("p0", ay, pitch, true, true, mn.aims[pn.index].reload, mn.aims[pn.index].swap);
+    run(mn, DT, e3, keep);
+    mn.setAim("p0", ay, pitch, false, true, mn.aims[pn.index].reload, mn.aims[pn.index].swap);
+    gn.mag[pn.index][gn.slot[pn.index]] = 12;
+    shots++;
+  }
+  const burst = of(e3, "spnest").find((e) => e.n === n.index && e.on === 2);
+  check(!!burst && burst.by === "p0" && n.dead && !n.open, `shot, it bursts (${shots} shots)`);
+  // (Kept busy, and the spiders about kept from breeding: only the sac could bring more here.)
+  let turn = 0;
+  const e4 = run(mn, SPIDERS.hatch + 2, [], () => {
+    keep();
+    mn.setAim("p0", (turn += 0.05), 0, false, false, mn.aims[pn.index].reload, mn.aims[pn.index].swap);
+    for (const q of sn.live) q.hurtAt = mn.elapsed;
+  });
+  check(!of(e4, "sp").some((e) => Math.hypot(e.x - n.sx, e.z - n.sz) < 3) && !of(e4, "spnest").some((e) => e.n === n.index), "and no more come from it, ever");
+  // Another sac: up, then nobody near: it sinks away.
+  const n2 = sn.nests[1];
+  run(mn, 1, [], () => put(mn, "p0", n2.x + 3, n2.z));
+  const was = n2.open;
+  const e5 = run(mn, SPIDERS.stay + 2, [], () => put(mn, "p0", YARD[0], YARD[1] + 200));
+  check(was && !n2.open && of(e5, "spnest").some((e) => e.n === n2.index && e.on === 0), `nobody near ${SPIDERS.stay} s: it sinks away`);
+  // The phone: the same sacs up and down.
+  const twin = newMatch(21, true);
+  const tw = twin.module<SpidersModule>("spiders")!;
+  run(twin, 0.2);
+  tw.apply(twin, { type: "spnest", n: 1, on: 1, by: null });
+  tw.apply(twin, { type: "spnest", n: 0, on: 2, by: "p0" });
+  check(tw.nests[1].open && tw.nests[0].dead && tw.nests.every((q, i) => q.sx === sn.nests[i].sx && q.sz === sn.nests[i].sz), "the phone: the same sacs, up and burst as told");
 }
 
 console.log("the phone's copy:");

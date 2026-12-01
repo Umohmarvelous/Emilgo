@@ -213,7 +213,9 @@ export type MatchEvent =
   /** It bit tg (the damage comes as a dmg event). */
   | { type: "spbite"; s: number; tg: string }
   /** Killed (by whom; it vanishes, its loot comes as pickups), or gone (its quarry far, out or seated). */
-  | { type: "spdie"; s: number; by: string | null };
+  | { type: "spdie"; s: number; by: string | null }
+  /** v10 (row 16): nest n's egg sac: up (on 1: someone near a treasure), sunk away (0: nobody near), burst (2: shot). */
+  | { type: "spnest"; n: number; on: number; by: string | null };
 
 /** Why someone went down: melee's reasons, then a car's (pulled out, thrown by a blast, out at speed). */
 export type DownWhy = "daze" | "trip" | "tackle" | "throw" | "ringout" | "hijack" | "blast" | "tumble";
