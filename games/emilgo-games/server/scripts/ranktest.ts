@@ -14,7 +14,8 @@
 //   GAME=ws://localhost:8797 RANK_SECRET=<the server's SUPABASE_JWT_SECRET> node server/dist/ranktest.mjs
 
 import { allowedLook, toWireLook } from "../../src/shop/catalog";
-import { cleanFigurines, FIGURINES, figurineLook } from "../../src/shop/figurines";
+import { cleanBought, KIT, rewardsBetween, wornAllowed, wornFrom, wornToWire } from "../../src/shop/kit";
+import { divisionStart } from "../../src/rank/ladder";
 import { cleanLook } from "../../src/world/human/wardrobe";
 import { HOODIE_DESIGNS } from "../../src/world/human/wardrobe";
 import { divisionIndex } from "../../src/content/validate";
@@ -158,20 +159,17 @@ console.log("\nthe day streak (v7, 2.7):");
   check(back.run === 0 && back.shield === 1 && back.day === "", "a saved streak is cleaned");
 }
 
-console.log("\nfigurines (v6 max, 3.8):");
+console.log("\nthe operator's kit (1 Dec 2026, shop/kit.ts):");
 {
-  check(FIGURINES.length === 5 && new Set(FIGURINES.map((f) => f.id)).size === 5 && FIGURINES.every((f) => f.cp >= 1000), "five figurines, each its own id, each a real CP goal");
-  // Every phone must show a figurine's suit: its colour and pattern are free ones (the server strips paid or rank ones).
-  const plain = cleanLook({});
-  const kept = FIGURINES.every((f) => {
-    const look = figurineLook(plain, f);
-    const wire = allowedLook(toWireLook(look, false, "", f.id), new Set(), 0);
-    return wire.fg === f.id && wire.hd === look.hoodie && wire.ds === f.design;
-  });
-  check(kept, "a figurine's suit, pattern and id reach everyone (no ticket, no rank needed)");
-  check(allowedLook({ fg: "not-a-fig" }, new Set()).fg === undefined, "an unknown figurine is dropped");
-  const c = cleanFigurines(["vanguard", "nope", "vanguard", 5], "inferno");
-  check(c.figs.join() === "vanguard" && c.fig === "", "a saved list keeps known ids once; a figurine not owned isn't worn");
+  check(new Set(KIT.map((k) => k.id)).size === KIT.length && KIT.every((k) => !k.rank || divisionIndex(k.rank) >= 0), "every item its own id; every rank reward on a real rank");
+  check(wornToWire(wornFrom("")) === "...." && wornToWire(wornFrom("afro..war_axe.night.")) === "afro..war_axe.night.", "the worn kit round-trips its wire form; the defaults travel empty");
+  check(wornToWire(wornFrom("war_axe.nope")) === "....", "an item in the wrong slot, or unknown, falls back to the default");
+  const legendary = divisionStart(divisionIndex("legendary-3"));
+  check(wornAllowed("..war_axe..", 0) === "...." && wornAllowed("..war_axe..", legendary) === "..war_axe..", "a rank reward reaches everyone only from its rank, on the server's XP");
+  check(allowedLook({ fg: "afro...." }, new Set(), 0).fg === "afro....", "a CP hair reaches everyone (kept on the phone, as CP is)");
+  check(allowedLook(toWireLook(cleanLook({}), false, "", "...."), new Set(), 0).fg === undefined, "the plain kit sends nothing");
+  check(rewardsBetween(0, divisionStart(divisionIndex("pro-2"))).map((k) => k.id).join() === "frame_bronze,iron_spear,night", "climbing from Rookie I to Pro II presents its three rewards, in order");
+  check(cleanBought(["afro", "afro", "war_axe", 5, "nope"]).join() === "afro", "a saved list keeps bought CP items once (a rank item is never bought)");
 }
 
 const GAME = process.env.GAME;

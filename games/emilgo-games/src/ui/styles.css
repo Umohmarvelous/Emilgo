@@ -1937,12 +1937,32 @@ background: var(--white); color: var(--black); opacity: 1; }
 .pf-acts .btn { flex: 1 1 45%; }
 .pf-hist .me { box-shadow: inset 0 0 0 1.5px #ffcf5a; }
 /* 3.8: the figurines in the Store: a mark in the figurine's metal and light. */
-.fig-tile .fig-try { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.fig-mark { width: 34px; height: 38px; display: grid; place-items: center; clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%); background: linear-gradient(155deg, var(--fm), #111 140%); }
-.fig-mark i { width: 16px; height: 4px; border-radius: 2px; background: var(--fg); box-shadow: 0 0 8px var(--fg); }
-.fig-role { font: 700 9px var(--head); letter-spacing: 0.12em; color: var(--fg); }
-.fig-tile.on { box-shadow: 0 0 0 2px var(--fg), 0 0 18px color-mix(in srgb, var(--fg) 45%, transparent); }
-.fig-hint { opacity: 0.7; }
+.kit-slots { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
+.kit-chip { height: 30px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); font: 600 11px var(--head); letter-spacing: 0.1em; text-transform: uppercase; color: inherit; }
+.kit-chip.on { border-color: var(--gold, #f5a623); background: rgba(245, 166, 35, 0.16); }
+.kit-tile { min-height: 150px; justify-content: space-between; border-top: 3px solid var(--rc); background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 22%, transparent), transparent 55%); }
+.kit-tile .kit-try { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
+.kit-rarity { font: 700 9px var(--head); letter-spacing: 0.12em; color: var(--rc); }
+.kit-tile.on { box-shadow: 0 0 0 2px var(--rc), 0 0 18px color-mix(in srgb, var(--rc) 50%, transparent); }
+.kit-tile.locked .t, .kit-tile.locked .s { opacity: 0.75; }
+.kit-lock { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; font: 600 11px var(--body); opacity: 0.8; }
+/* The rank reward reveal (CODM-style): the rarity's light bursts, rays turn, the name rises. */
+.reward { position: fixed; inset: 0; z-index: 61; display: grid; align-items: end; justify-items: center; padding-bottom: 6vh; color: #fff; text-align: center; background: radial-gradient(circle at 50% 45%, transparent 18%, rgba(0, 0, 0, 0.55) 48%, rgba(0, 0, 0, 0.92)); animation: cer-in 0.35s ease-out; pointer-events: auto; }
+.reward.out { opacity: 0; transition: opacity 0.35s; }
+.rw-burst { position: absolute; left: 50%; top: 45%; width: 70vmin; height: 70vmin; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--rc) 70%, transparent), transparent 62%); mix-blend-mode: screen; animation: rw-burst 0.9s ease-out both; pointer-events: none; }
+.rw-rays { position: absolute; left: 50%; top: 45%; width: 120vmax; height: 120vmax; transform: translate(-50%, -50%); background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--rc) 30%, transparent) 0deg 6deg, transparent 6deg 18deg); mask: radial-gradient(circle, #000 8%, transparent 45%); -webkit-mask: radial-gradient(circle, #000 8%, transparent 45%); mix-blend-mode: screen; animation: rw-spin 14s linear infinite; pointer-events: none; }
+.rw-card { position: relative; display: grid; gap: 6px; justify-items: center; min-width: min(420px, 88vw); padding: 16px 22px 14px; border-radius: 14px; background: linear-gradient(180deg, rgba(10, 10, 12, 0.35), rgba(10, 10, 12, 0.85)); border: 1px solid color-mix(in srgb, var(--rc) 60%, transparent); box-shadow: 0 0 40px color-mix(in srgb, var(--rc) 35%, transparent); animation: rw-rise 0.6s 0.25s ease-out both; }
+.rw-small { font: 700 11px var(--head); letter-spacing: 0.28em; text-transform: uppercase; opacity: 0.85; }
+.rw-rarity { font: 800 11px var(--head); letter-spacing: 0.2em; color: var(--rc); text-shadow: 0 0 12px var(--rc); }
+.rw-name { font: 900 clamp(26px, 5vw, 44px) var(--head); letter-spacing: 0.06em; background: linear-gradient(180deg, #fff 30%, color-mix(in srgb, var(--rc) 80%, #fff)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--rc) 60%, transparent)); }
+.rw-blurb { font: 500 13px var(--body); opacity: 0.85; max-width: 360px; }
+.rw-rank { font: 600 11px var(--body); opacity: 0.7; letter-spacing: 0.04em; }
+.rw-btns { display: flex; gap: 10px; margin-top: 6px; }
+.rw-btns .btn { height: 38px; min-width: 120px; }
+@keyframes rw-burst { from { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } 60% { opacity: 1; } to { opacity: 0.85; transform: translate(-50%, -50%) scale(1); } }
+@keyframes rw-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes rw-rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .reward, .rw-burst, .rw-rays, .rw-card { animation: none; } }
 /* ── v7 (appended) ── */
 /* 1.4 icons only: the interact button is a round icon; effects show icon + seconds; the backpack's centre a big icon and two icon buttons. */
 .playhud .pint { width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; }

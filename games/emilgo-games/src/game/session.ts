@@ -88,7 +88,7 @@ import { addProgress, ensureDaily, levelOf, today } from "./progress";
 
 import { badgeOf, countDay, liveRun, nextStreakReward, recordMatch, type AwardState } from "../rank/awards";
 import { initKtx2 } from "../assets/ktx";
-import { FIGURINE_BY_ID, figurineLook, type FigurineDef } from "../shop/figurines";
+import { KIT_BY_ID, KIT_SLOTS, rewardsBetween, wornFrom, wornOwned, wornToWire, type KitSlot, type Worn } from "../shop/kit";
 import { addHistory, myCard, unreadDms } from "../social/profile";
 import { divisionName, type ProfileView } from "../ui/profile";
 import { DIVISIONS, rankOf, rankUp } from "../rank/ladder";
@@ -177,9 +177,10 @@ export class Game {
   private wheelSlot = -1;
   private settingsTab = "graphics";
   private friendsTab: "friends" | "recent" | "invite" = "friends";
-  private storeTab: "boosts" | "cosmetics" | "figurines" = "boosts";
-  /** v6 max (3.8): the figurine being tried on in the Store ("" none). */
-  private tryFig = "";
+  private storeTab: "boosts" | "cosmetics" | "operator" = "operator";
+  /** 1 Dec 2026: the kit item being tried on in the Store ("" none), and the slot the Store shows. */
+  private tryKit = "";
+  private kitSlot: KitSlot = "hair";
   /** Settings, Account: "Reset to default" asked, waiting for the yes. */
   private confirmReset = false;
   private readonly friends: Friends;
@@ -619,7 +620,7 @@ export class Game {
     // (v9: the bundled copy: concepts/ is design work and never ships, so the old path was missing on the site.)
     this.stage.setBackdrop(LOBBY_ART_URL);
     this.stage.setOperator(KITS[this.myLook().hoodie % KITS.length]);
-    if (!this.tryFig) this.stage.setFigurine(this.wornFig());
+    if (!this.tryKit) this.stage.setKit(this.myKit());
 
     // Rotation (unchanged).
     const pick = this.ffaPick();
@@ -730,8 +731,8 @@ export class Game {
   /** Back to the lobby screen without leaving the stage (closing a panel). */
   private closePanel(): void {
     this.tryOn = null;
-    this.tryFig = "";
-    this.stage.setFigurine(this.wornFig());
+    this.tryKit = "";
+    this.stage.setKit(this.myKit());
     this.stage.setLook(this.myLook(), this.settings.lobbyPose);
     this.showLobby();
   }
@@ -788,6 +789,25 @@ export class Game {
       const opened = catalog(this.content.manifest, { xp: this.rankXp }).filter((e) => e.state === "play" && !had.has(e.def.id));
       this.screens.ceremony(up.name, opened.map((e) => ({ name: e.def.name.en, blurb: e.def.blurb.en })));
       this.sound.win();
+      // 1 Dec 2026: the rank's rewards (shop/kit.ts), presented after the ceremony, each tried on the stage behind.
+      const won = rewardsBetween(before, this.rankXp);
+      if (won.length)
+        setTimeout(() => {
+          this.screens.reward(
+            won,
+            (id) => {
+              if (id.startsWith("try:")) {
+                this.tryKit = id.slice(4);
+                this.stageKit();
+              } else this.wearKit(id);
+            },
+            () => {
+              this.tryKit = "";
+              this.stageKit();
+            },
+          );
+          this.sound.win();
+        }, 1600 + opened.length * 600);
     }
     const f = this.ffaRes;
     if (f && f.online && f.xp === null) {
@@ -972,7 +992,7 @@ export class Game {
   private showStore(): void {
     this.frame("left-panel");
     const s = this.settings;
-    this.screens.store({ tab: this.storeTab, owned: this.owned(), badge: s.badge, busy: this.shopBusy, note: this.shopNote, canBuy: !!this.shop, cp: s.cp, boosts: s.boosts, boostsOn: s.boostsOn, figs: { owned: s.figs, worn: s.fig, trying: this.tryFig } });
+    this.screens.store({ tab: this.storeTab, owned: this.owned(), badge: s.badge, busy: this.shopBusy, note: this.shopNote, canBuy: !!this.shop, cp: s.cp, boosts: s.boosts, boostsOn: s.boostsOn, kit: { had: this.kitHad(), worn: this.myKit(), trying: this.tryKit, slot: this.kitSlot } });
   }
 
   private showFriends(): void {
@@ -1676,31 +1696,48 @@ export class Game {
 
   // ── Shop and looks ────────────────────────────────────────────────────────
 
-  /** What you look like, keeping only what you own (and dressed as your figurine, when you wear one you own). */
+  /** What you look like, keeping only what you own. */
   private myLook(): Look {
     // v9: the mythic operator as far as your level has taken it.
-    return earnedMythic(figurineLook(ownedOnly(this.settings.look, this.owned()), this.wornFig()), levelOf(this.settings.xp).level);
+    return earnedMythic(ownedOnly(this.settings.look, this.owned()), levelOf(this.settings.xp).level);
   }
 
-  /** v6 max (3.8): the figurine you wear (owned), or null. */
-  private wornFig(): FigurineDef | null {
-    const s = this.settings;
-    return s.figs.includes(s.fig) ? (FIGURINE_BY_ID[s.fig] ?? null) : null;
+  /** 1 Dec 2026: your operator's kit: what you wear of what you have (CP bought, rank reached, the defaults). */
+  private myKit(): Worn {
+    return wornOwned(wornFrom(this.settings.kitWorn), new Set(this.settings.kitBought), this.rankXp);
   }
 
-  /** v6 max (3.8): the lobby shows you as your figurine, or as the one tried on in the Store. */
-  private stageFigurine(): void {
-    const trying = this.tryFig ? FIGURINE_BY_ID[this.tryFig] : null;
-    const fig = trying ?? this.wornFig();
-    this.stage.setFigurine(fig);
-    this.stage.setLook(trying ? figurineLook(ownedOnly(this.settings.look, this.owned()), trying) : this.myLook(), this.settings.lobbyPose);
+  /** The kit items you have. */
+  private kitHad(): string[] {
+    const bought = new Set(this.settings.kitBought), xp = this.rankXp;
+    return Object.values(KIT_BY_ID).filter((k) => wornOwned({ ...wornFrom(""), [k.slot]: k.id }, bought, xp)[k.slot] === k.id).map((k) => k.id);
+  }
+
+  /** The lobby shows you in your kit, or with the item tried on in the Store (or a reward being presented). */
+  private stageKit(): void {
+    const w = this.myKit(), it = KIT_BY_ID[this.tryKit];
+    if (it) w[it.slot] = it.id;
+    this.stage.setKit(w);
+  }
+
+  /** Wear an item you have (its slot's default to take it off). */
+  private wearKit(id: string): void {
+    const it = KIT_BY_ID[id];
+    if (!it) return;
+    const w = this.myKit();
+    w[it.slot] = id;
+    this.settings.kitWorn = wornToWire(w);
+    saveSettings(this.host, this.settings);
+    this.tryKit = "";
+    this.stageKit();
+    this.sendLook();
   }
 
   /** Tell the game server what I look like (and, with the ticket, what I own). */
   private sendLook(): void {
     if (!this.net || this.net.state !== "open") return;
     const badge = this.settings.badge && this.owned().has("badge_gold");
-    this.net.send({ t: "look", ticket: this.shop?.ticket ?? undefined, look: toWireLook(this.myLook(), badge, badgeOf(this.settings.awards), this.wornFig()?.id ?? "") });
+    this.net.send({ t: "look", ticket: this.shop?.ticket ?? undefined, look: toWireLook(this.myLook(), badge, badgeOf(this.settings.awards), wornToWire(this.myKit())) });
   }
 
   private onOwnedChanged(): void {
@@ -2053,53 +2090,45 @@ export class Game {
         this.showStore();
         break;
       case "store-tab":
-        this.storeTab = d.tab === "cosmetics" ? "cosmetics" : d.tab === "figurines" ? "figurines" : "boosts";
-        if (this.tryFig) {
-          this.tryFig = "";
-          this.stageFigurine();
+        this.storeTab = d.tab === "cosmetics" ? "cosmetics" : d.tab === "operator" ? "operator" : "boosts";
+        if (this.tryKit) {
+          this.tryKit = "";
+          this.stageKit();
         }
         this.showStore();
         break;
-      case "fig-try": {
-        // Anyone can try one on: you stand as it beside the Store (tap again to take it off).
+      case "kit-slot":
+        if ((KIT_SLOTS as readonly string[]).includes(d.slot ?? "")) this.kitSlot = d.slot as KitSlot;
+        this.showStore();
+        break;
+      case "kit-try": {
+        // Anyone can try anything on: you stand in it beside the Store (tap again to take it off).
         const id = d.id ?? "";
-        this.tryFig = this.tryFig === id || !FIGURINE_BY_ID[id] ? "" : id;
-        this.stageFigurine();
+        this.tryKit = this.tryKit === id || !KIT_BY_ID[id] ? "" : id;
+        this.stageKit();
         this.showStore();
         break;
       }
-      case "fig-buy": {
-        const f = FIGURINE_BY_ID[d.id ?? ""];
+      case "kit-buy": {
+        const it = KIT_BY_ID[d.id ?? ""];
         const st = this.settings;
-        if (!f || st.figs.includes(f.id)) break;
-        if (st.cp < f.cp) {
-          this.screens.toast(`${t("You need")} ${(f.cp - st.cp).toLocaleString()} ${t("more CP")}`);
+        if (!it?.cp || st.kitBought.includes(it.id)) break;
+        if (st.cp < it.cp) {
+          this.screens.toast(`${t("You need")} ${(it.cp - st.cp).toLocaleString()} ${t("more CP")}`);
           break;
         }
         // CP is earned only by playing; spent here, for good. Worn at once.
-        st.cp -= f.cp;
-        st.figs = [...st.figs, f.id];
-        st.fig = f.id;
-        this.tryFig = "";
-        saveSettings(this.host, st);
-        this.stageFigurine();
-        this.sendLook();
-        this.screens.toast(`${f.name} ${t("is yours")}`);
+        st.cp -= it.cp;
+        st.kitBought = [...st.kitBought, it.id];
+        this.wearKit(it.id);
+        this.screens.toast(`${it.name} ${t("is yours")}`);
         this.showStore();
         break;
       }
-      case "fig-wear": {
-        const st = this.settings;
-        const id = d.id ?? "";
-        if (!st.figs.includes(id)) break;
-        st.fig = st.fig === id ? "" : id;
-        this.tryFig = "";
-        saveSettings(this.host, st);
-        this.stageFigurine();
-        this.sendLook();
+      case "kit-wear":
+        this.wearKit(d.id ?? "");
         this.showStore();
         break;
-      }
       case "boosts":
         this.storeTab = "boosts";
         this.showStore();
@@ -2782,6 +2811,7 @@ export class Game {
       draw: (look) => this.draw(look),
       haptic: (k) => this.haptic(k),
       myLook: () => this.myLook(),
+      myKit: () => this.myKit(),
       onEnd: (r) => this.onFfaEnd(r),
       saveSettings: () => saveSettings(this.host, this.settings),
       boardFeed: (map) => this.adFeed(map),

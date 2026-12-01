@@ -62,7 +62,9 @@ import {
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 import type { TierSpec } from "../graphics/tiers";
-import type { FigurineDef } from "../shop/figurines";
+import { KIT_DEFAULT, type Worn } from "../shop/kit";
+import { KITS } from "./human/gear";
+import { onOperatorsReady } from "./human/op";
 import { Human, MYTHIC_CORES, operatorsReady, type Look, type PoseId } from "./human";
 import type { EmoteId } from "../social/emotes";
 import { circleRadius, circleSpots } from "../flow/waitingRoom";
@@ -347,7 +349,7 @@ export class LobbyStage {
     this.me = new Human(look, tier, { featured: true, seed: 3, lit: this.spec.pbr ? "standard" : "lambert" });
     this.me.castShadows(this.spec.shadows);
     if (this.operatorKit) this.me.setGear(this.operatorKit, 0);
-    this.me.setFigurine(this.fig);
+    this.me.setKit(this.worn);
     this.me.setPose(pose);
     if (old) {
       this.me.anim.time = old.anim.time;
@@ -514,6 +516,12 @@ export class LobbyStage {
       }
       const h = new Human(p.look, Math.max(0, this.spec.tier - 1) as 0 | 1, { seed: next.length + 7, lit: this.spec.pbr ? "standard" : "lambert" });
       h.castShadows(this.spec.shadows);
+      // 1 Dec 2026 (the owner): everyone else in the lobby rooms (your party, the private room, the quick-match
+      // room) is the plain mannequin; you see yourself as your operator. (A body bought in the store will show
+      // here when there are any: none yet.)
+      h.setGear(this.operatorKit ?? KITS[0], 0);
+      h.setKit(KIT_DEFAULT, true);
+      onOperatorsReady(() => h.upgradeToOp());
       h.setPose("relaxed");
       this.scene.add(h.mesh);
       next.push({ id: p.id, name: p.name, human: h });
@@ -798,11 +806,12 @@ export class LobbyStage {
     if (this.camPos.distanceToSquared(this.lastCam) > 0.0004) this.backDirty = true;
   }
 
-  setFigurine(fig: FigurineDef | null): void {
-    this.fig = fig;
-    this.me?.setFigurine(fig);
+  /** Your operator's kit (shop/kit.ts). */
+  setKit(worn: Worn): void {
+    this.worn = worn;
+    this.me?.setKit(worn);
   }
-  private fig: FigurineDef | null = null;
+  private worn: Worn = { ...KIT_DEFAULT };
 
   setOperator(kit: Kit | null): void {
     this.operatorKit = kit;

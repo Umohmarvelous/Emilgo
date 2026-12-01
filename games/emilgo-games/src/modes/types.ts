@@ -59,6 +59,8 @@ export interface ModeHost {
   haptic(kind: HapticKind): void;
   /** You, dressed as you are. */
   myLook(): Look;
+  /** Your operator's kit (shop/kit.ts), what you have of it. */
+  myKit(): import("../shop/kit").Worn;
   /** The match is over: show its result. */
   onEnd(r: ModeResult): void;
   /** Remember the settings (a first-use tip seen). */

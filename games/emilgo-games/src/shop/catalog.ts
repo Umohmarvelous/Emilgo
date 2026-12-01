@@ -17,7 +17,7 @@
 
 import { divisionIndex } from "../content/validate";
 import { parseBadge } from "../rank/awards";
-import { FIGURINE_BY_ID } from "./figurines";
+import { wornAllowed } from "./kit";
 import { rankOf } from "../rank/ladder";
 import { cleanLook, DEFAULT_LOOK, DESIGN_BY_ID, EXTRA_BY_ID, HOODIE_COLORS, OUTFIT_BY_ID, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 
@@ -78,7 +78,7 @@ export interface WireLook {
   st?: number;
   /** v6 max (3.10): the award badge worn ("veteran.3"; rank/awards.ts), over the head in a match. Cosmetic. */
   aw?: string;
-  /** v6 max (3.8): the figurine worn (shop/figurines.ts), bought with CP. */
+  /** The operator's kit worn (shop/kit.ts wornToWire; once the figurine's field): rank items checked on the server. */
   fg?: string;
   /**
    * v9: the mythic operator: its stage (1–3), its core's colour (0–3) and what's switched off (bits: 1 veins, 2 cape,
@@ -113,8 +113,9 @@ export function allowedLook(want: WireLook | null | undefined, owned: ReadonlySe
   if (look.mask === "closed") out.mk = 1;
   // The awards are kept on the phone (as CP is): a badge is only checked for shape, and only ever drawn.
   if (parseBadge(want.aw)) out.aw = want.aw;
-  // A figurine is bought with CP, kept on the phone as CP is: checked for a known id only.
-  if (typeof want.fg === "string" && FIGURINE_BY_ID[want.fg]) out.fg = want.fg;
+  // The kit: known ids in their slots; a rank reward only from its rank, on the server's own count of XP
+  // (CP items are kept on the phone, as CP is: checked for a known id only).
+  if (typeof want.fg === "string") { const fg = wornAllowed(want.fg, xp); if (fg !== "....") out.fg = fg; }
   if (look.myth && look.myth > 1) out.my = look.myth;
   if (look.core) out.co = look.core;
   if (look.mythOff) out.mo = look.mythOff;

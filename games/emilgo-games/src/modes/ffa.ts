@@ -16,7 +16,7 @@ import { ITEM_DEFS, portalAct } from "../content/items";
 import { type ModeDef } from "../content/modes";
 import { Rng } from "../core/rng";
 import type { Contestant } from "../game/core/body";
-import { FIGURINE_BY_ID, FIGURINES, figurineLook } from "../shop/figurines";
+import { KIT, KIT_DEFAULT, wornFrom, type Worn } from "../shop/kit";
 import { Match, settingsOf, weeklyMutator, type MatchWorld } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import type { CaptureModule } from "../game/modules/capture";
@@ -304,14 +304,19 @@ export class FfaMode implements GameMode {
     const h = host;
     // Everyone in their own clothes (Free For All has no match suit); strangers as the seed dresses them.
     const rng = new Rng(m.seed ^ 0x5eed);
-    // v6 max (3.8): the figurines worn: yours (if owned), what the others' phones sent, now and then a bot's.
-    const figs = m.contestants.map((c, i) => {
-      if (c === me) return h.settings.figs.includes(h.settings.fig) ? (FIGURINE_BY_ID[h.settings.fig] ?? null) : null;
-      if (wire[i]) return FIGURINE_BY_ID[wire[i]!.fg ?? ""] ?? null;
-      const r = new Rng((m.seed ^ 0xf19) + i * 7919);
-      return r.next() < 0.15 ? FIGURINES[Math.floor(r.next() * FIGURINES.length)] : null;
+    // The operator's kits (shop/kit.ts): yours (what you have), what the others' phones sent, a bot's from the seed
+    // (a hair or a skin now and then, so a match isn't twenty of the same warrior).
+    const kits: Worn[] = m.contestants.map((c, i) => {
+      if (c === me) return h.myKit();
+      if (wire[i]) return wornFrom(wire[i]!.fg);
+      const r = new Rng((m.seed ^ 0xf19) + i * 7919), w = { ...KIT_DEFAULT };
+      for (const slot of ["hair", "skin", "face", "back"] as const) {
+        const pool = KIT.filter((k) => k.slot === slot && k.id !== KIT_DEFAULT[slot]);
+        if (r.next() < (slot === "face" ? 0.1 : 0.35)) w[slot] = pool[Math.floor(r.next() * pool.length)].id;
+      }
+      return w;
     });
-    const looks: Look[] = m.contestants.map((c, i) => (c === me ? h.myLook() : wire[i] ? fromWire(wire[i]!) : figurineLook(randomLook(new Rng((rng.next() * 1e9) ^ (i * 977))), figs[i])));
+    const looks: Look[] = m.contestants.map((c, i) => (c === me ? h.myLook() : wire[i] ? fromWire(wire[i]!) : randomLook(new Rng((rng.next() * 1e9) ^ (i * 977)))));
     this.looks = looks;
     h.crowd.setup(looks, me.index);
     // The streak glow (§10.18): 3 wins in a row or more, as the server's profile says.
@@ -322,7 +327,7 @@ export class FfaMode implements GameMode {
     // v4: everyone a tactical operator (their kit by their colours).
     m.contestants.forEach((_c, i) => {
       h.crowd.setGear(i, KITS[looks[i].hoodie % KITS.length], 0);
-      h.crowd.setFigurine(i, figs[i]);
+      h.crowd.setKit(i, kits[i]);
     });
 
     // The world, its sky, and the camera's walls.

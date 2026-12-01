@@ -31,7 +31,7 @@ import type { FriendState } from "../social/friends";
 import { HOODIE_COLORS, HOODIE_DESIGNS, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import { MYTHIC_CORES, MYTHIC_STAGES, mythicUnlocked } from "../world/human";
 import { awardTitle, awardsBody, emblem } from "./awards";
-import { FIGURINES, type FigurineDef } from "../shop/figurines";
+import { KIT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
 import { divisionIndex } from "../content/validate";
@@ -298,9 +298,9 @@ type Action = (name: string, el: HTMLElement, ev: Event) => void;
 type RangeKey = "sensH" | "sensV" | "stickOpacity" | "sens" | "master" | "musicVol" | "sfxVol" | "adsVol" | "lookAccel";
 
 export interface StoreState {
-  tab: "boosts" | "cosmetics" | "figurines";
-  /** v6 max (3.8): the figurines owned, the one worn, the one being tried on. */
-  figs?: { owned: readonly string[]; worn: string; trying: string };
+  tab: "boosts" | "cosmetics" | "operator";
+  /** 1 Dec 2026: the operator's kit (shop/kit.ts): what's had, what's worn, the one tried on, the slot shown. */
+  kit?: { had: readonly string[]; worn: Readonly<Record<KitSlot, string>>; trying: string; slot: KitSlot };
   owned: ReadonlySet<string>;
   badge: boolean;
   busy: string | null;
@@ -373,6 +373,49 @@ export class Screens {
     };
     node.addEventListener("click", close);
     setTimeout(close, 4500 + modes.length * 600);
+    document.body.append(node);
+  }
+
+  /**
+   * 1 Dec 2026: a rank reward, presented CODM-style: the rarity's light bursts behind the operator (who already wears
+   * it on the stage behind), the item's name rises, the rank that earned it under. Equip wears it now; Later keeps it.
+   */
+  reward(items: readonly KitItem[], onEquip: (id: string) => void, onDone: () => void): void {
+    document.querySelector(".reward")?.remove();
+    let i = 0;
+    const node = document.createElement("div");
+    node.className = "reward";
+    node.setAttribute("role", "dialog");
+    const SLOT: Record<KitSlot, string> = { hair: "Hair", face: "Mask", back: "Weapon", skin: "Operator skin", flair: "Profile frame" };
+    const show = () => {
+      const d = items[i];
+      node.style.setProperty("--rc", RARITY_COLOUR[d.rarity]);
+      node.setAttribute("aria-label", `${t("Reward unlocked")}: ${d.name}`);
+      node.innerHTML = `<div class="rw-burst"></div><div class="rw-rays"></div>
+        <div class="rw-card">
+          <span class="rw-small">${esc(t("Rank reward unlocked"))}${items.length > 1 ? ` · ${i + 1}/${items.length}` : ""}</span>
+          <span class="rw-rarity">${esc(t(d.rarity)).toUpperCase()} · ${esc(t(SLOT[d.slot])).toUpperCase()}</span>
+          <span class="rw-name">${esc(t(d.name).toUpperCase())}</span>
+          <span class="rw-blurb">${esc(t(d.blurb))}</span>
+          <span class="rw-rank">${esc(t("Earned at"))} ${esc(rankName(d.rank ?? ""))} · ${esc(t("yours for good"))}</span>
+          <div class="rw-btns"><button class="btn secondary" data-rw="later">${esc(t("Later"))}</button><button class="btn primary" data-rw="equip">${esc(t("Equip"))}</button></div>
+        </div>`;
+      onEquip("try:" + d.id);
+    };
+    const next = () => {
+      i++;
+      if (i < items.length) return show();
+      node.classList.add("out");
+      setTimeout(() => node.remove(), 400);
+      onDone();
+    };
+    node.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-rw]");
+      if (!b) return;
+      if (b.dataset.rw === "equip") onEquip(items[i].id);
+      next();
+    });
+    show();
     document.body.append(node);
   }
 
@@ -889,26 +932,29 @@ export class Screens {
   store(st: StoreState): void {
     const { owned, badge, busy, note, canBuy } = st;
     const prevScroll = this.current === "store" ? (this.root.querySelector<HTMLElement>(".sheet-body")?.scrollTop ?? 0) : 0;
-    const tabs = `<button class="tab ${st.tab === "boosts" ? "on" : ""}" data-act="store-tab" data-tab="boosts">Boosts · CP</button><button class="tab ${st.tab === "figurines" ? "on" : ""}" data-act="store-tab" data-tab="figurines">Figurines · CP</button><button class="tab ${st.tab === "cosmetics" ? "on" : ""}" data-act="store-tab" data-tab="cosmetics">Cosmetics</button>`;
+    const tabs = `<button class="tab ${st.tab === "operator" ? "on" : ""}" data-act="store-tab" data-tab="operator">Operator</button><button class="tab ${st.tab === "boosts" ? "on" : ""}" data-act="store-tab" data-tab="boosts">Boosts · CP</button><button class="tab ${st.tab === "cosmetics" ? "on" : ""}" data-act="store-tab" data-tab="cosmetics">Cosmetics</button>`;
     let body: string;
-    if (st.tab === "figurines") {
-      // v6 max (3.8): five characters bought with CP. Anyone can try one on (you stand as it beside the Store); only owners play as it.
-      const f = st.figs ?? { owned: [], worn: "", trying: "" };
-      const tile = (d: FigurineDef) => {
-        const has = f.owned.includes(d.id);
-        const worn = f.worn === d.id;
-        const trying = f.trying === d.id;
+    if (st.tab === "operator") {
+      // 1 Dec 2026: the warrior's kit. Tap a tile to try it on (you stand in it beside the Store); CP items are
+      // bought, rank items are earned (locked until the rank, then yours for good), defaults are free.
+      const k = st.kit ?? { had: [], worn: { hair: "dread", face: "bare", back: "spear", skin: "jaguar", flair: "plain" }, trying: "", slot: "hair" as KitSlot };
+      const SLOT_NAME: Record<KitSlot, string> = { hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames" };
+      const slots = `<div class="kit-slots">${KIT_SLOTS.map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
+      const tile = (d: KitItem) => {
+        const has = k.had.includes(d.id), worn = k.worn[d.slot] === d.id, trying = k.trying === d.id;
         const action = has
-          ? `<button class="btn ${worn ? "secondary on" : "primary"}" style="height:32px;width:100%" data-act="fig-wear" data-id="${d.id}">${worn ? "Worn · take off" : "Wear"}</button>`
-          : `<button class="btn primary" style="height:32px;width:100%" data-act="fig-buy" data-id="${d.id}" ${st.cp < d.cp ? "disabled" : ""}>${d.cp.toLocaleString()} CP</button>`;
-        return `<div class="tile fig-tile${trying ? " on" : ""}" style="min-height:178px;justify-content:space-between;--fg:${d.glow};--fm:${d.metal}">
-          <button data-act="fig-try" data-id="${d.id}" class="fig-try" aria-label="${esc(t("Try on"))} ${esc(d.name)}">
-            <span class="fig-mark"><i></i></span><span class="t">${esc(d.name)}</span><span class="fig-role">${esc(t(d.role)).toUpperCase()}</span><span class="s">${esc(t(d.blurb))}</span>
-          </button>${action}${has ? "" : `<span class="s fig-hint">${trying ? esc(t("Trying on: look beside the Store")) : esc(t("Tap to try on"))}</span>`}</div>`;
+          ? `<button class="btn ${worn ? "secondary on" : "primary"}" style="height:32px;width:100%" data-act="kit-wear" data-id="${d.id}" ${worn ? "disabled" : ""}>${worn ? esc(t("Equipped")) : esc(t("Equip"))}</button>`
+          : d.cp
+            ? `<button class="btn primary" style="height:32px;width:100%" data-act="kit-buy" data-id="${d.id}" ${st.cp < d.cp ? "disabled" : ""}>${d.cp.toLocaleString()} CP</button>`
+            : `<span class="kit-lock">${icon("lock", "", 14)} ${esc(t("Reach"))} ${esc(rankName(d.rank ?? ""))}</span>`;
+        return `<div class="tile kit-tile r-${d.rarity}${trying ? " on" : ""}${has ? "" : " locked"}" style="--rc:${RARITY_COLOUR[d.rarity]}">
+          <button data-act="kit-try" data-id="${d.id}" class="kit-try" aria-label="${esc(t("Try on"))} ${esc(d.name)}">
+            <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
+          </button>${action}</div>`;
       };
-      body = `<div class="cp-bar glass"><span class="label">Your CP</span><b class="num">${st.cp.toLocaleString()}</b><span class="small grow">${esc(t("Earned only by playing. A figurine is yours for good."))}</span></div>
-        <p class="note">${esc(t("Five characters of our own, each with its own armour, light and signature. Tap one to try it on; buy it with CP to play as it. Nothing here helps you win."))}</p>
-        <div class="grid wide">${FIGURINES.map(tile).join("")}</div>`;
+      body = `<div class="cp-bar glass"><span class="label">Your CP</span><b class="num">${st.cp.toLocaleString()}</b><span class="small grow">${esc(t("CP is earned only by playing. Rank rewards unlock as you climb, and stay yours."))}</span></div>
+        ${slots}
+        <div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
     } else if (st.tab === "boosts") {
       const on = new Set(st.boostsOn);
       const tile = (b: Boost) => {

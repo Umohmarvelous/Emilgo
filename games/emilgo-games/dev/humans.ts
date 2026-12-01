@@ -4,7 +4,6 @@
 import { KITS } from "../src/world/human/gear";
 import { KIT_BY_ID, wornFrom } from "../src/shop/kit";
 import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer } from "three";
-import { FIGURINES, figurineLook } from "../src/shop/figurines";
 import { Human, loadOperators, loadScans, type Tier } from "../src/world/human";
 import { newHold } from "../src/world/human/hold";
 import { loadScanLevel } from "../src/world/human/scanbody";
@@ -70,9 +69,6 @@ if (set === "outfits") {
 } else if (set === "dances") {
   // v6 max (3.9): the seven motion-captured dances side by side (with &gear=0), each on a loop.
   for (let i = 0; i < 7; i++) looks.push(base({ body: "m", hoodie: [5, 7, 14, 17, 18, 11, 6][i] }));
-} else if (set === "figs") {
-  // v6 max (3.8): the five figurines (with &gear=0), in their own suits.
-  for (const f of FIGURINES) looks.push(figurineLook(base({ body: "m" }), f));
 } else if (set === "pack") {
   // v7 (2.11): the backpack's straps from four sides (with &gear=0): back, three-quarter, side, front; m and f.
   // &only=0..3: one of the four, close up.
