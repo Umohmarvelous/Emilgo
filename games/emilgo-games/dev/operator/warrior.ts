@@ -1,6 +1,6 @@
 // Dev only: the owner's rigged "Jungle Beaded Warrior" (tools/operator/jbw.ts → out/jbw-rig.glb): the
 // rigger's skeleton and walk clips untouched, plus the dynamics (lib/jbwDyn.ts) and paint (lib/jbwPaint.ts).
-//   ?clip=Walk|Walk_2|Walk_Backwards|rest &view= &dyn=0 &chains=1 &bones=1 &turn=1 &clay=1 &ui=0 &still=1
+//   ?clip=Walk|Walk_2|Walk_Backwards|rest &view= &dyn=0 &chains=1 &bones=1 &turn=1 &clay=1 &ui=0 &still=1 &hair=0
 import {
   ACESFilmicToneMapping, AnimationMixer, CircleGeometry, Color, DirectionalLight, DoubleSide, Group, HemisphereLight, Matrix4,
   Mesh, MeshDepthMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera, PMREMGenerator,
@@ -64,7 +64,8 @@ const dyn = new JbwDynamics(mesh, D);
 dyn.enabled = q.get("dyn") !== "0";
 const rest = new Matrix4().makeTranslation(0, D.ground, 0).multiply(dyn.restFrame());
 const clay = q.get("clay") === "1";
-const { mat: paint, hook } = jbwPaint(rest);
+const { mat: paint, hook, hair } = jbwPaint(rest);
+hair.value = q.get("hair") === "0" ? 0 : 1;
 const mat = clay ? new MeshPhysicalMaterial({ color: 0xb9b1a6, roughness: 0.62, sheen: 0.2, sheenColor: new Color(0x8a7a6a) }) : paint;
 mat.side = DoubleSide;
 dyn.patch(mat, clay ? undefined : hook);
@@ -128,6 +129,7 @@ for (const n of Object.keys(VIEWS)) {
 let turn = q.get("turn") === "1";
 for (const [label, on, fn] of [
   ["Dynamics (off = the rigger's original only)", dyn.enabled, (v: boolean) => { dyn.enabled = v; dyn.reset(); }],
+  ["Default hair (dread and cuff)", hair.value > 0, (v: boolean) => (hair.value = v ? 1 : 0)],
   ["Show chains", dyn.lines.visible, (v: boolean) => (dyn.lines.visible = v)],
   ["Skeleton", helper.visible, (v: boolean) => (helper.visible = v)],
   ["Wireframe", false, (v: boolean) => (mat.wireframe = v)],

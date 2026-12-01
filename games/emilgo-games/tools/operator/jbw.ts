@@ -24,6 +24,7 @@ import { prune, quantize, reorder } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import { GROUND, JBW_SRC, pieces } from "./jbw-load";
 import { editJbw } from "./jbw-edit";
+import { addHair } from "./jbw-hair";
 import { jbwWelded } from "./jbw-seg";
 
 const OUT = "dev/operator/out/jbw-rig.glb";
@@ -118,7 +119,10 @@ keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J
 if (!process.env.NOEDIT) {
   const src = await new NodeIO().read(JBW_SRC);
   const ibm0 = Array.from(src.getRoot().listSkins()[0].getInverseBindMatrices()!.getArray()!);
-  ({ P, N, J, W, lab, I } = editJbw({ P, N, J, W, lab, I }, { labels, joints: m.joints, ibm: ibm0 }));
+  const o = { labels, joints: m.joints, ibm: ibm0 } as Parameters<typeof editJbw>[1];
+  ({ P, N, J, W, lab, I } = editJbw({ P, N, J, W, lab, I }, o));
+  // her default hair: a woven dread and its cuff (tools/operator/jbw-hair.ts)
+  ({ P, N, J, W, lab, I } = await addHair({ P, N, J, W, lab, I }, labels, m.joints.indexOf("head"), o.skull!));
   NV = P.length / 3;
 }
 
@@ -175,6 +179,8 @@ function vchain(name: string, sel: number[], n: number, feel: Feel, fade: number
 }
 const ofLabel = (name: string, f: (v: number) => boolean = () => true) => { const li = L(name), out: number[] = []; for (let v = 0; v < NV; v++) if (lab[v] === li && f(v)) out.push(v); return out; };
 
+// the dread: where it hangs off the back of her head, a chain that swings and lies against her back
+vchain("dread", ofLabel("dread", (v) => Y(v) < 1.7), 5, { stiff: 0.07, damp: 0.07, hang: 0.55, collide: 1, max: 60 }, 0.06);
 // earrings: two pendulums, hung from the lobe
 for (const side of [-1, 1]) vchain(`earring_${side < 0 ? "r" : "l"}`, ofLabel("earring", (v) => X(v) * side > 0), 2, { stiff: 0.12, damp: 0.08, hang: 0.5, collide: 0, max: 35 }, 0.008);
 // armband beads: each loose piece, a pendulum from its top

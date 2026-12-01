@@ -75,7 +75,7 @@ function solve(A: number[][], b: number[]): number[] { // Gaussian elimination, 
   return M.map((r, i) => r[n] / (r[i] || 1e-12));
 }
 
-export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: number[] }): Body {
+export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: number[]; skull?: { c: V3; r: V3 } }): Body {
   const g = new Grow(b);
   const L = (n: string) => { const i = o.labels.indexOf(n); if (i < 0) throw new Error(n); return i; };
   if (!o.labels.includes("wrap")) o.labels.push("wrap");
@@ -182,6 +182,7 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
       use = pts.filter((p) => Math.abs(dist(p)) < (it < 2 ? 0.008 : 0.004));
     }
     const s = geo(q);
+    o.skull = s;
     console.log(`skull: centre ${s.c.map((x) => x.toFixed(3))}, radii ${s.r.map((x) => x.toFixed(3))} from ${use.length} of ${pts.length} points`);
     return s;
   })();

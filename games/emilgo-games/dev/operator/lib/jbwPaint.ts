@@ -7,17 +7,19 @@
 import { Color, Matrix4, MeshPhysicalMaterial, type WebGLProgramParametersWithUniforms } from "three";
 
 /** `rest` maps the file's (quantized) position attribute to the ground frame */
-export function jbwPaint(rest: Matrix4): { mat: MeshPhysicalMaterial; hook: (sh: WebGLProgramParametersWithUniforms) => void } {
+/** `hair.value` 0 hides her default hair (the dread and its cuff), for another hair item worn instead. */
+export function jbwPaint(rest: Matrix4): { mat: MeshPhysicalMaterial; hook: (sh: WebGLProgramParametersWithUniforms) => void; hair: { value: number } } {
   const mat = new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.6, sheen: 0.35, sheenColor: new Color(0x6b4a3a), sheenRoughness: 0.6, clearcoat: 0.04, clearcoatRoughness: 0.5 });
-  const uRest = { value: rest };
+  const uRest = { value: rest }, hair = { value: 1 };
   const hook = (sh: WebGLProgramParametersWithUniforms) => {
     sh.uniforms.uRest = uRest;
+    sh.uniforms.uHair = hair;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float _part; uniform mat4 uRest; flat varying float vMat; varying vec3 vRest;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMat = _part; vRest = (uRest * vec4(position, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-flat varying float vMat; varying vec3 vRest;
+flat varying float vMat; varying vec3 vRest; uniform float uHair;
 float h3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
@@ -40,11 +42,12 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
   vec3 p = vRest; int M = int(vMat + 0.5);
+  if (uHair < 0.5 && (M == 19 || M == 20)) discard;
   vec3 c = vec3(0.5); gR = 0.6; gM = 0.0;
   float n1 = fb(p*9.0), n2 = vn(p*90.0)*fade(p.x*90.0);
   float ang = atan(p.x, p.z);
   // 0 skin 1 necklace 2 locs 3 earring 4 beltbead 5 top 6 sash 7 drape 8 trousers 9 legwrap 10 tie
-  // 11 bangle 12 armband 13 shaft 14 blade 15 strap 16 tail 17 armbead 18 wrap (jbw-edit.ts)
+  // 11 bangle 12 armband 13 shaft 14 blade 15 strap 16 tail 17 armbead 18 wrap (jbw-edit.ts) 19 dread 20 cuff (jbw-hair.ts)
   if (M == 0) {
     c = mix(vec3(0.062, 0.03, 0.018), vec3(0.11, 0.055, 0.032), n1); gR = 0.5 + 0.06*n2;
   } else if (M == 1) {
@@ -110,6 +113,13 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     // wrist wraps: wound cotton, worn and dirtied
     c = mix(vec3(0.42, 0.34, 0.24), vec3(0.56, 0.47, 0.34), n1) * (0.8 + 0.2*vn(p*400.0));
     gR = 0.9;
+  } else if (M == 19) {
+    // the dread: black-brown hair, matted fibres along the weave
+    float fib = vn(vec3(p.x*900.0, p.y*120.0, p.z*900.0));
+    c = mix(vec3(0.018, 0.012, 0.009), vec3(0.06, 0.04, 0.028), n1*0.6 + fib*0.5); gR = 0.8;
+  } else if (M == 20) {
+    // the cuff: silver with a warm yellow cast, worn bright on the edges, dark in the grooves
+    c = vec3(0.8, 0.72, 0.46)*(0.7 + 0.3*n1 + 0.15*vn(p*800.0)); gR = 0.28 + 0.2*n1; gM = 1.0;
   } else {
     // bone claws, darker at the points
     c = mix(vec3(0.82, 0.75, 0.6), vec3(0.3, 0.2, 0.12), smoothstep(1.24, 1.19, p.y))*(0.85 + 0.15*n1); gR = 0.35;
@@ -119,5 +129,5 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = gM;")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = gR;");
   };
-  return { mat, hook };
+  return { mat, hook, hair };
 }
