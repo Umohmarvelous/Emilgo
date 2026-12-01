@@ -29,8 +29,8 @@ import { Footprints, type Ground } from "./footprints";
 import { Glyphs } from "./glyphs";
 import { EdgeVeil } from "./edgeVeil";
 import { EDGE_BAND, type EdgeModule } from "../game/modules/edge";
-import { glowOf, ItemsView, type ItemsState } from "./items";
-import { PickupFx, styleOf } from "./pickupFx";
+import { ItemsView, type ItemsState } from "./items";
+import { PickupFx } from "./pickupFx";
 import { SkyLaser } from "./skyLaser";
 import { ZoneWall } from "./zone";
 import { DustSnap } from "./dustSnap";
@@ -172,13 +172,7 @@ export class MatchScene {
           this.o.crowd.setHidden(c.index, false);
           this.o.crowd.revive(c.index);
           this.o.crowd.setPack(c.index, true);
-          // v10: every drop-in lands on the Ancestral war-circle.
-          if (near(e.x, e.z, GLYPH_RANGE) > 0) {
-            const gy = this.groundY(e.x, e.z, c.h);
-            this.glyphs.cast(3, e.x, gy, e.z);
-            // v10 (row 15): the glyph portal drop-in: a Celestial ring opens in the sky and the body falls out of it.
-            this.glyphs.cast(2, e.x, gy + 17, e.z, { scale: 0.55, life: 1.4 });
-          }
+          // (v11, the owner: no lights round the operator: the drop-in's glyphs are gone.)
           if (c === me) this.prints.wipe();
           break;
         }
@@ -188,10 +182,8 @@ export class MatchScene {
           const who = m.get(e.id);
           if (who) {
             this.o.crowd.human(who.index)?.act("grab");
-            // The light, in the item's colour, for anyone near enough to see it.
-            const kind = e.type === "take" ? e.kind : e.kinds[0];
-            // (A booster's light is its rise's vortex: power.ts.)
-            if (kind && !ITEM_DEFS[kind].instant && near(who.x, who.z, 70) > 0) this.pickFx.spawn(who.index, glowOf(kind), false, styleOf(kind));
+            // (v11, the owner: no lights round the operator: a pickup's streaks are gone; a booster's rise keeps its
+            // vortex, power.ts.)
           }
           if (e.id === me.id) {
             this.o.sound?.pickup();
@@ -253,11 +245,8 @@ export class MatchScene {
           break;
         }
         case "edge":
-          // Put back inside at zero: the Shatter where you land, the crack of it.
-          if (e.x !== undefined && e.z !== undefined && near(e.x, e.z, GLYPH_RANGE) > 0) {
-            this.glyphs.cast(4, e.x, this.groundY(e.x, e.z, me.h), e.z, { scale: 0.6 });
-            if (e.id === me.id) this.o.sound?.crack(true);
-          }
+          // Put back inside at zero: the crack of it (v11: no Shatter round the operator).
+          if (e.x !== undefined && e.z !== undefined && e.id === me.id) this.o.sound?.crack(true);
           break;
         case "warded": {
           // A shot stopped by a Glyph Shield: sparks off the disc, the crack of it.
@@ -284,15 +273,10 @@ export class MatchScene {
         case "open":
           if (e.id === me.id) this.o.sound?.crate();
           break;
-        // v10: a treasure rising out of its chest wakes the Celestial circle; the winner stands in the Shatter.
+        // v10: a treasure rising out of its chest wakes the Celestial circle (v11: the winner's Shatter is gone).
         case "tre":
           if (e.how === "find" && near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(2, e.x, e.h, e.z);
           break;
-        case "won": {
-          const w = e.id ? m.get(e.id) : null;
-          if (w && w.status === "alive") this.glyphs.cast(4, w.x, this.groundY(w.x, w.z, w.h), w.z);
-          break;
-        }
         default:
           break;
       }

@@ -270,6 +270,8 @@ interface BodyFx {
   kind: number;
   /** 0 … 1: how strongly it shows (fades in and out). */
   a: number;
+  /** v11: how strongly its light shows (only through the rise), last frame. */
+  lit: number;
   camo: number;
   /** The rise's start (the view's clock), or −1. */
   rise: number;
@@ -375,7 +377,7 @@ export class PowerView {
   }
 
   private of(i: number): BodyFx {
-    while (this.fx.length <= i) this.fx.push({ kind: 0, a: 0, camo: 0, rise: -1, shocked: true, trail: new Float32Array(12 * 3), trailN: 0 });
+    while (this.fx.length <= i) this.fx.push({ kind: 0, a: 0, lit: 0, camo: 0, rise: -1, shocked: true, trail: new Float32Array(12 * 3), trailN: 0 });
     return this.fx[i];
   }
 
@@ -447,14 +449,21 @@ export class PowerView {
       }
       const erupt = since < 0 ? 0 : since < 0.12 ? since / 0.12 : since < 0.45 ? 1 : Math.max(0, 1 - (since - 0.45) / 0.65);
       const wave = since >= 0 && since < ERUPT_S ? since / ERUPT_S : -1;
+      // v11 (the owner: "remove all those lights round the operator ... leaving only the one they collect, the power
+      // pose the camera moves round"): the booster's light shows through its rise alone and fades as the camera comes
+      // back; then the body is just the body while the booster lasts (no aura, eye flames, glowing suit, after-images).
+      const rt = f.rise >= 0 ? this.time - f.rise : -1;
+      const lit = f.a * (rt < 0 ? 0 : rt < RISE_SECONDS ? 1 : Math.max(0, 1 - (rt - RISE_SECONDS)));
+      const litBefore = f.lit;
+      f.lit = lit;
       if (f.rise >= 0 && this.time - f.rise > RISE_SECONDS + 1) f.rise = -1;
       // The suit (only when something shows or just stopped showing).
-      if (f.a > 0 || f.camo > 0 || before > 0 || (this.lastCamo[i] ?? 0) > 0) {
+      if (lit > 0 || f.camo > 0 || litBefore > 0 || (this.lastCamo[i] ?? 0) > 0) {
         const rgb = POWER_RGB[(f.kind || 1) as 1 | 2];
-        this.crowd.setFx(i, f.camo, f.kind || 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, f.a, this.time);
+        this.crowd.setFx(i, f.camo, f.kind || 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, lit, this.time);
       }
       this.lastCamo[i] = f.camo;
-      if (f.a <= 0.01 || !alive) {
+      if (lit <= 0.01 || !alive) {
         f.trailN = 0;
         continue;
       }
@@ -476,7 +485,7 @@ export class PowerView {
           fc[o] = rgb[0] * 1.5;
           fc[o + 1] = rgb[1] * 1.5;
           fc[o + 2] = rgb[2] * 1.5;
-          fc[o + 3] = f.a;
+          fc[o + 3] = lit;
           nf++;
         }
       }
@@ -487,7 +496,7 @@ export class PowerView {
         sc[ns * 4] = rgb[0];
         sc[ns * 4 + 1] = rgb[1];
         sc[ns * 4 + 2] = rgb[2];
-        sc[ns * 4 + 3] = f.a * (f.kind === 1 ? 0.9 : 1);
+        sc[ns * 4 + 3] = lit * (f.kind === 1 ? 0.9 : 1);
         sk[ns] = f.kind;
         se[ns] = erupt;
         ns++;
@@ -497,7 +506,7 @@ export class PowerView {
         ga[ng * 4] = c.x;
         ga[ng * 4 + 1] = c.h;
         ga[ng * 4 + 2] = c.z;
-        ga[ng * 4 + 3] = f.a;
+        ga[ng * 4 + 3] = lit;
         gw[ng] = wave;
         gc[ng * 3] = rgb[0];
         gc[ng * 3 + 1] = rgb[1];
@@ -508,7 +517,7 @@ export class PowerView {
       if (f.kind === 2 && this.ghostMat.length && ghostBodies < this.ghostMax) {
         const sp = Math.hypot(c.vx, c.vz);
         this.trail(f, c.x, c.h + c.y, c.z);
-        if (sp > 3.5 && f.trailN >= 12) this.ghostsFor(ghostBodies++, i, f, c.heading, f.a * Math.min(1, (sp - 3.5) / 3));
+        if (sp > 3.5 && f.trailN >= 12) this.ghostsFor(ghostBodies++, i, f, c.heading, lit * Math.min(1, (sp - 3.5) / 3));
       }
     }
     for (let k = ghostBodies; k < this.ghosts.length; k++) for (const gm of this.ghosts[k].mesh) gm.visible = false;
