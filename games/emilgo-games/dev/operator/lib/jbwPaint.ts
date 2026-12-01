@@ -1,7 +1,9 @@
 // Dev only: the warrior's paint — one MeshPhysicalMaterial whose colour, roughness and metalness come
 // from each vertex's part (_PART, tools/operator/jbw-seg.ts) and its rest position (ground frame), so
-// the patterns ride with her. No textures: the sculpt has no UVs. African textiles: ochre locs, kente
-// top, indigo adire drape, bogolan (mud cloth) trousers, brass, cowries, glass beads.
+// the patterns ride with her. No textures: the sculpt has no UVs. A warrior's kit, from African and
+// Mayan warriors: a Maasai red shuka (sash and tie), a jaguar pelt (skirt, armbands, the cord's tail),
+// a tanned hide top with a Mayan step-fret band, black war trousers, rawhide leg lacing, Maasai
+// beadwork collars, bronze, bone claws, wound cotton at the wrists.
 import { Color, Matrix4, MeshPhysicalMaterial, type WebGLProgramParametersWithUniforms } from "three";
 
 /** `rest` maps the file's (quantized) position attribute to the ground frame */
@@ -24,7 +26,16 @@ float fb(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++){ s += a*vn
 float fade(float k){ return 1.0 - smoothstep(0.15, 0.45, fwidth(k)); }
 float gR; float gM;
 vec3 beads(float k){ float r = mod(floor(k), 6.0);
-  return r < 1.0 ? vec3(0.45, 0.03, 0.02) : r < 2.0 ? vec3(0.8, 0.76, 0.66) : r < 3.0 ? vec3(0.02, 0.05, 0.2) : r < 4.0 ? vec3(0.75, 0.45, 0.05) : r < 5.0 ? vec3(0.02, 0.02, 0.02) : vec3(0.05, 0.3, 0.12); }
+  return r < 2.0 ? vec3(0.5, 0.02, 0.015) : r < 3.0 ? vec3(0.82, 0.8, 0.74) : r < 4.0 ? vec3(0.02, 0.06, 0.3) : r < 5.0 ? vec3(0.8, 0.32, 0.02) : vec3(0.015, 0.015, 0.015); }
+// jaguar rosettes: a broken black ring round a darker heart in each jittered cell, small spots between
+float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 = 9.0; vec3 o1 = vec3(0);
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 c = i + vec3(x, y, z); vec3 j = c + 0.25 + 0.5*vec3(h3(c), h3(c + 7.1), h3(c + 13.7)); float d = length(q - j);
+    if (d < d1) { d1 = d; o1 = q - j; } }
+  float brk = step(0.4, vn(normalize(o1 + 1e-4)*2.5 + i*1.7));
+  float ring = smoothstep(0.24, 0.29, d1)*(1.0 - smoothstep(0.4, 0.46, d1))*brk;
+  float heart = 1.0 - smoothstep(0.2, 0.26, d1);
+  ink = ring; return heart; }
 `)
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
@@ -46,44 +57,46 @@ vec3 beads(float k){ float r = mod(floor(k), 6.0);
     c = mix(vec3(0.2, 0.05, 0.025), vec3(0.36, 0.1, 0.04), n1) * (0.75 + 0.35*n2);
     c = mix(vec3(0.03, 0.015, 0.01), c, smoothstep(1.86, 1.7, p.y) * 0.8 + 0.2); gR = 0.75;
   } else if (M == 3 || M == 11) {
-    // brass: hoops and bangles
-    c = vec3(0.78, 0.55, 0.22)*(0.8 + 0.2*n1); gR = 0.3; gM = 1.0;
+    // bronze, dark with wear
+    c = vec3(0.55, 0.34, 0.14)*(0.75 + 0.3*n1); gR = 0.35; gM = 1.0;
   } else if (M == 4) {
-    // the bead roll at her waist: bands round the body
-    float k = (ang*12.0 + p.y*80.0) + n1;
-    c = mix(beads(k), vec3(0.45, 0.03, 0.02), 1.0 - fade(k)); gR = 0.3;
-  } else if (M == 5 || M == 12) {
-    // kente: gold, green, red and black blocks and stripes
-    vec2 g = vec2(ang*(M == 5 ? 4.0 : 9.0), p.y*(M == 5 ? 22.0 : 40.0));
-    vec2 f = floor(g); float blk = mod(f.x + f.y, 2.0);
-    float st = step(0.7, fract(g.y*3.0)) * fade(g.y*3.0);
-    vec3 a = blk < 1.0 ? vec3(0.6, 0.38, 0.03) : vec3(0.03, 0.18, 0.06);
-    c = mix(a, mod(f.y, 3.0) < 1.0 ? vec3(0.38, 0.03, 0.02) : vec3(0.015, 0.012, 0.01), st);
-    c *= 0.85 + 0.25*n1; gR = 0.8;
-  } else if (M == 6 || M == 10) {
-    // the sash and its tie: madder red, a gold stripe
-    c = mix(vec3(0.22, 0.02, 0.015), vec3(0.34, 0.04, 0.025), n1);
-    c = mix(c, vec3(0.6, 0.38, 0.05), step(0.85, fract(p.y*(M == 6 ? 14.0 : 30.0)))*fade(p.y*14.0));
-    gR = 0.8;
-  } else if (M == 7) {
-    // the drape: indigo adire, resist-dyed rings
-    vec2 g = vec2(ang*0.5, p.y)*22.0;
-    vec2 f = fract(g) - 0.5;
-    float res = (1.0 - smoothstep(0.03, 0.07, abs(length(f) - 0.28)))*fade(g.y);
-    c = mix(vec3(0.012, 0.018, 0.06), vec3(0.03, 0.045, 0.12), n1);
-    c = mix(c, vec3(0.42, 0.45, 0.55), res*0.7);
+    // the bead roll at her waist: bone and red, alternate rows
+    float k = p.y*160.0 + n1;
+    c = mix(mod(floor(k), 2.0) < 1.0 ? vec3(0.78, 0.72, 0.6) : vec3(0.45, 0.02, 0.015), vec3(0.5, 0.2, 0.12), 1.0 - fade(k)); gR = 0.35;
+  } else if (M == 5) {
+    // tanned hide, a Mayan step-fret band in red ochre and black across the chest and at the hem
+    c = mix(vec3(0.13, 0.07, 0.035), vec3(0.22, 0.12, 0.06), n1) * (0.85 + 0.25*vn(p*160.0)); gR = 0.62;
+    float bandY = fract((p.y - 1.25)*7.0);
+    if (bandY < 0.3) {
+      vec2 g = vec2(ang*16.0, bandY/0.3*3.0); vec2 f = fract(g), cl = floor(g);
+      float fret = mod(cl.x + cl.y, 2.0) < 1.0 ? step(f.y, f.x) : step(f.x, f.y);
+      float edge = step(bandY, 0.03) + step(0.27, bandY);
+      c = mix(mix(vec3(0.42, 0.08, 0.025), vec3(0.02, 0.015, 0.012), fret*fade(g.x)), vec3(0.6, 0.45, 0.2), min(1.0, edge)); gR = 0.7;
+    }
+  } else if (M == 7 || M == 12 || M == 16) {
+    // jaguar pelt: tawny gold, paler low, black rosettes
+    float ink; float heart = pelt(p, ink);
+    c = mix(vec3(0.3, 0.15, 0.035), vec3(0.42, 0.24, 0.07), n1) * (0.85 + 0.25*vn(p*300.0));
+    c = mix(c, c*0.62, heart);
+    c = mix(c, vec3(0.02, 0.014, 0.01), ink*fade(p.y*34.0));
     gR = 0.85;
+  } else if (M == 6 || M == 10) {
+    // Maasai shuka: deep red, a check of black and cobalt threads
+    vec2 g = vec2(ang*(M == 6 ? 5.0 : 9.0), p.y*(M == 6 ? 18.0 : 30.0));
+    vec2 f = fract(g);
+    float blk = max(step(f.x, 0.07), step(f.y, 0.07))*fade(g.y), blu = max(step(abs(f.x - 0.5), 0.025), step(abs(f.y - 0.5), 0.025))*fade(g.y);
+    c = mix(vec3(0.36, 0.015, 0.012), vec3(0.48, 0.03, 0.02), n1);
+    c = mix(c, vec3(0.03, 0.02, 0.02), blk*0.85);
+    c = mix(c, vec3(0.03, 0.06, 0.28), blu*0.8);
+    gR = 0.82;
   } else if (M == 8) {
-    // bogolan: mud-brown cloth, cream zigzags and dots
-    vec2 g = vec2(ang*3.0, p.y*16.0);
-    float zz = abs(fract(g.x*2.0) - 0.5)*2.0;
-    float line = step(abs(fract(g.y) - 0.3 - 0.4*zz), 0.06)*fade(g.y);
-    float dots = step(length(fract(g*vec2(4.0, 2.0)) - 0.5), 0.12)*step(0.5, fract(g.y*0.5))*fade(g.y*2.0);
-    c = mix(vec3(0.12, 0.075, 0.04), vec3(0.18, 0.11, 0.06), n1);
-    c = mix(c, vec3(0.62, 0.55, 0.42), max(line, dots)*0.9); gR = 0.88;
+    // black war trousers: cotton dyed in iron and mud, the weave just showing
+    c = mix(vec3(0.022, 0.019, 0.017), vec3(0.045, 0.036, 0.03), n1) * (0.85 + 0.3*n2); gR = 0.9;
   } else if (M == 9) {
-    // linen leg wraps
-    c = mix(vec3(0.32, 0.24, 0.15), vec3(0.46, 0.36, 0.23), n1); gR = 0.86;
+    // rawhide strips bound with crossed thongs
+    c = mix(vec3(0.33, 0.22, 0.12), vec3(0.45, 0.32, 0.18), n1);
+    float lace = step(0.86, fract((p.y + ang*0.03)*55.0))*fade(p.y*55.0) + step(0.86, fract((p.y - ang*0.03)*55.0))*fade(p.y*55.0);
+    c = mix(c, vec3(0.08, 0.04, 0.02), min(1.0, lace)); gR = 0.75;
   } else if (M == 13) {
     // the spear shaft: dark wood
     c = mix(vec3(0.06, 0.03, 0.015), vec3(0.12, 0.065, 0.03), vn(vec3(p.x*40.0, p.y*3.0, p.z*40.0))); gR = 0.5;
@@ -93,17 +106,13 @@ vec3 beads(float k){ float r = mod(floor(k), 6.0);
   } else if (M == 15) {
     // the strap and dagger: black-brown leather
     c = mix(vec3(0.03, 0.02, 0.014), vec3(0.08, 0.05, 0.03), n1); gR = 0.42;
-  } else if (M == 16) {
-    // the tassel: tan hide
-    c = mix(vec3(0.2, 0.12, 0.06), vec3(0.32, 0.2, 0.1), n1); gR = 0.7;
   } else if (M == 18) {
-    // wrist wraps: unbleached cotton strip, a darker edge where each turn laps the last
-    float lap = fract(p.y*42.0 + atan(p.x, p.z)*0.0);
-    c = mix(vec3(0.5, 0.42, 0.3), vec3(0.62, 0.54, 0.4), n1) * (0.82 + 0.18*vn(p*400.0));
+    // wrist wraps: wound cotton, worn and dirtied
+    c = mix(vec3(0.42, 0.34, 0.24), vec3(0.56, 0.47, 0.34), n1) * (0.8 + 0.2*vn(p*400.0));
     gR = 0.9;
   } else {
-    // cowries
-    c = vec3(0.85, 0.8, 0.68)*(0.85 + 0.15*n1); gR = 0.25;
+    // bone claws, darker at the points
+    c = mix(vec3(0.82, 0.75, 0.6), vec3(0.3, 0.2, 0.12), smoothstep(1.24, 1.19, p.y))*(0.85 + 0.15*n1); gR = 0.35;
   }
   diffuseColor.rgb = c;
 }`)

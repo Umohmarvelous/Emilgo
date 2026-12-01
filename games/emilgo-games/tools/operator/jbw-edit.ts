@@ -113,7 +113,7 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
       }
     }
     const pelvisJ = o.joints.indexOf("pelvis");
-    const hem = (p: V3) => { const th = Math.atan2(p[2] - cz, p[0] - cx); return 0.72 + 0.012 * Math.sin(3 * th + 0.4) + 0.007 * Math.sin(7 * th + 1.3); };
+    const hem = (p: V3) => { const th = Math.atan2(p[2] - cz, p[0] - cx); return 0.795 + 0.01 * Math.sin(3 * th + 0.4) + 0.006 * Math.sin(7 * th + 1.3); };
     let nIn = 0;
     for (let v = 0; v < NV0; v++) {
       if (g.lab[v] !== DRAPE) continue;
@@ -188,6 +188,8 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
   // the hairline: everything of the head above it is rebuilt on the skull (front 1.785, over the ears
   // 1.7775, the nape 1.66)
   const hairline = (x: number, z: number) => { const f = Math.atan2(x, z - skull.c[2]); return 1.75 + 0.0625 * Math.cos(f) - 0.0275 * Math.cos(2 * f); };
+  // her ears (kept out of every cut and smoothing): out from the head, level with the eyes
+  const isEar = (p: V3) => Math.abs(p[0]) > 0.066 && p[1] > 1.64 && p[1] < 1.78 && p[2] > -0.015 && p[2] < 0.095;
   const cranium = (v: number) => { const [x, y, z] = g.p(v); return y > 1.6 && Math.hypot(x, z - skull.c[2]) < 0.14 && y > hairline(x, z) && g.lab[v] !== 3 /* earring */; };
 
   // ---- delete the locs, the cranium and the wrist bangles; and 6 mm round what the locs and the
@@ -196,13 +198,12 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
   for (let v = 0; v < NV0; v++) if (g.lab[v] === LOCS || cranium(v)) { gone[v] = 1; seeds.push(v); }
   {
     const near = new Grid(g, seeds, 0.01);
-    const isEar = (x: number, y: number) => Math.abs(x) > 0.066 && y > 1.64 && y < 1.78;
     let n = 0;
     for (let v = 0; v < NV0; v++) {
       if (gone[v] || g.lab[v] === 3 /* earring */) continue;
       const p = g.p(v);
-      if (p[1] < 1.4 || isEar(p[0], p[1])) continue;
-      if (near.within(p, p[1] > 1.66 ? 0.009 : 0.006).length) { gone[v] = 1; n++; }
+      if (p[1] < 1.4 || isEar(p)) continue;
+      if (near.within(p, 0.009).length) { gone[v] = 1; n++; }
     }
     console.log(`cut widened by ${n} vertices round the locs and the cranium`);
   }
@@ -372,29 +373,6 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
           if (dot(fn, sub(a0, sc)) > 0) outw++; else inw++;
         }
         console.log(`skull dome: ${outw} triangles face out, ${inw} in`);
-        // soften the seam: a band ~8 edges deep each side of the rim, smoothed more the nearer the rim
-        {
-          const adj = new Map<number, Set<number>>();
-          for (let t = 0; t < keepTri.length; t += 3) {
-            if (g.P[keepTri[t] * 3 + 1] < 1.6) continue;
-            for (let k = 0; k < 3; k++) { const a = keepTri[t + k], d = keepTri[t + (k + 1) % 3]; (adj.get(a) ?? adj.set(a, new Set()).get(a)!).add(d); (adj.get(d) ?? adj.set(d, new Set()).get(d)!).add(a); }
-          }
-          const depth = new Map<number, number>(loop.map((i) => [i, 0]));
-          let front = [...loop];
-          for (let dd = 1; dd <= 8; dd++) {
-            const nx: number[] = [];
-            for (const v of front) for (const w of adj.get(v) ?? []) if (!depth.has(w) && g.lab[w] !== 3 && !(Math.abs(g.P[w * 3]) > 0.066 && g.P[w * 3 + 1] < 1.78)) { depth.set(w, dd); nx.push(w); }
-            front = nx;
-          }
-          for (let it = 0; it < 20; it++) for (const [v, dd] of depth) {
-            if (dd >= 8) continue;
-            const ns = adj.get(v)!; const a: V3 = [0, 0, 0];
-            for (const w of ns) { a[0] += g.P[w * 3] / ns.size; a[1] += g.P[w * 3 + 1] / ns.size; a[2] += g.P[w * 3 + 2] / ns.size; }
-            const lam = 0.5 * (1 - dd / 8);
-            for (let k = 0; k < 3; k++) g.P[v * 3 + k] += lam * (a[k] - g.P[v * 3 + k]);
-          }
-          for (const v of depth.keys()) touched.add(v);
-        }
       }
       if (spot) {
         // relax the spot in its own (u, w, ρ): ρ the rim's height off the quadric, spread smoothly in
@@ -412,6 +390,30 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
           st.set(v, [a[0] / ns.size, a[1] / ns.size, a[2] / ns.size]);
         }
         for (const v of patchIds) { const [u, w, r] = st.get(v)!; g.P.splice(v * 3, 3, ...madd(madd(madd(S.c, S.e1, u), S.e2, w), S.n, S.H(u, w) + r)); }
+      }
+    // soften the seam: a band D edges deep each side of the rim, smoothed more the nearer the rim
+    {
+      const D = isSkull ? 12 : 6, R2 = (isSkull ? 0.2 : 0.12) ** 2;
+        const adj = new Map<number, Set<number>>();
+        for (let t = 0; t < keepTri.length; t += 3) {
+          { const q0 = g.p(keepTri[t]); if ((q0[0] - c[0]) ** 2 + (q0[1] - c[1]) ** 2 + (q0[2] - c[2]) ** 2 > R2) continue; }
+          for (let k = 0; k < 3; k++) { const a = keepTri[t + k], d = keepTri[t + (k + 1) % 3]; (adj.get(a) ?? adj.set(a, new Set()).get(a)!).add(d); (adj.get(d) ?? adj.set(d, new Set()).get(d)!).add(a); }
+        }
+        const depth = new Map<number, number>(loop.map((i) => [i, 0]));
+        let front = [...loop];
+        for (let dd = 1; dd <= D; dd++) {
+          const nx: number[] = [];
+          for (const v of front) for (const w of adj.get(v) ?? []) if (!depth.has(w) && g.lab[w] !== 3 && !isEar(g.p(w))) { depth.set(w, dd); nx.push(w); }
+          front = nx;
+        }
+        for (let it = 0; it < 20; it++) for (const [v, dd] of depth) {
+          if (dd >= D) continue;
+          const ns = adj.get(v)!; const a: V3 = [0, 0, 0];
+          for (const w of ns) { a[0] += g.P[w * 3] / ns.size; a[1] += g.P[w * 3 + 1] / ns.size; a[2] += g.P[w * 3 + 2] / ns.size; }
+          const lam = 0.5 * (1 - dd / D);
+          for (let k = 0; k < 3; k++) g.P[v * 3 + k] += lam * (a[k] - g.P[v * 3 + k]);
+        }
+        for (const v of depth.keys()) touched.add(v);
       }
       nPatch++;
       if (loop.length > 20) console.log(`patched ${isSkull ? "the skull" : "a hole"} (${loop.length} round, ${o.labels[plab]}) at ${c.map((x) => x.toFixed(2)).join(",")}: ${K} rings`);
