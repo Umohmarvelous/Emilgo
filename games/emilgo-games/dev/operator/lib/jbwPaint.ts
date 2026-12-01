@@ -33,7 +33,7 @@ vec3 beads(float k){ float r = mod(floor(k), 6.0);
   float n1 = fb(p*9.0), n2 = vn(p*90.0)*fade(p.x*90.0);
   float ang = atan(p.x, p.z);
   // 0 skin 1 necklace 2 locs 3 earring 4 beltbead 5 top 6 sash 7 drape 8 trousers 9 legwrap 10 tie
-  // 11 bangle 12 armband 13 shaft 14 blade 15 strap 16 tail 17 armbead
+  // 11 bangle 12 armband 13 shaft 14 blade 15 strap 16 tail 17 armbead 18 wrap (jbw-edit.ts)
   if (M == 0) {
     c = mix(vec3(0.062, 0.03, 0.018), vec3(0.11, 0.055, 0.032), n1); gR = 0.5 + 0.06*n2;
   } else if (M == 1) {
@@ -96,6 +96,11 @@ vec3 beads(float k){ float r = mod(floor(k), 6.0);
   } else if (M == 16) {
     // the tassel: tan hide
     c = mix(vec3(0.2, 0.12, 0.06), vec3(0.32, 0.2, 0.1), n1); gR = 0.7;
+  } else if (M == 18) {
+    // wrist wraps: unbleached cotton strip, a darker edge where each turn laps the last
+    float lap = fract(p.y*42.0 + atan(p.x, p.z)*0.0);
+    c = mix(vec3(0.5, 0.42, 0.3), vec3(0.62, 0.54, 0.4), n1) * (0.82 + 0.18*vn(p*400.0));
+    gR = 0.9;
   } else {
     // cowries
     c = vec3(0.85, 0.8, 0.68)*(0.85 + 0.15*n1); gR = 0.25;

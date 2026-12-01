@@ -1,6 +1,6 @@
 // Dev only: the owner's rigged "Jungle Beaded Warrior", upgraded — her body rig and walk clips stay
-// exactly as the auto-rigger made them; on top of that, ~140 "bones" of dynamics (locs, earrings,
-// armband beads, the waist drape, the sash tie, necklaces, breasts) as ADDITIVE
+// exactly as the auto-rigger made them; on top of that, ~110 "bones" of dynamics (earrings, armband
+// beads, the waist drape, the sash tie, necklaces, breasts) as ADDITIVE
 // corrections after skinning. At rest every correction is the identity, so with dynamics off (or still)
 // she is the original rig, vertex for vertex.
 //   tsx tools/operator/jbw.ts   → dev/operator/out/jbw-rig.glb
@@ -9,6 +9,8 @@
 //   - the source skeleton, skin (one) and clips, untouched;
 //   - her seven pieces as one welded primitive; weights fixed only where the rigger got accessories
 //     wrong (spear → hand_r, earrings → head, arm/foot bones off the lower-body cloth);
+//   - the owner's 1 Dec edits (tools/operator/jbw-edit.ts): shaved head, lap-length skirt, wrist wraps
+//     (NOEDIT=1 bakes without them, for comparing);
 //   - _PART (u8): her part (tools/operator/jbw-seg.ts) — for paint;
 //   - _DYNIDX (u16 ×4) / _DYNW (u8 norm ×4): the particles whose link moves this vertex, and how much;
 //   - root extras `jbw`: the particles (rest point, parent, host joints/weights from the rigger's own
@@ -21,20 +23,24 @@ import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/exte
 import { prune, quantize, reorder } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import { GROUND, JBW_SRC, pieces } from "./jbw-load";
+import { editJbw } from "./jbw-edit";
 import { jbwWelded } from "./jbw-seg";
 
 const OUT = "dev/operator/out/jbw-rig.glb";
-const { m, P, I, keep } = await jbwWelded(); // P: welded, ground frame
-const NV = P.length / 3;
+const welded = await jbwWelded(); // P: welded, ground frame
+const { m, keep } = welded;
+let { P, I } = welded;
+let NV = P.length / 3;
 const segLab = JSON.parse(readFileSync("dev/operator/out/jbw-seg-lab.json", "utf8")) as { labels: string[]; lab: string };
-const labels = segLab.labels, lab = new Uint8Array(Buffer.from(segLab.lab, "base64"));
+const labels = segLab.labels;
+let lab = new Uint8Array(Buffer.from(segLab.lab, "base64"));
 if (lab.length !== NV) throw new Error("jbw-seg-lab.json is stale: run tools/operator/jbw-seg.ts");
 const L = (n: string) => { const i = labels.indexOf(n); if (i < 0) throw new Error(n); return i; };
 const jIdx = (n: string) => { const i = m.joints.indexOf(n); if (i < 0) throw new Error(n); return i; };
 const X = (i: number) => P[i * 3], Y = (i: number) => P[i * 3 + 1], Z = (i: number) => P[i * 3 + 2];
 
 // ---- the rigger's attributes on the welded vertices
-const N = new Float32Array(NV * 3), J = new Uint16Array(NV * 4), W = new Float32Array(NV * 4);
+let N = new Float32Array(NV * 3), J = new Uint16Array(NV * 4), W = new Float32Array(NV * 4);
 keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J.subarray(o * 4, o * 4 + 4), k * 4); W.set(m.W.subarray(o * 4, o * 4 + 4), k * 4); });
 
 // ---- weight fixes, accessories only
@@ -108,6 +114,14 @@ keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J
   console.log(`cloth faults: drape ${nd} smoothed across the middle, crotch ${nc} hung from the pelvis`);
 }
 
+// ---- the owner's 1 Dec edits: shaved head, lap-length skirt, wrist wraps (tools/operator/jbw-edit.ts)
+if (!process.env.NOEDIT) {
+  const src = await new NodeIO().read(JBW_SRC);
+  const ibm0 = Array.from(src.getRoot().listSkins()[0].getInverseBindMatrices()!.getArray()!);
+  ({ P, N, J, W, lab, I } = editJbw({ P, N, J, W, lab, I }, { labels, joints: m.joints, ibm: ibm0 }));
+  NV = P.length / 3;
+}
+
 // ---- particles and chains
 interface Feel { stiff: number; damp: number; hang: number; collide: number; max: number } // max: the most a link may swing off its goal, degrees
 const part = { rest: [] as number[], parent: [] as number[], hostJ: [] as number[], hostW: [] as number[], chain: [] as number[] };
@@ -161,28 +175,6 @@ function vchain(name: string, sel: number[], n: number, feel: Feel, fade: number
 }
 const ofLabel = (name: string, f: (v: number) => boolean = () => true) => { const li = L(name), out: number[] = []; for (let v = 0; v < NV; v++) if (lab[v] === li && f(v)) out.push(v); return out; };
 
-// locs: the hanging part (below the crown knot) in ~8 strands, by k-means across the floor plan
-{
-  const sel = ofLabel("locs", (v) => Y(v) < 1.8), K = 8;
-  const cen: number[][] = [[X(sel[0]), Z(sel[0])]];
-  while (cen.length < K) { // farthest point seeding
-    let b = sel[0], bd = -1;
-    for (const v of sel) { const d = Math.min(...cen.map((c) => (X(v) - c[0]) ** 2 + (Z(v) - c[1]) ** 2)); if (d > bd) { bd = d; b = v; } }
-    cen.push([X(b), Z(b)]);
-  }
-  const asg = new Uint8Array(sel.length);
-  for (let it = 0; it < 15; it++) {
-    sel.forEach((v, i) => { let b = 0, bd = Infinity; cen.forEach((c, k) => { const d = (X(v) - c[0]) ** 2 + (Z(v) - c[1]) ** 2; if (d < bd) { bd = d; b = k; } }); asg[i] = b; });
-    const acc = cen.map(() => [0, 0, 0]);
-    sel.forEach((v, i) => { acc[asg[i]][0] += X(v); acc[asg[i]][1] += Z(v); acc[asg[i]][2]++; });
-    acc.forEach((a, k) => { if (a[2]) cen[k] = [a[0] / a[2], a[1] / a[2]]; });
-  }
-  for (let k = 0; k < K; k++) {
-    const s = sel.filter((_, i) => asg[i] === k);
-    if (s.length < 300) continue;
-    vchain(`locs${k}`, s, 5, { stiff: 0.1, damp: 0.08, hang: 0.35, collide: 1, max: 70 }, 0.05);
-  }
-}
 // earrings: two pendulums, hung from the lobe
 for (const side of [-1, 1]) vchain(`earring_${side < 0 ? "r" : "l"}`, ofLabel("earring", (v) => X(v) * side > 0), 2, { stiff: 0.12, damp: 0.08, hang: 0.5, collide: 0, max: 35 }, 0.008);
 // armband beads: each loose piece, a pendulum from its top

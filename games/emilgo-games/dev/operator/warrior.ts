@@ -107,6 +107,9 @@ const VIEWS: Record<string, [Vector3, Vector3, number]> = {
   head: [new Vector3(-0.9, 1.75, 1.2), new Vector3(-0.05, 1.65, 0), 30],
   waist: [new Vector3(0.9, 0.95, 1.5), new Vector3(0, 0.8, 0), 30],
   face: [new Vector3(0.25, 1.7, 0.9), new Vector3(0, 1.66, 0), 30],
+  nape: [new Vector3(-0.7, 1.9, -1.0), new Vector3(-0.04, 1.62, 0), 30],
+  crown: [new Vector3(0.5, 2.6, -0.6), new Vector3(0, 1.75, 0.03), 30],
+  wrist: [new Vector3(0.9, 1.15, 1.0), new Vector3(0.24, 0.98, 0.1), 30],
 };
 function view(n: string): void {
   const [p, t, f] = VIEWS[n];
