@@ -194,7 +194,7 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     if (metal || (M == 1 && p.y < 1.47 && p.y > 1.42 && abs(p.x) < 0.03)) gEmit = max(gEmit, glyphs(p)*0.9*pulse);
     if (M == 5 && fract((p.y - 1.25)*7.0) < 0.3) gEmit = max(gEmit, glyphs(p*1.3)*0.7*pulse);
     if (uEvo > 2.5 && M == 14) gEmit = max(gEmit, (0.55 + 0.45*sin(uPulse*3.0 + p.y*40.0))*0.9);
-    if (uEvo > 3.5 && (M == 7 || M == 12)) { float ink; pelt(p, ink); gEmit = max(gEmit, ink*0.45*pulse); }
+    if (uEvo > 3.5 && (M == 7 || M == 12)) { float ink; pelt(p, ink); gEmit = max(gEmit, ink*0.22*pulse); }
     if (uEvo > 4.5) gEmit *= 1.35;
   }
   if (uMann > 0.5) { c = vec3(0.34, 0.35, 0.37)*(0.9 + 0.1*n1); gR = 0.55; gM = 0.0; gEmit = 0.0; }

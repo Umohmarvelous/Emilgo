@@ -18,6 +18,7 @@
 // numbered plinths under spotlights).
 
 import { MythicFx } from "./mythicFx";
+import { AsheAura } from "./asheAura";
 import { gradeLights, type GradeLook } from "../graphics/grade";
 import { LobbyLife } from "./lobbyLife";
 import type { Kit } from "./human/gear";
@@ -133,6 +134,8 @@ export class LobbyStage {
   /** v9: the living set in front of the map shot: ground, grass, leaves on the wind, birds (lobbyLife.ts). */
   private readonly life: LobbyLife;
   private mfx: MythicFx;
+  /** ÀṢẸ's evolution round her: embers, the glyph circle, the Crown of Spears (asheAura.ts). */
+  private aura: AsheAura;
   private readonly mfxPeople: (Human | null)[] = [];
   private mode: StageMode = "lobby";
   private framing: Framing = "center";
@@ -239,6 +242,8 @@ export class LobbyStage {
     // v9: the mythic operator's cape and dark flames (stage 3).
     this.mfx = new MythicFx(spec.tier);
     this.scene.add(this.mfx.group);
+    this.aura = new AsheAura(spec.tier);
+    this.scene.add(this.aura.group);
     this.podiumSet.visible = false;
     this.quadScene.add(this.quad);
     this.quad.frustumCulled = false;
@@ -328,6 +333,10 @@ export class LobbyStage {
       this.mfx.dispose();
       this.mfx = new MythicFx(spec.tier);
       this.scene.add(this.mfx.group);
+      this.scene.remove(this.aura.group);
+      this.aura.dispose();
+      this.aura = new AsheAura(spec.tier);
+      this.scene.add(this.aura.group);
     }
     this.spec = spec;
     this.key.castShadow = spec.shadows;
@@ -708,6 +717,7 @@ export class LobbyStage {
     for (const m of this.members) fp.push(m.human);
     for (const h of this.podium) fp.push(h);
     this.mfx.update(dt, fp, this.camera.position);
+    this.aura.update(dt, fp);
 
     this.frame(dt);
   }
@@ -1394,5 +1404,6 @@ export class LobbyStage {
     this.rt2?.dispose();
     this.life.dispose();
     this.mfx.dispose();
+    this.aura.dispose();
   }
 }
