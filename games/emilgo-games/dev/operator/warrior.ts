@@ -11,10 +11,12 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { JbwDynamics } from "../../src/world/human/jbwDyn";
-import { jbwPaint } from "../../src/world/human/jbwPaint";
+import { jbwPaint, WAYS } from "../../src/world/human/jbwPaint";
+import { KIT_BONE, kitMaterial, loadKit } from "../../src/world/human/kit";
+import { KIT, KIT_DEFAULT, RARITY_COLOUR, rankName, type KitSlot } from "../../src/shop/kit";
 
 interface JbwData {
-  ground: number; labels: string[]; joints: string[]; ibm: number[];
+  ground: number; gameScale: number; labels: string[]; joints: string[]; ibm: number[];
   capsules: [string, string, number][];
   chains: ConstructorParameters<typeof JbwDynamics>[0]["chains"];
   particles: ConstructorParameters<typeof JbwDynamics>[0]["particles"];
@@ -77,7 +79,7 @@ dyn.enabled = q.get("dyn") !== "0";
 // the file's IBMs absorb the position quantization: Q = IBM_orig⁻¹ · IBM_file
 const rest = new Matrix4().makeTranslation(0, D.ground, 0).multiply(ibm[0].clone().invert().multiply(mesh.skeleton.boneInverses[0]));
 const clay = q.get("clay") === "1";
-const { mat: paint, hook, hair } = jbwPaint(rest);
+const { mat: paint, hook, hair, spear, way, mann } = jbwPaint(rest);
 hair.value = q.get("hair") === "0" ? 0 : 1;
 const mat = clay ? new MeshPhysicalMaterial({ color: 0xb9b1a6, roughness: 0.62, sheen: 0.2, sheenColor: new Color(0x8a7a6a) }) : paint;
 mat.side = DoubleSide;
@@ -194,6 +196,57 @@ r.setAnimationLoop((now) => {
   r.render(scene, cam);
   if (++frames === 4) (window as unknown as { __done: boolean }).__done = true;
 });
+// the kit (src/shop/kit.ts): its items are in the game's frame (ground frame × gameScale); each hangs off her
+// head or upper back: bone-local = IBM · T(0, −0.95, 0) · S(1 / gameScale)
+const worn: Record<"hair" | "face" | "back", Mesh[]> = { hair: [], face: [], back: [] };
+const JOINT = { head: "head", chest: "spine_03" } as const;
+async function wear(slot: KitSlot, id: string): Promise<void> {
+  if (slot === "skin") { way.value = Math.max(0, WAYS.indexOf(id as (typeof WAYS)[number])); return; }
+  if (slot === "flair") return;
+  if (slot === "hair") hair.value = id === KIT_DEFAULT.hair ? 1 : 0;
+  if (slot === "face") { const cover = !!KIT.find((k) => k.id === id)?.coversHair; hair.value = cover ? 0 : worn.hair.length ? 0 : 1; for (const m of worn.hair) m.visible = !cover; }
+  if (slot === "back") spear.value = id === KIT_DEFAULT.back ? 1 : 0;
+  for (const m of worn[slot]) m.removeFromParent();
+  worn[slot] = [];
+  if (id === KIT_DEFAULT[slot]) return;
+  const parts = await loadKit(id);
+  if (!parts) return;
+  const j = D.joints.indexOf(JOINT[KIT_BONE[slot]]), bone = mesh.skeleton.bones.find((b) => b.name === D.joints[j])!;
+  const local = ibm[j].clone().multiply(new Matrix4().makeTranslation(0, -D.ground, 0)).multiply(new Matrix4().makeScale(1 / D.gameScale, 1 / D.gameScale, 1 / D.gameScale));
+  for (const p of parts) {
+    const g = p.geometry.clone(); g.deleteAttribute("skinIndex"); g.deleteAttribute("skinWeight");
+    const m = new Mesh(g, kitMaterial(p, 2));
+    m.matrixAutoUpdate = false; m.matrix.copy(local); m.castShadow = true;
+    bone.add(m);
+    worn[slot].push(m);
+  }
+}
+{
+  const box = el("kit");
+  const pick: Record<string, string> = { ...KIT_DEFAULT };
+  for (const slot of ["hair", "face", "back", "skin"] as KitSlot[]) {
+    const row = document.createElement("div");
+    row.className = "kit-row";
+    for (const it of KIT.filter((k) => k.slot === slot)) {
+      const b = document.createElement("button");
+      b.textContent = it.name;
+      b.title = `${it.rarity}${it.cp ? ` · ${it.cp} CP` : it.rank ? ` · reward at ${rankName(it.rank)}` : " · free"} — ${it.blurb}`;
+      b.style.borderColor = RARITY_COLOUR[it.rarity];
+      b.dataset.id = it.id;
+      b.onclick = () => { pick[slot] = it.id; void wear(slot, it.id); row.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
+      if (it.id === KIT_DEFAULT[slot]) b.classList.add("on");
+      row.append(b);
+    }
+    box.append(row);
+  }
+  const l = document.createElement("label"), i = document.createElement("input");
+  i.type = "checkbox";
+  i.onchange = () => { mann.value = i.checked ? 1 : 0; for (const s of Object.values(worn)) for (const m of s) m.visible = !i.checked; };
+  l.append(i, "Mannequin (other players in the lobby rooms)");
+  box.append(l);
+  for (const [k, v] of new URLSearchParams(location.search)) if (k === "wear") for (const id of v.split(",")) { const it = KIT.find((x) => x.id === id); if (it) void wear(it.slot, id); }
+  if (q.get("mann") === "1") i.click();
+}
 export { dyn, mesh, mixer, play, scene, cam, r as renderer, her };
 // dev: for headless checks
 (window as unknown as { __jbw: unknown }).__jbw = { dyn, mesh, mixer, renderer: r, scene, cam };

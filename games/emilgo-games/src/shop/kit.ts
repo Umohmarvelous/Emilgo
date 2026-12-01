@@ -38,6 +38,8 @@ export interface KitItem {
   /** How it's had: free, bought with CP, or reached at a rank ("pro-1": rank/ladder.ts divisions). */
   cp?: number;
   rank?: string;
+  /** It covers the head: no hair shows under it. */
+  coversHair?: boolean;
 }
 
 export const KIT: readonly KitItem[] = [
@@ -67,7 +69,7 @@ export const KIT: readonly KitItem[] = [
   { id: "war_shield", slot: "back", name: "War Shield", blurb: "A painted hide shield across her back.", rarity: "epic", rank: "legendary-3" },
   { id: "frame_gold", slot: "flair", name: "Gold Crown", blurb: "A gold frame under a war crown.", rarity: "legendary", rank: "master-2" },
   { id: "shotel", slot: "back", name: "Shotel", blurb: "Ethiopia's sickle sword: it reaches round a shield.", rarity: "legendary", rank: "master-3" },
-  { id: "pharaoh_mask", slot: "face", name: "Pharaoh's Mask", blurb: "The gold of the boy king, worn into battle.", rarity: "legendary", rank: "grandmaster-3" },
+  { id: "pharaoh_mask", slot: "face", name: "Pharaoh's Mask", blurb: "The gold of the boy king, worn into battle.", rarity: "legendary", rank: "grandmaster-3", coversHair: true },
   { id: "frame_mythic", slot: "flair", name: "Mythic Flame", blurb: "A frame that burns.", rarity: "mythic", rank: "mythic-1" },
 ];
 

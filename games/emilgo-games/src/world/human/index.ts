@@ -51,7 +51,7 @@ import { CLIPS as OP_CLIPS, onOperatorsReady, operatorBody, operatorDyn, operato
 import { JbwDynamics } from "./jbwDyn";
 import { jbwPaint, WAYS, type PaintCtl } from "./jbwPaint";
 import { KIT_BONE, kitMaterial, loadKit } from "./kit";
-import { KIT_DEFAULT, type Worn } from "../../shop/kit";
+import { KIT_BY_ID, KIT_DEFAULT, type Worn } from "../../shop/kit";
 import { danceReady } from "./mocapPose";
 
 export type { Look } from "./wardrobe";
@@ -634,10 +634,11 @@ export class Human {
     const w = this.worn, mann = this.mannequin;
     c.mann.value = mann ? 1 : 0;
     c.way.value = Math.max(0, WAYS.indexOf(w.skin as (typeof WAYS)[number]));
-    c.hair.value = w.hair === KIT_DEFAULT.hair ? 1 : 0;
+    const covered = !!KIT_BY_ID[w.face]?.coversHair;
+    c.hair.value = w.hair === KIT_DEFAULT.hair && !covered ? 1 : 0;
     c.spear.value = w.back === KIT_DEFAULT.back ? 1 : 0;
     for (const slot of ["hair", "face", "back"] as const) {
-      const id = mann || w[slot] === KIT_DEFAULT[slot] ? "" : w[slot];
+      const id = mann || w[slot] === KIT_DEFAULT[slot] || (slot === "hair" && covered) ? "" : w[slot];
       const cur = this.items.get(slot);
       if (cur?.id === id) continue;
       if (cur) for (const m of cur.meshes) { this.mesh.remove(m); (m.material as Material).dispose(); }

@@ -285,8 +285,12 @@ const prim = doc.createPrimitive().setMaterial(mat).setIndices(acc("SCALAR", I))
 const old = host.getMesh()!;
 host.setMesh(doc.createMesh("warrior").addPrimitive(prim));
 old.dispose();
+// the game's scale (tools/operator/jbw-game.ts: her height, without the hair, to 1.69 m): the kit's items are in it
+let topY = 0;
+{ const hairL = new Set(["dread", "cuff"].map((n) => labels.indexOf(n))); for (let v = 0; v < NV; v++) if (!hairL.has(lab[v])) topY = Math.max(topY, P[v * 3 + 1]); }
 root.setExtras({
   jbw: {
+    gameScale: +(1.69 / topY).toFixed(6),
     ground: -GROUND, labels, joints: m.joints, ibm: ibm.map((x) => +x.toFixed(6)), capsules, sockets,
     chains, particles: { rest: part.rest.map((x) => +x.toFixed(5)), parent: part.parent, hostJ: part.hostJ, hostW: part.hostW.map((x) => +x.toFixed(4)), chain: part.chain },
   },
