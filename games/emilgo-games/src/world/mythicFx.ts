@@ -39,6 +39,7 @@ import { capeRest } from "./human/gear";
 import type { BoneName } from "./human/skeleton";
 
 const CAPES = [2, 4, 8] as const;
+const RETIRED = true;
 const FLAME_BODIES = [6, 10, 14] as const;
 const CAPE_RANGE = 30;
 const FLAME_RANGE = 45;
@@ -464,7 +465,10 @@ export class MythicFx {
     const near = this.near;
     near.length = 0;
     for (const h of people) {
-      if (!h || !h.mesh.visible || h.mythicStage < 3) continue;
+      // (1 Dec 2026: v9's cape and dark flames were the old armoured operator's; ÀṢẸ's evolution is her own
+      // light (human/jbwPaint.ts) and the lobby's (lobbyStage.ts), and the owner wants no lights round the
+      // operators in a match: none drawn.)
+      if (RETIRED || !h || !h.mesh.visible || h.mythicStage < 3) continue;
       const d = Math.hypot(h.mesh.position.x - cam.x, h.mesh.position.z - cam.z);
       if (d < FLAME_RANGE) near.push({ h, d });
     }

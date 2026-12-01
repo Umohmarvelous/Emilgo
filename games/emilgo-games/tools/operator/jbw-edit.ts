@@ -536,3 +536,56 @@ export function editJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: n
   console.log(`edit: ${NV0} → ${nu} vertices, ${b.I.length / 3} → ${keepTri.length / 3} triangles`);
   return out;
 }
+
+/**
+ * The owner, 1 Dec 2026 (evening): "Restore the female model operator body design to the way i sent it to you …
+ * only the body, not the bones or skeleton". Her sculpt as sent (locs, bangles, the long drape, her head); only
+ * the rig's own faults stay fixed, with no vertex moved:
+ *   - the trousers below the hip (and the cord fused to them) follow their own leg (the rigger's weights
+ *     stretched them into fans between the knees in a stride);
+ *   - the triangles where the sculpt fused a hand or forearm to her hips are dropped (they stretched from
+ *     hip to hand once she moved).
+ */
+export function fixJbw(b: Body, o: { labels: string[]; joints: string[]; ibm: number[] }): Body {
+  const g = new Grow(b);
+  const L = (n: string) => { const i = o.labels.indexOf(n); if (i < 0) throw new Error(n); return i; };
+  const TROUSERS = L("trousers"), TAIL = L("tail");
+  const jp = (name: string): V3 => {
+    const j = o.joints.indexOf(name); if (j < 0) throw new Error(name);
+    const v = new Vector3().applyMatrix4(new Matrix4().fromArray(o.ibm, j * 16).invert());
+    return [v.x, v.y + 0.95, v.z];
+  };
+  const cx = -0.004, pelvisJ = o.joints.indexOf("pelvis");
+  const legs = (["l", "r"] as const).map((s) => ({ s, a: jp(`thigh_${s}`), b: jp(`calf_${s}`) }));
+  const legShare = (p: V3, amount: number, kw: number, m: Map<number, number>) => {
+    const add = (j: number, x: number) => m.set(j, (m.get(j) ?? 0) + x);
+    const d = p[0] - cx, f = 1 - smooth(0.0, 0.05, Math.abs(d)), sl = smooth(-0.08, 0.08, d);
+    add(pelvisJ, amount * f);
+    legs.forEach((l, li) => {
+      const share = amount * (1 - f) * (li === 0 ? sl : 1 - sl), sc = smooth(l.b[1] + kw, l.b[1] - kw, p[1]);
+      add(o.joints.indexOf(`thigh_${l.s}`), share * (1 - sc));
+      add(o.joints.indexOf(`calf_${l.s}`), share * sc);
+    });
+  };
+  let nT = 0;
+  for (let v = 0; v < g.n; v++) {
+    if (g.lab[v] !== TROUSERS && g.lab[v] !== TAIL) continue;
+    const p = g.p(v), u = smooth(0.78, 0.68, p[1]);
+    if (u <= 0) continue;
+    const m = g.w(v, 1 - u);
+    legShare(p, u, 0.08, m);
+    g.setW(v, m); nT++;
+  }
+  const isJ = (re: RegExp) => new Set(o.joints.map((n, i) => (re.test(n) ? i : -1)).filter((i) => i >= 0));
+  const handJ = isJ(/^(lowerarm|hand)_/), hipJ = isJ(/^(pelvis|thigh_|spine_01)/);
+  const share = (v: number, set: Set<number>) => { let w = 0; for (let k = 0; k < 4; k++) if (set.has(g.J[v * 4 + k])) w += g.W[v * 4 + k]; return w; };
+  const keep: number[] = [];
+  let cut = 0;
+  for (let t = 0; t < b.I.length; t += 3) {
+    const vs = [b.I[t], b.I[t + 1], b.I[t + 2]];
+    if (vs.some((v) => share(v, handJ) > 0.5) && vs.some((v) => share(v, hipJ) > 0.5)) { cut++; continue; }
+    keep.push(...vs);
+  }
+  console.log(`rig fixes: trousers ${nT} re-weighted to their own leg, hands parted from the hips (${cut} triangles); her sculpt as sent`);
+  return { P: b.P, N: b.N, J: Uint16Array.from(g.J), W: Float32Array.from(g.W), lab: b.lab, I: Uint32Array.from(keep) };
+}

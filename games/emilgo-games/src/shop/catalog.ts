@@ -18,10 +18,11 @@
 import { divisionIndex } from "../content/validate";
 import { parseBadge } from "../rank/awards";
 import { wornAllowed } from "./kit";
+import { ASHE_PRODUCT } from "./mythic";
 import { rankOf } from "../rank/ladder";
 import { cleanLook, DEFAULT_LOOK, DESIGN_BY_ID, EXTRA_BY_ID, HOODIE_COLORS, OUTFIT_BY_ID, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 
-export type ProductKind = "hoodie" | "emotes" | "badge";
+export type ProductKind = "hoodie" | "emotes" | "badge" | "operator" | "skin";
 
 export interface Product {
   id: string;
@@ -34,16 +35,28 @@ export interface Product {
   icon: string;
   /** No longer sold (kept so past purchases still resolve). Turn it off in the Lagos Life dashboard too. */
   retired?: boolean;
+  /** What it gives: a kit item (shop/kit.ts, a colourway) to wear the moment it's bought. */
+  kit?: string;
 }
 
 export const PRODUCTS: Product[] = [
-  // The hoodies (once outfits: the ids stay, so earlier purchases still count).
-  { id: "outfit_gold", kind: "hoodie", name: "Gold hoodie", blurb: "A gold satin finish, joggers to match. Shine like the celebrant.", price: 500, icon: "outfit" },
-  { id: "outfit_ankara", kind: "hoodie", name: "Ankara hoodie design", blurb: "Ankara print on the hood and the pocket, on any colour you pick.", price: 500, icon: "outfit" },
-  { id: "outfit_midnight", kind: "hoodie", name: "Midnight hoodie", blurb: "Near black with a purple shine.", price: 500, icon: "outfit" },
+  // 1 Dec 2026, evening (the owner: "Remove all the old suit products and replace them with something they can buy
+  // and use"): the operators wear no hoodie now. Retired, the ids kept: their buyers keep a colourway each
+  // (shop/kit.ts `was`: Gold → Royal Gold, Ankara → Mayan Jade, Midnight → Night Raid). Switch them off in the
+  // Lagos Life dashboard.
+  { id: "outfit_gold", kind: "hoodie", name: "Gold hoodie", blurb: "A gold satin finish, joggers to match. Shine like the celebrant.", price: 500, icon: "outfit", retired: true },
+  { id: "outfit_ankara", kind: "hoodie", name: "Ankara hoodie design", blurb: "Ankara print on the hood and the pocket, on any colour you pick.", price: 500, icon: "outfit", retired: true },
+  { id: "outfit_midnight", kind: "hoodie", name: "Midnight hoodie", blurb: "Near black with a purple shine.", price: 500, icon: "outfit", retired: true },
   // v6: retired: its emotes are gone or free (social/emotes.ts).
   { id: "emotes_owambe", kind: "emotes", name: "Party emote pack", blurb: "Three dance emotes: Wobble, Shuffle and Hero.", price: 300, icon: "emote", retired: true },
   { id: "badge_gold", kind: "badge", name: "Gold name badge", blurb: "A gold star and a gold frame on your name in every online chat.", price: 200, icon: "star" },
+  // 1 Dec 2026, evening: what replaces them. CREATE EACH IN THE LAGOS LIFE DASHBOARD with this id and this price.
+  // ÀṢẸ, the mythic operator (shop/mythic.ts): the warrior's body, her five evolutions (earned by playing) and four
+  // orisha cores. Looks only: every operator has the same abilities.
+  { id: "op_ashe", kind: "operator", name: "ÀṢẸ, the Last Agojie", blurb: "The mythic operator: the warrior in her own beadwork and ochre locs. Five evolutions earned by playing, four orisha cores. Looks only.", price: 2500, icon: "crown" },
+  // Colourways on either operator (shop/kit.ts skins).
+  { id: "way_obsidian", kind: "skin", name: "Obsidian Gold", blurb: "Black and gold: ÀṢẸ's pelt and cloth in obsidian, her bronze in gold; the Spider's red turns gold.", price: 800, icon: "skin", kit: "obsidian" },
+  { id: "way_bloodmoon", kind: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth on ÀṢẸ; a hotter, brighter red on the Spider.", price: 800, icon: "skin", kit: "bloodmoon" },
 ];
 
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
@@ -94,7 +107,8 @@ export function allowedLook(want: WireLook | null | undefined, owned: ReadonlySe
   if (!want) return {};
   const look = cleanLook(fromWire(want));
   const out: WireLook = {
-    g: look.body,
+    // ÀṢẸ only with her purchase; without it, the Black Spider
+    g: look.body === "f" && !owned.has(ASHE_PRODUCT) ? "m" : look.body,
     s: look.skin,
     h: look.hair,
     hc: look.hairColor,
@@ -115,7 +129,7 @@ export function allowedLook(want: WireLook | null | undefined, owned: ReadonlySe
   if (parseBadge(want.aw)) out.aw = want.aw;
   // The kit: known ids in their slots; a rank reward only from its rank, on the server's own count of XP
   // (CP items are kept on the phone, as CP is: checked for a known id only).
-  if (typeof want.fg === "string") { const fg = wornAllowed(want.fg, xp); if (fg !== "....") out.fg = fg; }
+  if (typeof want.fg === "string") { const fg = wornAllowed(want.fg, xp, owned); if (fg !== "....") out.fg = fg; }
   if (look.myth && look.myth > 1) out.my = look.myth;
   if (look.core) out.co = look.core;
   if (look.mythOff) out.mo = look.mythOff;

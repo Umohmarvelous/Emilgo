@@ -221,5 +221,6 @@ if (process.argv[1]?.endsWith("kit.ts")) {
   const io = new NodeIO().registerExtensions([...ALL_EXTENSIONS, EXTTextureWebP]).registerDependencies({ "meshopt.encoder": MeshoptEncoder });
   const h = her(), only = process.argv.slice(2);
   for (const it of KIT_SRC) if (!only.length || only.includes(it.id)) await bakeItem(io, it, h);
-  if (!only.length || only.includes("locs")) await bakeLocs(io, h);
+  // (1 Dec 2026, evening: her locs are back on her body, as sent: no longer an item. LOCS=1 bakes it, for comparing.)
+  if (process.env.LOCS && (!only.length || only.includes("locs"))) await bakeLocs(io, h);
 }

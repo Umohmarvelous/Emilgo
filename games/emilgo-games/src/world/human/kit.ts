@@ -74,6 +74,23 @@ export function loadKit(id: string): Promise<KitPart[] | null> {
   return p;
 }
 
+const moved = new WeakMap<BufferGeometry, Map<string, BufferGeometry>>();
+/** A part's geometry moved by `shift` (another body than the warrior: op.ts kitShift), made once and kept. */
+export function kitOn(g: BufferGeometry, shift: readonly [number, number, number]): BufferGeometry {
+  if (!shift[0] && !shift[1] && !shift[2]) return g;
+  const key = shift.map((x) => x.toFixed(4)).join(",");
+  let byShift = moved.get(g);
+  if (!byShift) moved.set(g, (byShift = new Map()));
+  let out = byShift.get(key);
+  if (!out) {
+    out = g.clone().translate(shift[0], shift[1], shift[2]);
+    // (its own skin indices: the Human points them at the bone)
+    out.setAttribute("skinIndex", g.getAttribute("skinIndex").clone());
+    byShift.set(key, out);
+  }
+  return out;
+}
+
 /** A part's material for a tier (Lambert on Low). */
 export function kitMaterial(p: KitPart, tier: number): Material {
   // hair cards: cut out by their alpha, both faces drawn

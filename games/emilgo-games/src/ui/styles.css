@@ -1946,6 +1946,22 @@ background: var(--white); color: var(--black); opacity: 1; }
 .kit-tile.on { box-shadow: 0 0 0 2px var(--rc), 0 0 18px color-mix(in srgb, var(--rc) 50%, transparent); }
 .kit-tile.locked .t, .kit-tile.locked .s { opacity: 0.75; }
 .kit-lock { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; font: 600 11px var(--body); opacity: 0.8; }
+/* 1 Dec 2026: ÀṢẸ's evolution (five levels) and cores (four orisha colours), CODM-style strips */
+.kit-h { margin: 16px 0 8px; font: 800 13px var(--head); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold, #f5a623); }
+.evo-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.evo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 8px; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(255, 61, 61, 0.14), rgba(255, 255, 255, 0.02)); color: inherit; text-align: center; }
+.evo b { font: 900 20px var(--head); line-height: 1; color: #ff5a4a; }
+.evo span { font: 700 10px var(--body); line-height: 1.15; }
+.evo small { display: flex; gap: 3px; align-items: center; font: 600 9px var(--body); opacity: 0.7; }
+.evo.on { border-color: #ff3d3d; box-shadow: 0 0 0 1px #ff3d3d, 0 0 16px rgba(255, 61, 61, 0.45); }
+.evo.locked { opacity: 0.6; }
+.core-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.core { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: inherit; text-align: center; }
+.core i { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff 0 12%, var(--cc) 45%, color-mix(in srgb, var(--cc) 40%, #000) 100%); box-shadow: 0 0 12px var(--cc); }
+.core span { font: 700 10px var(--body); line-height: 1.15; }
+.core small { display: flex; gap: 3px; align-items: center; font: 600 9px var(--body); opacity: 0.7; }
+.core.on { border-color: var(--cc); box-shadow: 0 0 0 1px var(--cc), 0 0 14px color-mix(in srgb, var(--cc) 55%, transparent); }
+.core.locked { opacity: 0.6; }
 /* The rank reward reveal (CODM-style): the rarity's light bursts, rays turn, the name rises. */
 .reward { position: fixed; inset: 0; z-index: 61; display: grid; align-items: end; justify-items: center; padding-bottom: 6vh; color: #fff; text-align: center; background: radial-gradient(circle at 50% 45%, transparent 18%, rgba(0, 0, 0, 0.55) 48%, rgba(0, 0, 0, 0.92)); animation: cer-in 0.35s ease-out; pointer-events: auto; }
 .reward.out { opacity: 0; transition: opacity 0.35s; }

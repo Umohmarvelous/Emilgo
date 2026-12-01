@@ -17,9 +17,19 @@ import type { DynData } from "./jbwDyn";
 import urlClips from "./op/op-clips.bin?url";
 import urlDances from "./op/op-dances.bin?url";
 
-/** Her body's file: the EMILGO app's one-file copy carries the lite one (levels 0–2). */
-const bodyUrl = (): Promise<string> =>
-  __HOST_BUILD__ === "emilgo" ? import("./op/jbw.lite.bin?url").then((f) => f.default) : import("./op/jbw.bin?url").then((f) => f.default);
+/**
+ * The bodies' files (1 Dec 2026, evening: the owner's two rigged operators): "m" the Black Spider, the default
+ * (tools/operator/spider.ts: textured, spider.webp beside it), "f" the warrior, ÀṢẸ, sold in the Store
+ * (tools/operator/jbw.ts: painted by part, jbwPaint.ts). The EMILGO app's one-file copy carries the lite ones
+ * (levels 0–2).
+ */
+const bodyUrl = (b: Body): Promise<string> =>
+  b === "m"
+    ? __HOST_BUILD__ === "emilgo" ? import("./op/spider.lite.bin?url").then((f) => f.default) : import("./op/spider.bin?url").then((f) => f.default)
+    : __HOST_BUILD__ === "emilgo" ? import("./op/jbw.lite.bin?url").then((f) => f.default) : import("./op/jbw.bin?url").then((f) => f.default);
+
+/** The Black Spider's texture (the far levels carry its colour per vertex instead). */
+export const spiderTextureUrl = (): Promise<string> => import("./op/spider.webp?url").then((f) => f.default);
 
 
 /** Her dynamics (jbwDyn.ts) on the game's bones, and her paint's frame: positions ÷ scale = as sculpted. */
@@ -42,6 +52,11 @@ interface OpBody {
   rest: Record<BoneName, V3>;
   labels: string[];
   dyn: OpDyn;
+  /** a textured body (the Black Spider): its UVs (u16 normalised), each vertex's colour (the far levels), and the
+   *  first level drawn with the texture */
+  uv: Uint16Array | null;
+  col: Uint8Array | null;
+  texLevels: number;
   built: (BuiltBody | undefined)[];
 }
 
@@ -114,14 +129,22 @@ function readBody(head: any, buf: ArrayBuffer, at: number): OpBody {
   const di = new Uint8Array(buf, o, N * 4);
   o += pad4(di.byteLength);
   const dw = new Uint8Array(buf, o, N * 4);
-  return { pos, nor, reg, ji, jw, levels, di, dw, rest, labels: head.labels, dyn: head.dyn, built: [] };
+  o += pad4(dw.byteLength);
+  let uv: Uint16Array | null = null;
+  let col: Uint8Array | null = null;
+  if (head.uv) {
+    uv = new Uint16Array(buf, o, N * 2);
+    o += pad4(uv.byteLength);
+  }
+  if (head.col) col = new Uint8Array(buf, o, N * 3);
+  return { pos, nor, reg, ji, jw, levels, di, dw, rest, labels: head.labels, dyn: head.dyn, uv, col, texLevels: head.texLevels ?? 0, built: [] };
 }
 
 let loading: Promise<void> | null = null;
 /** Her body and the clips. Safe to call more than once. */
 export function loadOperators(): Promise<void> {
   loading ??= Promise.all([
-    bodyUrl().then((url) => fetchBin(url).then(({ head, buf, at }) => void (bodies.f = readBody(head, buf, at)))),
+    ...(["m", "f"] as const).map((b) => bodyUrl(b).then((url) => fetchBin(url).then(({ head, buf, at }) => void (bodies[b] = readBody(head, buf, at))))),
     fetchBin(urlClips).then(({ head, buf, at }) => {
       KEEP = head.keep;
       KEEP.forEach((b, j) => (SLOT[b] = j));
@@ -176,14 +199,44 @@ export function operatorsReady(): boolean {
   return ready;
 }
 
-/** Her dynamics and paint frame (after loadOperators). */
-export function operatorDyn(): OpDyn | null {
-  return bodies.f?.dyn ?? null;
+/** A body's dynamics and paint frame (after loadOperators). */
+export function operatorDyn(body: Body): OpDyn | null {
+  return bodies[body]?.dyn ?? null;
+}
+
+const shifts = new Map<string, [number, number, number]>();
+/**
+ * The kit's items are fitted to the warrior (tools/operator/kit.ts): on another body, how far to move one that
+ * rides `bone` (the head or the chest) so it sits on that body's surface as it sits on hers: the bone's rest
+ * height, and for the chest the back's depth (the Black Spider's coat is thicker than her back).
+ */
+export function kitShift(body: Body, bone: BoneName): [number, number, number] {
+  const key = `${body}|${bone}`;
+  let s = shifts.get(key);
+  if (s) return s;
+  const a = bodies[body], f = bodies.f;
+  if (!a || !f || a === f) s = [0, 0, 0];
+  else {
+    const back = (b: OpBody): number => {
+      const y = b.rest[bone].y;
+      let z = Infinity;
+      for (let k = 0; k < b.pos.length; k += 3) if (Math.abs(b.pos[k]) < 0.06 && Math.abs(b.pos[k + 1] - y) < 0.05) z = Math.min(z, b.pos[k + 2]);
+      return z === Infinity ? b.rest[bone].z : z;
+    };
+    s = [a.rest[bone].x - f.rest[bone].x, a.rest[bone].y - f.rest[bone].y, bone === "chest" ? back(a) - back(f) : a.rest[bone].z - f.rest[bone].z];
+  }
+  shifts.set(key, s);
+  return s;
+}
+
+/** Is this body textured (the Black Spider) rather than painted by part (the warrior)? */
+export function operatorTextured(body: Body): boolean {
+  return !!bodies[body]?.uv;
 }
 
 /** The operator's body at a detail level (cached), as a BuiltBody the Human can wear. */
-export function operatorBody(_body: Body, want: Detail): BuiltBody {
-  const b = bodies.f!;
+export function operatorBody(body: Body, want: Detail): BuiltBody {
+  const b = bodies[body] ?? bodies.m ?? bodies.f!;
   // The app's lite files stop at level 2.
   const level = Math.min(want, b.levels.length - 1) as Detail;
   let built = b.built[level];
@@ -218,6 +271,23 @@ export function operatorBody(_body: Body, want: Detail): BuiltBody {
   }
   const idx = n > 65535 ? new Uint32Array(src.length) : new Uint16Array(src.length);
   for (let k = 0; k < src.length; k++) idx[k] = map[src[k]];
+  if (b.uv && b.col) {
+    // textured: the UVs; and the far levels (welded, below texLevels) their colour per vertex instead
+    const uv = new Uint16Array(n * 2);
+    const col = new Uint8Array(n * 3);
+    for (let k = 0; k < map.length; k++) {
+      const m = map[k];
+      if (m < 0) continue;
+      uv[m * 2] = b.uv[k * 2];
+      uv[m * 2 + 1] = b.uv[k * 2 + 1];
+      col[m * 3] = b.col[k * 3];
+      col[m * 3 + 1] = b.col[k * 3 + 1];
+      col[m * 3 + 2] = b.col[k * 3 + 2];
+    }
+    g.setAttribute("uv", new BufferAttribute(uv, 2, true));
+    g.setAttribute("_col", new BufferAttribute(col, 3, true));
+    g.setAttribute("_tex", new BufferAttribute(new Uint8Array(n).fill(level >= b.texLevels ? 1 : 0), 1));
+  }
   g.setAttribute("position", new BufferAttribute(pos, 3));
   g.setAttribute("normal", new BufferAttribute(nor, 3, true));
   g.setAttribute("_part", new BufferAttribute(reg, 1));
@@ -227,7 +297,7 @@ export function operatorBody(_body: Body, want: Detail): BuiltBody {
   g.setAttribute("skinWeight", new BufferAttribute(jw, 4, true));
   g.setIndex(new BufferAttribute(idx, 1));
   g.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.6);
-  built = { geometry: g, rest: b.rest, prop: PROPORTIONS.f, scale: 1, triangles: src.length / 3 };
+  built = { geometry: g, rest: b.rest, prop: PROPORTIONS[b === bodies.m ? "m" : "f"], scale: 1, triangles: src.length / 3 };
   b.built[level] = built;
   return built;
 }

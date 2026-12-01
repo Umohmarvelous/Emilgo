@@ -55,7 +55,7 @@ import { ShopClient } from "../shop/client";
 import { Hud } from "../ui/hud";
 import { QuickChat } from "../ui/quickchat";
 import { Scoreboard } from "../ui/scoreboard";
-import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode } from "../ui/screens";
+import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode, type StoreState } from "../ui/screens";
 import { NetStatus } from "../ui/netstatus";
 import { showInterstitial } from "../ui/interstitial";
 import { artForMap, LOBBY_ART_URL, nextDrop } from "../ui/places";
@@ -78,6 +78,7 @@ import { CameraRig } from "../world/camera";
 import { Crowd } from "../world/crowd";
 import { Effects } from "../world/fx";
 import { MYTHIC_CORES, earnedMythic, ensureScanLevels, setMaxAnisotropy, warmLook } from "../world/human";
+import { ASHE_PRODUCT, mythicUnlocked } from "../shop/mythic";
 import { cleanLook, ownedOnly, randomLook, wearProduct, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
 import type { PoseId } from "../world/human/animator";
 import { LobbyStage, type Framing } from "../world/lobbyStage";
@@ -180,7 +181,8 @@ export class Game {
   private storeTab: "boosts" | "cosmetics" | "operator" = "operator";
   /** 1 Dec 2026: the kit item being tried on in the Store ("" none), and the slot the Store shows. */
   private tryKit = "";
-  private kitSlot: KitSlot = "hair";
+  /** The kit panel's chip: the operators (and ÀṢẸ's evolution and cores), or a slot of the kit. */
+  private kitSlot: KitSlot | "op" = "op";
   /** Settings, Account: "Reset to default" asked, waiting for the yes. */
   private confirmReset = false;
   private readonly friends: Friends;
@@ -897,7 +899,7 @@ export class Game {
 
   private showCustomize(): void {
     this.frame("left-panel");
-    this.screens.customize(this.tryOn ?? this.settings.look, this.customizeTab, { had: this.kitHad(), worn: this.myKit(), trying: this.tryKit, slot: this.kitSlot }, this.settings.cp);
+    this.screens.customize(this.tryOn ?? this.settings.look, this.customizeTab, this.kitState(), this.settings.cp);
   }
 
   private showEmotes(): void {
@@ -998,7 +1000,7 @@ export class Game {
   private showStore(): void {
     this.frame("left-panel");
     const s = this.settings;
-    this.screens.store({ tab: this.storeTab, owned: this.owned(), badge: s.badge, busy: this.shopBusy, note: this.shopNote, canBuy: !!this.shop, cp: s.cp, boosts: s.boosts, boostsOn: s.boostsOn, kit: { had: this.kitHad(), worn: this.myKit(), trying: this.tryKit, slot: this.kitSlot } });
+    this.screens.store({ tab: this.storeTab, owned: this.owned(), badge: s.badge, busy: this.shopBusy, note: this.shopNote, canBuy: !!this.shop, cp: s.cp, boosts: s.boosts, boostsOn: s.boostsOn, kit: this.kitState() });
   }
 
   private showFriends(): void {
@@ -1708,15 +1710,27 @@ export class Game {
     return earnedMythic(ownedOnly(this.settings.look, this.owned()), levelOf(this.settings.xp).level);
   }
 
-  /** 1 Dec 2026: your operator's kit: what you wear of what you have (CP bought, rank reached, the defaults). */
+  /** 1 Dec 2026: your operator's kit: what you wear of what you have (CP bought, rank reached, Store bought, the defaults). */
   private myKit(): Worn {
-    return wornOwned(wornFrom(this.settings.kitWorn), new Set(this.settings.kitBought), this.rankXp);
+    return wornOwned(wornFrom(this.settings.kitWorn), new Set(this.settings.kitBought), this.rankXp, this.owned());
   }
 
   /** The kit items you have. */
   private kitHad(): string[] {
-    const bought = new Set(this.settings.kitBought), xp = this.rankXp;
-    return Object.values(KIT_BY_ID).filter((k) => wornOwned({ ...wornFrom(""), [k.slot]: k.id }, bought, xp)[k.slot] === k.id).map((k) => k.id);
+    const bought = new Set(this.settings.kitBought), xp = this.rankXp, owned = this.owned();
+    return Object.values(KIT_BY_ID).filter((k) => wornOwned({ ...wornFrom(""), [k.slot]: k.id }, bought, xp, owned)[k.slot] === k.id).map((k) => k.id);
+  }
+
+  /** The kit panel's state (Store and Customize): the kit, and the operators with ÀṢẸ's evolution and cores. */
+  private kitState(): NonNullable<StoreState["kit"]> {
+    const look = this.tryOn ?? this.myLook();
+    return {
+      had: this.kitHad(),
+      worn: this.myKit(),
+      trying: this.tryKit,
+      slot: this.kitSlot,
+      op: { body: look.body, myth: look.myth ?? mythicUnlocked(levelOf(this.settings.xp).level), core: look.core ?? 0, level: levelOf(this.settings.xp).level, ashe: this.owned().has(ASHE_PRODUCT), canBuy: !!this.shop, busy: this.shopBusy },
+    };
   }
 
   /** The lobby shows you in your kit, or with the item tried on in the Store (or a reward being presented). */
@@ -1771,10 +1785,11 @@ export class Game {
     const name = PRODUCT_BY_ID[id]?.name ?? "It";
     if (r.ok) {
       this.shopNote = `${name} is yours.`;
-      // Put it on straight away.
+      // Put it on straight away: ÀṢẸ as your operator, a colourway on whichever you are.
       const p = PRODUCT_BY_ID[id];
-      const worn = p?.kind === "hoodie" ? wearProduct(this.settings.look, id) : null;
+      const worn = p?.kind === "hoodie" ? wearProduct(this.settings.look, id) : p?.kind === "operator" ? { ...this.settings.look, body: "f" as const } : null;
       if (worn) this.setLook(worn);
+      if (p?.kind === "skin" && p.kit) this.wearKit(p.kit);
       if (p?.kind === "badge") this.settings.badge = true;
       saveSettings(this.host, this.settings);
       this.sendLook();
@@ -1967,7 +1982,11 @@ export class Game {
         } else {
           this.setLook(next);
         }
-        if (act === "look") this.showCustomize();
+        if (act === "look") {
+          // (the operators' chooser is in the Store too)
+          if (this.screens.name === "store") this.showStore();
+          else this.showCustomize();
+        }
         break;
       }
       case "random-look":
@@ -2107,7 +2126,7 @@ export class Game {
         this.showStore();
         break;
       case "kit-slot":
-        if ((KIT_SLOTS as readonly string[]).includes(d.slot ?? "")) this.kitSlot = d.slot as KitSlot;
+        if (d.slot === "op" || (KIT_SLOTS as readonly string[]).includes(d.slot ?? "")) this.kitSlot = d.slot as KitSlot | "op";
         this.showKitPanel();
         break;
       case "kit-try": {
@@ -2172,9 +2191,12 @@ export class Game {
       }
       case "try": {
         const p = PRODUCT_BY_ID[d.id ?? ""];
-        const worn = p?.kind === "hoodie" ? wearProduct(this.settings.look, p.id) : null;
+        const worn = p?.kind === "hoodie" ? wearProduct(this.settings.look, p.id) : p?.kind === "operator" ? { ...this.settings.look, body: "f" as const } : null;
         if (worn) this.setLook(worn, !this.owned().has(p!.id));
-        else if (p?.kind === "emotes") this.stage.emote("zanku");
+        else if (p?.kind === "skin" && p.kit) {
+          this.tryKit = this.tryKit === p.kit ? "" : p.kit;
+          this.stageKit();
+        } else if (p?.kind === "emotes") this.stage.emote("zanku");
         if (p && !this.owned().has(p.id)) this.screens.toast("Trying it on.");
         break;
       }
@@ -2184,8 +2206,9 @@ export class Game {
       case "wear": {
         const p = PRODUCT_BY_ID[d.id ?? ""];
         if (p && this.owned().has(p.id)) {
-          const worn = p.kind === "hoodie" ? wearProduct(this.settings.look, p.id) : null;
+          const worn = p.kind === "hoodie" ? wearProduct(this.settings.look, p.id) : p.kind === "operator" ? { ...this.settings.look, body: "f" as const } : null;
           if (worn) this.setLook(worn);
+          if (p.kind === "skin" && p.kit) this.wearKit(p.kit);
           this.showStore();
         }
         break;

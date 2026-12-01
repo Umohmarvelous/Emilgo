@@ -517,10 +517,10 @@ export class LobbyStage {
       const h = new Human(p.look, Math.max(0, this.spec.tier - 1) as 0 | 1, { seed: next.length + 7, lit: this.spec.pbr ? "standard" : "lambert" });
       h.castShadows(this.spec.shadows);
       // 1 Dec 2026 (the owner): everyone else in the lobby rooms (your party, the private room, the quick-match
-      // room) is the plain mannequin; you see yourself as your operator. (A body bought in the store will show
-      // here when there are any: none yet.)
+      // room) is the plain mannequin, unless they bought a body: ÀṢẸ shows as herself (their look, as the server
+      // let it through: only with her purchase). You see yourself as your operator.
       h.setGear(this.operatorKit ?? KITS[0], 0);
-      h.setKit(KIT_DEFAULT, true);
+      h.setKit(KIT_DEFAULT, p.look.body !== "f");
       onOperatorsReady(() => h.upgradeToOp());
       h.setPose("relaxed");
       this.scene.add(h.mesh);

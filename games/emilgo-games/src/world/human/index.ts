@@ -47,10 +47,11 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { CLIPS as OP_CLIPS, onOperatorsReady, operatorBody, operatorDyn, operatorsReady } from "./op";
+import { CLIPS as OP_CLIPS, kitShift, onOperatorsReady, operatorBody, operatorDyn, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
-import { jbwPaint, WAYS, type PaintCtl } from "./jbwPaint";
-import { KIT_BONE, kitMaterial, loadKit } from "./kit";
+import { jbwPaint, mythicClock, WAYS, type PaintCtl } from "./jbwPaint";
+import { KIT_BONE, kitMaterial, kitOn, loadKit } from "./kit";
+import { spiderPaint, spiderTexture } from "./spiderPaint";
 import { KIT_BY_ID, KIT_DEFAULT, type Worn } from "../../shop/kit";
 import { danceReady } from "./mocapPose";
 
@@ -289,41 +290,12 @@ function armourMaterial(tier: Tier): Material {
   armourMats[lit] = mat;
   return mat;
 }
-/**
- * v9: the mythic operator's colour cores (the owner: "unlockable color palettes (e.g., Crimson core vs. Neon Blue
- * core)"): the light in the eyes, the core, the veins, the flames. Indices are saved and sent: only add at the end.
- */
-export const MYTHIC_CORES = [
-  { id: "azure", name: "Azure core", hex: "#38b8ff", level: 1 },
-  { id: "crimson", name: "Crimson core", hex: "#ff2a24", level: 2 },
-  { id: "violet", name: "Violet core", hex: "#a84cff", level: 4 },
-  { id: "gold", name: "Gold core", hex: "#ffb22c", level: 8 },
-] as const;
-/** v9: the evolution's stages and the player level each opens at (1 the base armour, 2 the veins, 3 the cape and flames). */
-export const MYTHIC_STAGES = [
-  { stage: 1, name: "Mythic armour", level: 1 },
-  { stage: 2, name: "Energy veins", level: 3 },
-  { stage: 3, name: "Cape and dark flames", level: 6 },
-] as const;
-/** v9: the highest stage a player level has opened. */
-export function mythicUnlocked(level: number): number {
-  let st = 1;
-  for (const s of MYTHIC_STAGES) if (level >= s.level) st = s.stage;
-  return st;
-}
+/** ÀṢẸ's cores, evolution and what a level has opened (1 Dec 2026: shop/mythic.ts; v9's stages were 1–3). */
+export { earnedMythic, MYTHIC_CORES, MYTHIC_STAGES, mythicUnlocked } from "../../shop/mythic";
+import { MYTHIC_CORES, MYTHIC_TOP } from "../../shop/mythic";
 
-/**
- * v9: your look as you've earned it: the stage you picked (absent: the highest open) no higher than your level has
- * opened, and a core only once your level has opened it.
- */
-export function earnedMythic(look: Look, level: number): Look {
-  const top = mythicUnlocked(level);
-  const core = look.core && MYTHIC_CORES[look.core] && level >= MYTHIC_CORES[look.core].level ? look.core : 0;
-  return { ...look, myth: Math.min(look.myth ?? top, top), core };
-}
-
-/** The clock the mythic light pulses on (one for every body: Human.update keeps it). */
-export const mythicClock = { value: 0 };
+/** The clock the mythic light pulses on (one for every body: Human.update keeps it; jbwPaint.ts's). */
+export { mythicClock };
 
 const mythicMats = new Map<string, Material>();
 /**
@@ -454,6 +426,7 @@ export class Human {
     this.look = look;
     this.tier = tier;
     this.level = nearDetail(tier);
+    this.featured = !!opts.featured;
     this.body = bodyFor(look, this.level);
     const size = opts.featured ? TEX_SIZE[tier] : TEX_SIZE[Math.max(0, tier - 1)];
     this.tex = textureFor(look, tier, size);
@@ -566,9 +539,14 @@ export class Human {
     this.showGeometry();
   }
 
+  /** The lobby's own figure (or the line-up's first): shown at the operator's finest level on every tier. */
+  private readonly featured: boolean;
+
   private applyOp(wantOp: boolean): void {
     if (wantOp !== this.op) {
       this.op = wantOp;
+      // (one body, in the lobby: the operator's finest; the app's lite files stop at level 2)
+      if (wantOp && this.featured) this.level = 3;
       this.body = this.bodyAt(this.level);
       this.rebone();
       if (wantOp) {
@@ -596,9 +574,21 @@ export class Human {
   private dynDt = 0;
   private readonly dynM: Matrix4[] = [];
 
-  /** The warrior's paint (jbwPaint.ts) on the tier's material, her chains patched in. */
+  /**
+   * The operator's material: the Black Spider's texture (spiderPaint.ts, the default body "m"), or the warrior's
+   * paint (jbwPaint.ts, body "f": ÀṢẸ, from the Store) with her chains patched in.
+   */
   private warriorMaterial(): Material {
-    const d = operatorDyn()!;
+    if (operatorTextured(this.look.body)) {
+      const map = spiderTexture();
+      const base = this.tier === 0 ? new MeshLambertMaterial({ map }) : new MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.12 });
+      const { mat, hook: _h, ...ctl } = spiderPaint(base);
+      mat.customProgramCacheKey = () => `spider${this.tier === 0 ? "L" : "S"}`;
+      this.ctl = ctl;
+      queueMicrotask(() => this.showKit());
+      return mat;
+    }
+    const d = operatorDyn(this.look.body)!;
     const base = this.tier === 0 ? new MeshLambertMaterial() : new MeshStandardMaterial({ roughness: 0.7, metalness: 0 });
     const { mat, hook, ...ctl } = jbwPaint(new Matrix4().makeScale(1 / d.scale, 1 / d.scale, 1 / d.scale), base);
     // Her skirt, sash and cuffs are single sheets.
@@ -614,6 +604,9 @@ export class Human {
       index: (n) => BONES.indexOf(n as BoneName),
     });
     this.dyn.patch(mat, hook, `jbw${this.tier === 0 ? "L" : "S"}`);
+    // ÀṢẸ's evolution and core (shop/mythic.ts), as the look has them
+    ctl.evo!.value = this.mythicStage;
+    ctl.core!.value.set(MYTHIC_CORES[Math.max(0, Math.min(MYTHIC_CORES.length - 1, this.look.core ?? 0))].hex);
     queueMicrotask(() => this.showKit());
     return mat;
   }
@@ -637,8 +630,10 @@ export class Human {
     const covered = !!KIT_BY_ID[w.face]?.coversHair;
     c.hair.value = w.hair === KIT_DEFAULT.hair && !covered ? 1 : 0;
     c.spear.value = w.back === KIT_DEFAULT.back ? 1 : 0;
+    // The Black Spider: a hood and a mask of his own (no hair or mask goes over them); weapons sit on his back.
+    const spider = operatorTextured(this.look.body);
     for (const slot of ["hair", "face", "back"] as const) {
-      const id = mann || w[slot] === KIT_DEFAULT[slot] || (slot === "hair" && covered) ? "" : w[slot];
+      const id = mann || w[slot] === KIT_DEFAULT[slot] || (slot === "hair" && covered) || (spider && slot !== "back") ? "" : w[slot];
       const cur = this.items.get(slot);
       if (cur?.id === id) continue;
       if (cur) for (const m of cur.meshes) { this.mesh.remove(m); (m.material as Material).dispose(); }
@@ -649,10 +644,13 @@ export class Human {
       void loadKit(id).then((parts) => {
         if (!parts || this.items.get(slot) !== entry) return;
         const bone = BONES.indexOf(KIT_BONE[slot]);
+        // (the items are fitted to the warrior: on another body, moved by the difference where they sit)
+        const shift = kitShift(this.look.body, KIT_BONE[slot]);
         for (const p of parts) {
-          const si = p.geometry.getAttribute("skinIndex").array as Uint8Array;
+          const geo = kitOn(p.geometry, shift);
+          const si = geo.getAttribute("skinIndex").array as Uint8Array;
           if (si[0] !== bone) for (let i = 0; i < si.length; i += 4) si[i] = bone;
-          const m = new SkinnedMesh(p.geometry, kitMaterial(p, this.tier));
+          const m = new SkinnedMesh(geo, kitMaterial(p, this.tier));
           m.bind(this.mesh.skeleton, new Matrix4());
           m.bindMode = DetachedBindMode;
           m.frustumCulled = false;
@@ -1023,18 +1021,20 @@ export class Human {
     if (!this.op) this.tint(level > 0 ? 0xb8a8a8 : null, level > 0 ? 0x1a0402 * level : 0);
     // v6 max (3.7): and the robotic armour, more of it each level (a figurine's own, at least).
     this.growthLv = level;
+    // (ÀṢẸ evolves as the serum takes hold)
+    if (this.ctl?.evo) this.ctl.evo.value = this.mythicStage;
     this.armourLv = this.op ? level : 0;
     this.showArmour();
   }
 
 
   /**
-   * v9: the mythic stage shown: the look's (earned in the lobby), raised by growth in a match (Titan Serum: the
-   * armour evolves as it takes hold), 1–3; 0: not mythic (a figurine's own armour, or not an operator).
+   * ÀṢẸ's evolution shown (shop/mythic.ts): the look's (earned in the lobby), raised by growth in a match (Titan
+   * Serum: she evolves as it takes hold), 1–5; 0: not her (the Black Spider, or not an operator).
    */
   get mythicStage(): number {
-    if (!this.op) return 0;
-    return Math.max(1, Math.min(3, Math.max(this.look.myth ?? 1, this.growthLv)));
+    if (!this.op || operatorTextured(this.look.body)) return 0;
+    return Math.max(1, Math.min(MYTHIC_TOP, Math.max(this.look.myth ?? 1, this.growthLv)));
   }
 
   /**

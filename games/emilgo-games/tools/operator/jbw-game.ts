@@ -26,10 +26,24 @@ export interface GameBodyIn {
   sockets: { name: string; joint: string; at: number[] }[];
   /** her skull (ground frame): the ellipsoid the shaved head was rebuilt on, for fitting hair items */
   skull: { c: number[]; r: number[] };
+  /** Another body (1 Dec evening: the Black Spider, tools/operator/spider.ts): the file's ground height (her −0.95),
+   *  its height to the top of the head (else the old operator's 1.69 m to the skull's top), its UVs and texture
+   *  (written beside the body as <out>.webp), its own detail levels. */
+  ground?: number;
+  height?: number;
+  UV?: Float32Array;
+  tex?: Buffer;
+  /** with UVs: each vertex's colour from the texture (RGB), for the far levels, which are simplified welded
+   *  (the texture's charts are many and small: meshopt can't collapse across their seams) and coloured per vertex */
+  col?: Uint8Array;
+  levels?: number[];
+  budget?: number[][];
 }
 
 const HEIGHT = 1.69; // the old operator's
-const LEVELS = [1500, 3500, 8000, 20000]; // triangles
+// (1 Dec evening, the owner: "the compression … too bad that it does not even look like a model": about twice
+// the triangles at every level; Medium's near level is now 15k, High's 36k)
+const LEVELS = [2500, 6000, 15000, 36000]; // triangles
 // her joints → the game's bones (anything else: its nearest mapped ancestor)
 const MAP: Record<string, BoneName> = {
   pelvis: "hips", spine_01: "spine", spine_02: "chest", spine_03: "chest", neck_01: "neck", head: "head",
@@ -42,11 +56,14 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
   const old = JSON.parse(readFileSync("tools/operator/game-rest.json", "utf8")) as { hand: Record<string, number[]>; head: Record<string, number[]> };
   // ---- scale: her height (the top of her head, not the hair) to the operator's
   let top = 0;
-  const hairL = new Set(["dread", "cuff"].map((n) => d.labels.indexOf(n)));
+  const hairL = new Set(["dread", "cuff", "locs"].map((n) => d.labels.indexOf(n)).filter((i) => i >= 0));
   for (let v = 0; v < NV; v++) if (!hairL.has(d.lab[v])) top = Math.max(top, d.P[v * 3 + 1]);
-  const k = HEIGHT / top;
+  // (her crown is under the locs' knot: the skull's top is her height)
+  if (!d.height) top = Math.max(top, d.skull.c[1] + d.skull.r[1]);
+  const k = (d.height ?? HEIGHT) / top;
+  const G = d.ground ?? -0.95;
   // ---- her joints' rest positions (ground frame, scaled), and the game's rest from them
-  const jpos = d.joints.map((_, j) => { const v = new Vector3().applyMatrix4(new Matrix4().fromArray(d.ibm, j * 16).invert()); return [v.x * k, (v.y + 0.95) * k, v.z * k]; });
+  const jpos = d.joints.map((_, j) => { const v = new Vector3().applyMatrix4(new Matrix4().fromArray(d.ibm, j * 16).invert()); return [v.x * k, (v.y - G) * k, v.z * k]; });
   const J = (n: string) => jpos[d.joints.indexOf(n)];
   const rest = {} as Record<BoneName, number[]>;
   rest.root = [0, 0, 0];
@@ -108,16 +125,37 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
   await MeshoptSimplifier.ready;
   MeshoptSimplifier.useExperimentalFeatures = true;
   const attr = new Float32Array(NV * 4);
+  let attrUV: Float32Array | null = null;
   for (let v = 0; v < NV; v++) { attr[v * 4] = Nn[v * 3]; attr[v * 4 + 1] = Nn[v * 3 + 1]; attr[v * 4 + 2] = Nn[v * 3 + 2]; attr[v * 4 + 3] = d.lab[v]; }
   // her head and her hair get their own share of each level (simplified alone, the seams locked), or the
   // skirt's folds and the beads would take every triangle and leave her face a blob
   const HEAD = BONES.indexOf("head"), headL = new Set(["skin", "earring"].map((n) => d.labels.indexOf(n)));
   const region = new Uint8Array(NV); // 0 body, 1 head, 2 hair
-  for (let v = 0; v < NV; v++) region[v] = hairL.has(d.lab[v]) ? 2 : headL.has(d.lab[v]) && GJ[v * 4] === HEAD && GW[v * 4] > 128 ? 1 : 0;
-  const BUDGET = [[350, 120], [800, 250], [2200, 600], [5500, 1400]]; // [head, hair] per level
+  const anyHead = !d.labels.includes("skin"); // (a body without parts: all of the head)
+  for (let v = 0; v < NV; v++) region[v] = hairL.has(d.lab[v]) ? 2 : (anyHead || headL.has(d.lab[v])) && GJ[v * 4] === HEAD && GW[v * 4] > 128 ? 1 : 0;
+  const BUDGET = d.budget ?? [[450, 300], [1000, 700], [2600, 1800], [6000, 4200]]; // [head, hair] per level
+  const LV = d.levels ?? LEVELS;
+  if (d.UV) { // (textured: the UVs steer the simplifier too, so the picture doesn't slide)
+    const a2 = new Float32Array(NV * 6);
+    for (let v = 0; v < NV; v++) { a2.set(attr.subarray(v * 4, v * 4 + 4), v * 6); a2[v * 6 + 4] = d.UV[v * 2]; a2[v * 6 + 5] = d.UV[v * 2 + 1]; }
+    attrUV = a2;
+  }
   const levels: Uint32Array[] = [];
   let src = d.I;
-  for (let li = LEVELS.length - 1; li >= 0; li--) {
+  const TEXL = 2; // textured: levels from here up keep the UVs; below, welded and coloured per vertex
+  let weld: Uint32Array | null = null;
+  if (d.UV) {
+    const key = new Map<string, number>();
+    weld = new Uint32Array(NV);
+    for (let v = 0; v < NV; v++) {
+      const kk = `${Math.round(P[v * 3] * 1e5)},${Math.round(P[v * 3 + 1] * 1e5)},${Math.round(P[v * 3 + 2] * 1e5)}`;
+      const w = key.get(kk);
+      if (w === undefined) { key.set(kk, v); weld[v] = v; } else weld[v] = w;
+    }
+  }
+  for (let li = LV.length - 1; li >= 0; li--) {
+    if (weld && li === TEXL - 1) { src = d.I.map((v) => weld![v]); attrUV = null; }
+    if (li === LV.length - 1 && LV[li] * 3 >= src.length) { levels[li] = src; console.log(`game level ${li}: ${src.length / 3} triangles (all)`); continue; }
     const parts: number[][] = [[], [], []];
     for (let t = 0; t < src.length; t += 3) {
       const a = region[src[t]], b = region[src[t + 1]], c = region[src[t + 2]];
@@ -127,12 +165,19 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
     const seen = new Uint8Array(NV), lock = new Uint8Array(NV);
     parts.forEach((ix, r) => { for (const v of ix) seen[v] |= 1 << r; });
     for (let v = 0; v < NV; v++) if (seen[v] && (seen[v] & (seen[v] - 1))) lock[v] = 1;
-    const want = [LEVELS[li] - BUDGET[li][0] - BUDGET[li][1], BUDGET[li][0], BUDGET[li][1]];
+    const want = [LV[li] - BUDGET[li][0] - BUDGET[li][1], BUDGET[li][0], BUDGET[li][1]];
     const out: number[] = [];
     parts.forEach((ix, r) => {
       if (!ix.length) return;
-      const [res] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(ix), P, 3, attr, 4, [0.3, 0.3, 0.3, 4], lock, Math.min(ix.length, want[r] * 3), 0.2, []);
-      for (const v of res) out.push(v);
+      // only the vertices this part uses (meshopt reads every vertex in the buffer: an unused twin at the same
+      // position, as a welded textured body leaves, would lock the vertex it twins)
+      const cmap = new Map<number, number>(), ids: number[] = [];
+      const ci = Uint32Array.from(ix, (v) => { let c = cmap.get(v); if (c === undefined) { c = ids.length; cmap.set(v, c); ids.push(v); } return c; });
+      const at = attrUV ?? attr, st = attrUV ? 6 : 4;
+      const Pc = new Float32Array(ids.length * 3), Ac = new Float32Array(ids.length * st), Lc = new Uint8Array(ids.length);
+      ids.forEach((v, i) => { Pc.set(P.subarray(v * 3, v * 3 + 3), i * 3); Ac.set(at.subarray(v * st, v * st + st), i * st); Lc[i] = lock[v]; });
+      const [res] = MeshoptSimplifier.simplifyWithAttributes(ci, Pc, 3, Ac, st, attrUV ? [0.3, 0.3, 0.3, 4, 1, 1] : [0.3, 0.3, 0.3, 4], Lc, Math.min(ix.length, want[r] * 3), 0.2, []);
+      for (const v of res) out.push(ids[v]);
     });
     levels[li] = Uint32Array.from(out); src = levels[li];
     console.log(`game level ${li}: ${out.length / 3} triangles (head ${want[1]}, hair ${want[2]} wanted)`);
@@ -146,7 +191,11 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
     for (const v of keep) for (let c = 0; c < 3; c++) { mn[c] = Math.min(mn[c], P[v * 3 + c]); mx[c] = Math.max(mx[c], P[v * 3 + c]); }
     const pos = new Int16Array(n * 3), nor = new Int8Array(n * 3), reg = new Uint8Array(n), ji = new Uint8Array(n * 4), jw = new Uint8Array(n * 4), pal = new Uint8Array(n * 4), acc = new Uint8Array(n);
     const di = new Uint8Array(n * 4), dw = new Uint8Array(n * 4);
+    const uv = d.UV ? new Uint16Array(n * 2) : null;
+    const col = d.col ? new Uint8Array(n * 3) : null;
     keep.forEach((v, i) => {
+      if (col) col.set(d.col!.subarray(v * 3, v * 3 + 3), i * 3);
+      if (uv) { uv[i * 2] = Math.round(Math.min(1, Math.max(0, d.UV![v * 2])) * 65535); uv[i * 2 + 1] = Math.round(Math.min(1, Math.max(0, d.UV![v * 2 + 1])) * 65535); }
       for (let c = 0; c < 3; c++) {
         pos[i * 3 + c] = Math.round(((P[v * 3 + c] - mn[c]) / (mx[c] - mn[c])) * 65535 - 32768);
         nor[i * 3 + c] = Math.round(Nn[v * 3 + c] * 127);
@@ -157,19 +206,19 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
     const wide = n > 65535;
     const lv = levels.slice(0, use + 1).map((l) => { const a = wide ? new Uint32Array(l.length) : new Uint16Array(l.length); for (let i = 0; i < l.length; i++) a[i] = map[l[i]]; return a; });
     const head = {
-      n, mn, mx, wide, levels: lv.map((l) => l.length), labels: d.labels,
+      n, mn, mx, wide, levels: lv.map((l) => l.length), labels: d.labels, uv: !!uv, col: !!col, texLevels: uv ? TEXL : 0,
       skull: { c: d.skull.c.map((x) => +(x * k).toFixed(4)), r: d.skull.r.map((x) => +(x * k).toFixed(4)) },
       rest: Object.fromEntries(BONES.map((b) => [b, rest[b].map((x) => +x.toFixed(5))])),
       dyn: {
         scale: k,
         particles: {
-          rest: d.particles.rest.map((x, i) => +((i % 3 === 1 ? x + 0.95 : x) * k).toFixed(5)),
+          rest: d.particles.rest.map((x, i) => +((i % 3 === 1 ? x - G : x) * k).toFixed(5)),
           parent: d.particles.parent, chain: d.particles.chain,
           hostJ: d.particles.hostJ.map((j) => g[j]), hostW: d.particles.hostW,
         },
         chains: d.chains,
         capsules: d.capsules.map(([a, b, r]) => [MAP[a] ?? a, MAP[b] ?? (b === "head_leaf" ? "jaw" : b), +(r * k).toFixed(4)]),
-        sockets: d.sockets.map((s) => ({ name: s.name, bone: MAP[s.joint], at: [s.at[0] * k, (s.at[1] + 0.95) * k, s.at[2] * k].map((x) => +x.toFixed(4)) })),
+        sockets: d.sockets.map((s) => ({ name: s.name, bone: MAP[s.joint], at: [s.at[0] * k, (s.at[1] - G) * k, s.at[2] * k].map((x) => +x.toFixed(4)) })),
       },
     };
     const json = Buffer.from(JSON.stringify(head));
@@ -180,13 +229,16 @@ export async function writeGameBody(d: GameBodyIn, out = "src/world/human/op/jbw
     for (const a of [pos, nor, reg, ji, jw, pal, acc]) pad(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
     for (const a of lv) pad(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
     for (const a of [di, dw]) pad(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+    if (uv) pad(Buffer.from(uv.buffer, uv.byteOffset, uv.byteLength));
+    if (col) pad(Buffer.from(col.buffer, col.byteOffset, col.byteLength));
     const buf = Buffer.concat(parts);
     writeFileSync(file, buf);
     console.log(`${file}: ${n} vertices, levels ${lv.map((l) => l.length / 3).join(" / ")} triangles, ${(buf.length / 1e3).toFixed(0)} KB`);
   };
-  write(`${out}.bin`, LEVELS.length - 1);
+  write(`${out}.bin`, LV.length - 1);
   write(`${out}.lite.bin`, 2);
-  console.log(`game body: scaled ×${k.toFixed(3)} to ${HEIGHT} m; hips at ${rest.hips.map((x) => x.toFixed(3))}`);
+  if (d.tex) { writeFileSync(`${out}.webp`, d.tex); console.log(`${out}.webp: ${(d.tex.length / 1e3).toFixed(0)} KB`); }
+  console.log(`game body: scaled ×${k.toFixed(3)} to ${d.height ?? HEIGHT} m; hips at ${rest.hips.map((x) => x.toFixed(3))}`);
 }
 
 /** Each joint's parent index, from her file's skin (inverse binds give positions only, so the hierarchy is read by name). */

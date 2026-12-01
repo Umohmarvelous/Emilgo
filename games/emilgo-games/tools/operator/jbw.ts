@@ -9,8 +9,9 @@
 //   - the source skeleton, skin (one) and clips, untouched;
 //   - her seven pieces as one welded primitive; weights fixed only where the rigger got accessories
 //     wrong (spear → hand_r, earrings → head, arm/foot bones off the lower-body cloth);
-//   - the owner's 1 Dec edits (tools/operator/jbw-edit.ts): shaved head, lap-length skirt, wrist wraps
-//     (NOEDIT=1 bakes without them, for comparing);
+//   - her sculpt AS SENT (the owner, 1 Dec evening: "restore the body … leave the bones"): only the rig's
+//     faults fixed (tools/operator/jbw-edit.ts fixJbw). DESIGN=1 bakes the earlier 1 Dec edits instead
+//     (shaved head, lap-length skirt, wrist wraps, the woven dread), kept for comparing;
 //   - _PART (u8): her part (tools/operator/jbw-seg.ts) — for paint;
 //   - _DYNIDX (u16 ×4) / _DYNW (u8 norm ×4): the particles whose link moves this vertex, and how much;
 //   - root extras `jbw`: the particles (rest point, parent, host joints/weights from the rigger's own
@@ -23,7 +24,7 @@ import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/exte
 import { prune, quantize, reorder } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import { GROUND, JBW_SRC, pieces } from "./jbw-load";
-import { editJbw } from "./jbw-edit";
+import { editJbw, fixJbw } from "./jbw-edit";
 import { addHair } from "./jbw-hair";
 import { writeGameBody } from "./jbw-game";
 import { jbwWelded } from "./jbw-seg";
@@ -119,15 +120,17 @@ keep.forEach((o, k) => { N.set(m.N.subarray(o * 3, o * 3 + 3), k * 3); J.set(m.J
   console.log(`cloth faults: drape ${nd} smoothed across the middle, crotch ${nc} hung from the pelvis`);
 }
 
-// ---- the owner's 1 Dec edits: shaved head, lap-length skirt, wrist wraps (tools/operator/jbw-edit.ts)
-if (!process.env.NOEDIT) {
+// ---- her sculpt as sent, the rig's faults fixed (DESIGN=1: the earlier 1 Dec edits, tools/operator/jbw-edit.ts)
+{
   const src = await new NodeIO().read(JBW_SRC);
   const ibm0 = Array.from(src.getRoot().listSkins()[0].getInverseBindMatrices()!.getArray()!);
   const o = { labels, joints: m.joints, ibm: ibm0 } as Parameters<typeof editJbw>[1];
-  ({ P, N, J, W, lab, I } = editJbw({ P, N, J, W, lab, I }, o));
-  // her default hair: a woven dread and its cuff (tools/operator/jbw-hair.ts)
-  ({ P, N, J, W, lab, I } = await addHair({ P, N, J, W, lab, I }, labels, m.joints.indexOf("head"), o.skull!));
-  skull = o.skull!;
+  if (process.env.DESIGN) {
+    ({ P, N, J, W, lab, I } = editJbw({ P, N, J, W, lab, I }, o));
+    // the woven dread and its cuff (tools/operator/jbw-hair.ts)
+    ({ P, N, J, W, lab, I } = await addHair({ P, N, J, W, lab, I }, labels, m.joints.indexOf("head"), o.skull!));
+    skull = o.skull!;
+  } else ({ P, N, J, W, lab, I } = fixJbw({ P, N, J, W, lab, I }, o));
   NV = P.length / 3;
 }
 
@@ -184,8 +187,32 @@ function vchain(name: string, sel: number[], n: number, feel: Feel, fade: number
 }
 const ofLabel = (name: string, f: (v: number) => boolean = () => true) => { const li = L(name), out: number[] = []; for (let v = 0; v < NV; v++) if (lab[v] === li && f(v)) out.push(v); return out; };
 
-// the dread: where it hangs off the back of her head, a chain that swings and lies against her back
-vchain("dread", ofLabel("dread", (v) => Y(v) < 1.7), 5, { stiff: 0.07, damp: 0.07, hang: 0.55, collide: 1, max: 60 }, 0.06);
+// locs: the hanging part (below the crown knot) in ~8 strands, by k-means across the floor plan
+{
+  const sel = ofLabel("locs", (v) => Y(v) < 1.8), K = 8;
+  if (sel.length > 300) {
+    const cen: number[][] = [[X(sel[0]), Z(sel[0])]];
+    while (cen.length < K) { // farthest point seeding
+      let b = sel[0], bd = -1;
+      for (const v of sel) { const d = Math.min(...cen.map((c) => (X(v) - c[0]) ** 2 + (Z(v) - c[1]) ** 2)); if (d > bd) { bd = d; b = v; } }
+      cen.push([X(b), Z(b)]);
+    }
+    const asg = new Uint8Array(sel.length);
+    for (let it = 0; it < 15; it++) {
+      sel.forEach((v, i) => { let b = 0, bd = Infinity; cen.forEach((c, k) => { const d = (X(v) - c[0]) ** 2 + (Z(v) - c[1]) ** 2; if (d < bd) { bd = d; b = k; } }); asg[i] = b; });
+      const acc = cen.map(() => [0, 0, 0]);
+      sel.forEach((v, i) => { acc[asg[i]][0] += X(v); acc[asg[i]][1] += Z(v); acc[asg[i]][2]++; });
+      acc.forEach((a, k) => { if (a[2]) cen[k] = [a[0] / a[2], a[1] / a[2]]; });
+    }
+    for (let k = 0; k < K; k++) {
+      const s = sel.filter((_, i) => asg[i] === k);
+      if (s.length < 300) continue;
+      vchain(`locs${k}`, s, 5, { stiff: 0.1, damp: 0.08, hang: 0.35, collide: 1, max: 70 }, 0.05);
+    }
+  }
+}
+// the dread (DESIGN=1): where it hangs off the back of her head, a chain that swings and lies against her back
+if (labels.includes("dread")) vchain("dread", ofLabel("dread", (v) => Y(v) < 1.7), 5, { stiff: 0.07, damp: 0.07, hang: 0.55, collide: 1, max: 60 }, 0.06);
 // earrings: two pendulums, hung from the lobe
 for (const side of [-1, 1]) vchain(`earring_${side < 0 ? "r" : "l"}`, ofLabel("earring", (v) => X(v) * side > 0), 2, { stiff: 0.12, damp: 0.08, hang: 0.5, collide: 0, max: 35 }, 0.008);
 // armband beads: each loose piece, a pendulum from its top
@@ -287,7 +314,7 @@ host.setMesh(doc.createMesh("warrior").addPrimitive(prim));
 old.dispose();
 // the game's scale (tools/operator/jbw-game.ts: her height, without the hair, to 1.69 m): the kit's items are in it
 let topY = 0;
-{ const hairL = new Set(["dread", "cuff"].map((n) => labels.indexOf(n))); for (let v = 0; v < NV; v++) if (!hairL.has(lab[v])) topY = Math.max(topY, P[v * 3 + 1]); }
+{ const hairL = new Set(["dread", "cuff", "locs"].map((n) => labels.indexOf(n))); for (let v = 0; v < NV; v++) if (!hairL.has(lab[v])) topY = Math.max(topY, P[v * 3 + 1]); }
 root.setExtras({
   jbw: {
     gameScale: +(1.69 / topY).toFixed(6),

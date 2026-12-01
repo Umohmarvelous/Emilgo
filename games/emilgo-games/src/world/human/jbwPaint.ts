@@ -6,11 +6,14 @@
 // beadwork collars, bronze, bone claws, wound cotton at the wrists.
 import { Color, type Material, type Matrix4, MeshPhysicalMaterial, type WebGLProgramParametersWithUniforms } from "three";
 
-/** Her colourways (src/shop/kit.ts skins), in the order the shader knows them. */
-export const WAYS = ["jaguar", "night", "jade", "ash", "royal"] as const;
+/** The clock her evolution's light pulses on (Human.update keeps it: index.ts mythicClock). */
+export const mythicClock = { value: 0 };
+
+/** The colourways (src/shop/kit.ts skins), in the order the shaders know them (here and spiderPaint.ts). */
+export const WAYS = ["jaguar", "night", "jade", "ash", "royal", "obsidian", "bloodmoon"] as const;
 
 export interface PaintCtl {
-  /** 0 hides her default hair (the dread and its cuff): another hair item is worn */
+  /** 0 hides her own hair (the locs): another hair item is worn */
   hair: { value: number };
   /** 0 hides her spear: another weapon is on her back */
   spear: { value: number };
@@ -18,6 +21,13 @@ export interface PaintCtl {
   way: { value: number };
   /** 1: a plain mannequin (other players in the lobby rooms), every part one clay grey */
   mann: { value: number };
+  /**
+   * ÀṢẸ's evolution (1–5; the warrior only: human/mythic.ts) and her core's colour (linear RGB): 2 the engravings
+   * on her bronze and her band wake, 3 her spear's blade burns, 4 light runs through the pelt's rosettes, 5 all of
+   * it white-hot at the heart.
+   */
+  evo?: { value: number };
+  core?: { value: import("three").Color };
 }
 
 /**
@@ -27,8 +37,12 @@ export interface PaintCtl {
 export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix4, mat?: M): { mat: M; hook: (sh: WebGLProgramParametersWithUniforms) => void } & PaintCtl {
   mat ??= new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.6, sheen: 0.35, sheenColor: new Color(0x6b4a3a), sheenRoughness: 0.6, clearcoat: 0.04, clearcoatRoughness: 0.5 }) as unknown as M;
   const uRest = { value: rest }, hair = { value: 1 }, spear = { value: 1 }, way = { value: 0 }, mann = { value: 0 };
+  const evo = { value: 1 }, core = { value: new Color(1, 0.62, 0.16) };
   const hook = (sh: WebGLProgramParametersWithUniforms) => {
     sh.uniforms.uRest = uRest;
+    sh.uniforms.uEvo = evo;
+    sh.uniforms.uCore = core;
+    sh.uniforms.uPulse = mythicClock;
     sh.uniforms.uHair = hair;
     sh.uniforms.uSpear = spear;
     sh.uniforms.uWay = way;
@@ -39,16 +53,26 @@ export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
 flat varying float vMat; varying vec3 vRest; uniform float uHair; uniform float uSpear; uniform float uWay; uniform float uMann;
-// colourways: jaguar, night, jade, ash, royal
-const vec3 PELT_A[5] = vec3[5](vec3(0.3, 0.15, 0.035), vec3(0.014, 0.012, 0.014), vec3(0.3, 0.15, 0.035), vec3(0.5, 0.5, 0.48), vec3(0.55, 0.34, 0.04));
-const vec3 PELT_B[5] = vec3[5](vec3(0.42, 0.24, 0.07), vec3(0.035, 0.03, 0.034), vec3(0.42, 0.24, 0.07), vec3(0.68, 0.67, 0.64), vec3(0.78, 0.52, 0.1));
-const vec3 INK[5] = vec3[5](vec3(0.02, 0.014, 0.01), vec3(0.07, 0.06, 0.065), vec3(0.02, 0.014, 0.01), vec3(0.05, 0.05, 0.06), vec3(0.06, 0.03, 0.01));
-const vec3 CLOTH_A[5] = vec3[5](vec3(0.36, 0.015, 0.012), vec3(0.09, 0.008, 0.008), vec3(0.0, 0.18, 0.12), vec3(0.62, 0.62, 0.6), vec3(0.5, 0.31, 0.03));
-const vec3 CLOTH_B[5] = vec3[5](vec3(0.48, 0.03, 0.02), vec3(0.13, 0.012, 0.012), vec3(0.01, 0.26, 0.18), vec3(0.74, 0.74, 0.72), vec3(0.66, 0.44, 0.06));
-const vec3 THREAD[5] = vec3[5](vec3(0.03, 0.06, 0.28), vec3(0.02, 0.02, 0.02), vec3(0.02, 0.32, 0.38), vec3(0.03, 0.06, 0.28), vec3(0.02, 0.015, 0.01));
-const vec3 TROUSER[5] = vec3[5](vec3(0.022, 0.019, 0.017), vec3(0.016, 0.015, 0.016), vec3(0.012, 0.03, 0.022), vec3(0.16, 0.16, 0.16), vec3(0.02, 0.016, 0.012));
-const vec3 BAND[5] = vec3[5](vec3(0.42, 0.08, 0.025), vec3(0.2, 0.02, 0.01), vec3(0.0, 0.28, 0.2), vec3(0.03, 0.06, 0.28), vec3(0.7, 0.48, 0.08));
-const vec3 METAL[5] = vec3[5](vec3(0.55, 0.34, 0.14), vec3(0.26, 0.17, 0.09), vec3(0.75, 0.55, 0.2), vec3(0.62, 0.62, 0.64), vec3(0.95, 0.7, 0.25));
+uniform float uEvo; uniform vec3 uCore; uniform float uPulse;
+// colourways: jaguar, night, jade, ash, royal, obsidian (gold on black), bloodmoon (crimson on black)
+const vec3 PELT_A[7] = vec3[7](vec3(0.3, 0.15, 0.035), vec3(0.014, 0.012, 0.014), vec3(0.3, 0.15, 0.035), vec3(0.5, 0.5, 0.48), vec3(0.55, 0.34, 0.04), vec3(0.016, 0.014, 0.012), vec3(0.2, 0.008, 0.006));
+const vec3 PELT_B[7] = vec3[7](vec3(0.42, 0.24, 0.07), vec3(0.035, 0.03, 0.034), vec3(0.42, 0.24, 0.07), vec3(0.68, 0.67, 0.64), vec3(0.78, 0.52, 0.1), vec3(0.045, 0.04, 0.034), vec3(0.32, 0.018, 0.012));
+const vec3 INK[7] = vec3[7](vec3(0.02, 0.014, 0.01), vec3(0.07, 0.06, 0.065), vec3(0.02, 0.014, 0.01), vec3(0.05, 0.05, 0.06), vec3(0.06, 0.03, 0.01), vec3(0.62, 0.42, 0.08), vec3(0.012, 0.004, 0.004));
+const vec3 CLOTH_A[7] = vec3[7](vec3(0.36, 0.015, 0.012), vec3(0.09, 0.008, 0.008), vec3(0.0, 0.18, 0.12), vec3(0.62, 0.62, 0.6), vec3(0.5, 0.31, 0.03), vec3(0.018, 0.016, 0.016), vec3(0.045, 0.004, 0.004));
+const vec3 CLOTH_B[7] = vec3[7](vec3(0.48, 0.03, 0.02), vec3(0.13, 0.012, 0.012), vec3(0.01, 0.26, 0.18), vec3(0.74, 0.74, 0.72), vec3(0.66, 0.44, 0.06), vec3(0.032, 0.028, 0.026), vec3(0.075, 0.006, 0.006));
+const vec3 THREAD[7] = vec3[7](vec3(0.03, 0.06, 0.28), vec3(0.02, 0.02, 0.02), vec3(0.02, 0.32, 0.38), vec3(0.03, 0.06, 0.28), vec3(0.02, 0.015, 0.01), vec3(0.55, 0.36, 0.05), vec3(0.5, 0.02, 0.015));
+const vec3 TROUSER[7] = vec3[7](vec3(0.022, 0.019, 0.017), vec3(0.016, 0.015, 0.016), vec3(0.012, 0.03, 0.022), vec3(0.16, 0.16, 0.16), vec3(0.02, 0.016, 0.012), vec3(0.012, 0.011, 0.012), vec3(0.02, 0.008, 0.008));
+const vec3 BAND[7] = vec3[7](vec3(0.42, 0.08, 0.025), vec3(0.2, 0.02, 0.01), vec3(0.0, 0.28, 0.2), vec3(0.03, 0.06, 0.28), vec3(0.7, 0.48, 0.08), vec3(0.68, 0.46, 0.08), vec3(0.45, 0.015, 0.01));
+const vec3 METAL[7] = vec3[7](vec3(0.55, 0.34, 0.14), vec3(0.26, 0.17, 0.09), vec3(0.75, 0.55, 0.2), vec3(0.62, 0.62, 0.64), vec3(0.95, 0.7, 0.25), vec3(1.0, 0.74, 0.3), vec3(0.3, 0.27, 0.26));
+// ÀṢẸ's engravings: West African sign lines (chevrons and eye-diamonds, in bands round her), in her rest frame
+float glyphs(vec3 p){
+  float a = atan(p.x, p.z)*7.6394, y = p.y*48.0;
+  float chev = abs(fract(y + abs(fract(a) - 0.5)*1.6) - 0.5);
+  float dia = abs(fract(a*0.5) - 0.5) + abs(fract(y*0.5 + 0.25) - 0.5);
+  float w = fwidth(y)*1.2 + 0.02;
+  return max(1.0 - smoothstep(0.0, w + 0.05, chev), (1.0 - smoothstep(0.0, w + 0.04, abs(dia - 0.32)))*step(0.5, fract(y*0.25)));
+}
+float gEmit;
 float h3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
@@ -72,6 +96,8 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
 {
   vec3 p = vRest; int M = int(vMat + 0.5), WY = int(uWay + 0.5);
   if ((uHair < 0.5 || uMann > 0.5) && (M == 19 || M == 20)) discard;
+  if (uHair < 0.5 && uMann < 0.5 && M == 2) discard;
+  gEmit = 0.0;
   if ((uSpear < 0.5 || uMann > 0.5) && (M == 13 || M == 14)) discard;
   vec3 c = vec3(0.5); gR = 0.6; gM = 0.0;
   float n1 = fb(p*9.0), n2 = vn(p*90.0)*fade(p.x*90.0);
@@ -161,11 +187,22 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     float cap = smoothstep(line - 0.012, line + 0.006, p.y) * step(abs(p.x), 0.13);
     c = mix(c, vec3(0.012, 0.01, 0.009)*(0.8 + 0.4*vn(p*600.0)), cap); gR = mix(gR, 0.85, cap);
   }
-  if (uMann > 0.5) { c = vec3(0.34, 0.35, 0.37)*(0.9 + 0.1*n1); gR = 0.55; gM = 0.0; }
+  // ÀṢẸ's evolution: the engravings on her bronze and her band (2+), the blade (3+), the rosettes (4+)
+  if (uEvo > 1.5) {
+    float pulse = 0.75 + 0.25*sin(uPulse*1.6 + p.y*3.0);
+    bool metal = M == 3 || M == 11;
+    if (metal || (M == 1 && p.y < 1.47 && p.y > 1.42 && abs(p.x) < 0.03)) gEmit = max(gEmit, glyphs(p)*0.9*pulse);
+    if (M == 5 && fract((p.y - 1.25)*7.0) < 0.3) gEmit = max(gEmit, glyphs(p*1.3)*0.7*pulse);
+    if (uEvo > 2.5 && M == 14) gEmit = max(gEmit, (0.55 + 0.45*sin(uPulse*3.0 + p.y*40.0))*0.9);
+    if (uEvo > 3.5 && (M == 7 || M == 12)) { float ink; pelt(p, ink); gEmit = max(gEmit, ink*0.45*pulse); }
+    if (uEvo > 4.5) gEmit *= 1.35;
+  }
+  if (uMann > 0.5) { c = vec3(0.34, 0.35, 0.37)*(0.9 + 0.1*n1); gR = 0.55; gM = 0.0; gEmit = 0.0; }
   diffuseColor.rgb = c;
 }`)
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += mix(uCore, vec3(1.0, 0.97, 0.9), uEvo > 4.5 ? 0.35 : 0.0)*gEmit*1.6;")
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = gM;")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = gR;");
   };
-  return { mat, hook, hair, spear, way, mann };
+  return { mat, hook, hair, spear, way, mann, evo, core };
 }

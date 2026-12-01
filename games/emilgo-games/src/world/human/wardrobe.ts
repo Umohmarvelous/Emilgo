@@ -19,6 +19,7 @@
 // server strips them from anyone who can't prove ownership.
 
 import type { Rng } from "../../core/rng";
+import { ASHE_PRODUCT } from "../../shop/mythic";
 
 export type Body = "m" | "f";
 
@@ -311,8 +312,8 @@ export interface Look {
   /** v5 (3.5): the face cover. Absent: open round the eyes and the nose; "closed": the eyes alone. */
   mask?: "closed";
   /**
-   * v9: the mythic operator: the stage shown (1 armour, 2 + energy veins, 3 + cape and dark flames; absent: 1), the
-   * core's colour (human/index.ts MYTHIC_CORES; absent: azure), and what's switched off (1 veins, 2 cape, 4 flames).
+   * ÀṢẸ's evolution shown (1–5; absent: 1) and her core (shop/mythic.ts MYTHIC_CORES; absent: Ògún Gold); `mythOff`
+   * was v9's switches (the cape and flames, retired 1 Dec 2026), kept so older saves still read.
    */
   myth?: number;
   core?: number;
@@ -418,7 +419,8 @@ export function wearProduct(look: Look, product: string): Look | null {
   return d ? { ...look, design: d.id } : null;
 }
 
-export const DEFAULT_LOOK: Look = { body: "f", skin: 4, hair: "lowcut", hairColor: 0, outfit: "street", extras: [], height: 1, hoodie: 2, design: "plain" };
+// (1 Dec 2026: "m" is the Black Spider, everyone's operator; "f" the warrior, ÀṢẸ, bought in the Store)
+export const DEFAULT_LOOK: Look = { body: "m", skin: 4, hair: "lowcut", hairColor: 0, outfit: "street", extras: [], height: 1, hoodie: 2, design: "plain" };
 
 /** Clamp anything (saved settings, the wire) into a valid look. */
 export function cleanLook(raw: Partial<Look> | null | undefined, base: Look = DEFAULT_LOOK): Look {
@@ -458,7 +460,7 @@ export function cleanLook(raw: Partial<Look> | null | undefined, base: Look = DE
     height,
     ...(r.mask === "closed" ? { mask: "closed" as const } : {}),
     // v9: the mythic stage, core and switches (cosmetic: as sent, within range).
-    ...(Number.isInteger(r.myth) && (r.myth as number) >= 1 && (r.myth as number) <= 3 ? { myth: r.myth as number } : {}),
+    ...(Number.isInteger(r.myth) && (r.myth as number) >= 1 && (r.myth as number) <= 5 ? { myth: r.myth as number } : {}),
     ...(Number.isInteger(r.core) && (r.core as number) >= 0 && (r.core as number) <= 3 ? { core: r.core as number } : {}),
     ...(Number.isInteger(r.mythOff) && (r.mythOff as number) > 0 && (r.mythOff as number) < 8 ? { mythOff: r.mythOff as number } : {}),
   };
@@ -471,6 +473,8 @@ export function ownedOnly(look: Look, owned: ReadonlySet<string>): Look {
   const d = DESIGN_BY_ID[look.design];
   return {
     ...look,
+    // the warrior (ÀṢẸ) is bought in the Store (shop/mythic.ts ASHE_PRODUCT); without her, the Black Spider
+    body: look.body === "f" && !owned.has(ASHE_PRODUCT) ? "m" : look.body,
     hoodie: hc?.product && !owned.has(hc.product) ? GREEN : look.hoodie,
     design: d?.product && !owned.has(d.product) ? "plain" : look.design,
     outfit: o?.product && !owned.has(o.product) ? "street" : look.outfit,
@@ -480,7 +484,8 @@ export function ownedOnly(look: Look, owned: ReadonlySet<string>): Look {
 
 /** A believable stranger (CPU players, crowds). Never a shop item. */
 export function randomLook(rng: Rng): Look {
-  const body: Body = rng.next() < 0.5 ? "f" : "m";
+  // (1 Dec 2026: most strangers are the Black Spider, everyone's operator; some have bought ÀṢẸ)
+  const body: Body = rng.next() < 0.3 ? "f" : "m";
   const outfits = FREE_OUTFITS.filter((o) => o.id !== "hero" && (!o.fits || o.fits === body || rng.next() < 0.15));
   const hairs: HairId[] = body === "f" ? ["afro", "bun", "ponytail", "braids", "locs", "lowcut"] : ["lowcut", "fade", "locs", "bald", "afro", "lowcut"];
   const extras: ExtraId[] = [];
@@ -504,7 +509,7 @@ export function randomLook(rng: Rng): Look {
   });
   // v9: a stranger is a mythic operator too, at any stage, in any core (drawn last: the rest stays as it was).
   const m = rng.next();
-  return { ...look, myth: m < 0.45 ? 1 : m < 0.8 ? 2 : 3, core: Math.floor(rng.next() * 4) };
+  return { ...look, myth: m < 0.3 ? 1 : m < 0.55 ? 2 : m < 0.75 ? 3 : m < 0.9 ? 4 : 5, core: Math.floor(rng.next() * 4) };
 }
 
 /** The same person in the match uniform: own body, skin, hair and height; no accessories. */

@@ -31,6 +31,7 @@ import type { FriendState } from "../social/friends";
 import type { Look } from "../world/human/wardrobe";
 import { awardTitle, awardsBody, emblem } from "./awards";
 import { KIT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
+import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
 import { getLang, t, translateTree } from "./i18n";
@@ -297,8 +298,17 @@ type RangeKey = "sensH" | "sensV" | "stickOpacity" | "sens" | "master" | "musicV
 
 export interface StoreState {
   tab: "boosts" | "cosmetics" | "operator";
-  /** 1 Dec 2026: the operator's kit (shop/kit.ts): what's had, what's worn, the one tried on, the slot shown. */
-  kit?: { had: readonly string[]; worn: Readonly<Record<KitSlot, string>>; trying: string; slot: KitSlot };
+  /**
+   * 1 Dec 2026: the operator's kit (shop/kit.ts): what's had, what's worn, the one tried on, the chip shown; and the
+   * operators (`op`): the body shown, ÀṢẸ's evolution and core, your level, whether you own her, can buy, are paying.
+   */
+  kit?: {
+    had: readonly string[];
+    worn: Readonly<Record<KitSlot, string>>;
+    trying: string;
+    slot: KitSlot | "op";
+    op?: { body: "m" | "f"; myth: number; core: number; level: number; ashe: boolean; canBuy: boolean; busy: string | null };
+  };
   owned: ReadonlySet<string>;
   badge: boolean;
   busy: string | null;
@@ -759,27 +769,75 @@ export class Screens {
   }
 
   /**
-   * 1 Dec 2026: the warrior's kit, by slot (the Store's Operator tab and Customize). Tap a tile to try it on (you
-   * stand in it beside the panel); CP items are bought, rank items are earned (locked until the rank, then yours for
-   * good), defaults are free.
+   * 1 Dec 2026: the operator and the kit, by chip (the Store's Operator tab and Customize). "Operator": the Black
+   * Spider (everyone's) and ÀṢẸ (bought in the Store), her five evolutions and four cores (earned by playing). The
+   * kit's slots: tap a tile to try it on (you stand in it beside the panel); CP items are bought with CP, Store items
+   * with naira, rank items are earned (locked until the rank, then yours for good), defaults are free.
    */
   private kitPanel(kit: StoreState["kit"], cp: number): string {
-      const k = kit ?? { had: [], worn: { hair: "dread", face: "bare", back: "spear", skin: "jaguar", flair: "plain" }, trying: "", slot: "hair" as KitSlot };
-      const SLOT_NAME: Record<KitSlot, string> = { hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames" };
-      const slots = `<div class="kit-slots">${KIT_SLOTS.map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
+      const k = kit ?? { had: [], worn: { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain" }, trying: "", slot: "op" as const };
+      const SLOT_NAME: Record<KitSlot | "op", string> = { op: "Operator", hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames" };
+      const slots = `<div class="kit-slots">${(["op", ...KIT_SLOTS] as const).map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
+      if (k.slot === "op") return slots + this.operatorPanel(k.op);
+      const op = k.op;
       const tile = (d: KitItem) => {
         const has = k.had.includes(d.id), worn = k.worn[d.slot] === d.id, trying = k.trying === d.id;
+        const product = d.product ? PRODUCT_BY_ID[d.product] : undefined;
         const action = has
           ? `<button class="btn ${worn ? "secondary on" : "primary"}" style="height:32px;width:100%" data-act="kit-wear" data-id="${d.id}" ${worn ? "disabled" : ""}>${worn ? esc(t("Equipped")) : esc(t("Equip"))}</button>`
-          : d.cp
-            ? `<button class="btn primary" style="height:32px;width:100%" data-act="kit-buy" data-id="${d.id}" ${cp < d.cp ? "disabled" : ""}>${d.cp.toLocaleString()} CP</button>`
-            : `<span class="kit-lock">${icon("lock", "", 14)} ${esc(t("Reach"))} ${esc(rankName(d.rank ?? ""))}</span>`;
+          : product
+            ? op?.canBuy
+              ? `<button class="btn primary" style="height:32px;width:100%" data-act="buy" data-id="${product.id}" ${op.busy ? "disabled" : ""}>${op.busy === product.id ? esc(t("Paying")) : naira(product.price)}</button>`
+              : `<span class="kit-lock">${naira(product.price)} · ${esc(t("in Lagos Life"))}</span>`
+            : d.cp
+              ? `<button class="btn primary" style="height:32px;width:100%" data-act="kit-buy" data-id="${d.id}" ${cp < d.cp ? "disabled" : ""}>${d.cp.toLocaleString()} CP</button>`
+              : `<span class="kit-lock">${icon("lock", "", 14)} ${esc(t("Reach"))} ${esc(rankName(d.rank ?? ""))}</span>`;
         return `<div class="tile kit-tile r-${d.rarity}${trying ? " on" : ""}${has ? "" : " locked"}" style="--rc:${RARITY_COLOUR[d.rarity]}">
           <button data-act="kit-try" data-id="${d.id}" class="kit-try" aria-label="${esc(t("Try on"))} ${esc(d.name)}">
-            <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
+            <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : d.product ? ` · ${esc(t("Store"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
           </button>${action}</div>`;
       };
-    return `${slots}<div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
+    // (the Black Spider wears his own hood and mask: hair and masks are ÀṢẸ's)
+    const note = op?.body === "m" && (k.slot === "hair" || k.slot === "face") ? `<p class="note">${esc(t("The Black Spider wears his own hood and mask: hair and masks show on ÀṢẸ."))}</p>` : "";
+    return `${slots}${note}<div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
+  }
+
+  /** The operators (the Black Spider, ÀṢẸ) and, for ÀṢẸ, her evolution and cores (shop/mythic.ts). */
+  private operatorPanel(op: NonNullable<StoreState["kit"]>["op"]): string {
+    if (!op) return "";
+    const ashe = PRODUCT_BY_ID[ASHE_PRODUCT];
+    const spiderTile = `<div class="tile kit-tile r-epic${op.body === "m" ? " on" : ""}" style="--rc:${RARITY_COLOUR.epic}">
+        <button data-act="look" data-key="body" data-val="m" class="kit-try" aria-label="${esc(t("Try on"))} Black Spider">
+          <span class="kit-rarity">${esc(t("epic")).toUpperCase()} · ${esc(t("Free"))}</span><span class="t">Black Spider</span><span class="s">${esc(t("Everyone's operator: hooded, masked, a red spider on his chest. Every colourway recolours his red."))}</span>
+        </button>${op.body === "m" ? `<button class="btn secondary on" style="height:32px;width:100%" disabled>${esc(t("Equipped"))}</button>` : `<button class="btn primary" style="height:32px;width:100%" data-act="look" data-key="body" data-val="m">${esc(t("Equip"))}</button>`}</div>`;
+    const asheAction = op.ashe
+      ? op.body === "f"
+        ? `<button class="btn secondary on" style="height:32px;width:100%" disabled>${esc(t("Equipped"))}</button>`
+        : `<button class="btn primary" style="height:32px;width:100%" data-act="look" data-key="body" data-val="f">${esc(t("Equip"))}</button>`
+      : op.canBuy
+        ? `<button class="btn primary" style="height:32px;width:100%" data-act="buy" data-id="${ASHE_PRODUCT}" ${op.busy ? "disabled" : ""}>${op.busy === ASHE_PRODUCT ? esc(t("Paying")) : naira(ashe.price)}</button>`
+        : `<span class="kit-lock">${naira(ashe.price)} · ${esc(t("in Lagos Life"))}</span>`;
+    const asheTile = `<div class="tile kit-tile r-mythic${op.body === "f" ? " on" : ""}${op.ashe ? "" : " locked"}" style="--rc:${RARITY_COLOUR.mythic}">
+        <button data-act="look" data-key="body" data-val="f" data-locked="${ASHE_PRODUCT}" class="kit-try" aria-label="${esc(t("Try on"))} ÀṢẸ">
+          <span class="kit-rarity">${esc(t("mythic")).toUpperCase()} · ${esc(t("Store"))}</span><span class="t">ÀṢẸ, the Last Agojie</span><span class="s">${esc(t(ashe.blurb))}</span>
+        </button>${asheAction}</div>`;
+    let evo = "";
+    if (op.body === "f") {
+      const lock = op.ashe ? "" : ` data-locked="${ASHE_PRODUCT}"`;
+      evo = `<h3 class="kit-h">${esc(t("Evolution"))}</h3><div class="evo-row">${MYTHIC_STAGES.map((st) => {
+        const open = op.level >= st.level;
+        return `<button class="evo ${op.myth === st.stage ? "on" : ""}${open ? "" : " locked"}" data-act="look" data-key="myth" data-val="${st.stage}" data-level="${st.level}"${lock} title="${esc(t(st.blurb))}">
+            <b>${st.stage}</b><span>${esc(t(st.name))}</span><small>${open ? esc(t("Open")) : `${icon("lock", "", 11)} ${esc(t("Level"))} ${st.level}`}</small></button>`;
+      }).join("")}</div>
+      <p class="note">${esc(t(MYTHIC_STAGES[Math.max(0, op.myth - 1)].blurb))}</p>
+      <h3 class="kit-h">${esc(t("Cores"))}</h3><div class="core-row">${MYTHIC_CORES.map((c, i) => {
+        const open = op.level >= c.level;
+        return `<button class="core ${op.core === i ? "on" : ""}${open ? "" : " locked"}" style="--cc:${c.hex}" data-act="look" data-key="core" data-val="${i}" data-level="${c.level}"${lock} title="${esc(c.orisha)}">
+            <i></i><span>${esc(c.name)}</span><small>${open ? esc(t(c.orisha)) : `${icon("lock", "", 11)} ${esc(t("Level"))} ${c.level}`}</small></button>`;
+      }).join("")}</div>
+      <p class="note">${esc(t("Evolutions and cores are looks, earned by playing. Every operator has the same abilities."))}</p>`;
+    }
+    return `<div class="grid wide">${spiderTile}${asheTile}</div>${evo}`;
   }
 
   /** Character editor: the operator's kit (shop/kit.ts) and the body's height. */
@@ -1527,7 +1585,7 @@ export class Screens {
             ? `<span style="display:flex;gap:6px"><button class="btn secondary" style="height:30px" data-act="reset-no">Cancel</button><button class="btn primary" style="height:30px" data-act="reset-yes">Reset</button></span>`
             : `<button class="btn secondary" style="height:30px" data-act="reset">Reset</button>`
         }</div>
-        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operator: “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Kit (CC BY 4.0, Sketchfab): pervertex (braid), keyt283d (cuff), continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Everything else: LOOTLINE.</small></span></div>`;
+        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: “Black Spider Warrior” (supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Everything else: LOOTLINE.</small></span></div>`;
     }
     this.sheet("settings", "Settings", body, { tabs, side: "wide", back: from === "pause" ? "pause-menu" : "back" });
   }

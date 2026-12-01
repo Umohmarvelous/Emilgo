@@ -170,6 +170,15 @@ console.log("\nthe operator's kit (1 Dec 2026, shop/kit.ts):");
   check(allowedLook(toWireLook(cleanLook({}), false, "", "...."), new Set(), 0).fg === undefined, "the plain kit sends nothing");
   check(rewardsBetween(0, divisionStart(divisionIndex("pro-2"))).map((k) => k.id).join() === "frame_bronze,iron_spear,night", "climbing from Rookie I to Pro II presents its three rewards, in order");
   check(cleanBought(["afro", "afro", "war_axe", 5, "nope"]).join() === "afro", "a saved list keeps bought CP items once (a rank item is never bought)");
+  // 1 Dec 2026, evening: the Store's operator and colourways, and the retired hoodies' buyers
+  check(wornAllowed("...obsidian.", 0) === "....", "a Store colourway without its purchase: stripped by the server");
+  check(wornAllowed("...obsidian.", 0, new Set(["way_obsidian"])) === "...obsidian.", "with it (the ticket's purchases), it shows");
+  check(wornAllowed("...royal.", 0, new Set(["outfit_gold"])) === "...royal.", "whoever bought the Gold hoodie keeps Royal Gold, at any rank");
+  check(wornAllowed("...royal.", 0) === "....", "nobody else has it below Grandmaster II");
+  check(allowedLook({ g: "f" }, new Set(), 0).g === "m", "ÀṢẸ without her purchase: the server sends the Black Spider");
+  check(allowedLook({ g: "f" }, new Set(["op_ashe"]), 0).g === "f", "with it, ÀṢẸ");
+  check(allowedLook({ g: "f", my: 5, co: 3 }, new Set(["op_ashe"]), 0).my === 5, "her fifth evolution travels (checked for range)");
+  check(cleanLook({}).body === "m", "everyone starts as the Black Spider");
 }
 
 const GAME = process.env.GAME;
