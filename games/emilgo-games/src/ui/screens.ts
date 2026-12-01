@@ -28,13 +28,11 @@ import { LOOK_PRESETS, type Settings } from "../settings";
 import { BOOSTS, BOOST_BY_ID, BOOST_ROUNDS, BOOST_SLOTS, type Boost, type BoostId } from "../shop/boosts";
 import { PRODUCTS, PRODUCT_BY_ID } from "../shop/catalog";
 import type { FriendState } from "../social/friends";
-import { HOODIE_COLORS, HOODIE_DESIGNS, type HoodieDesign, type Look } from "../world/human/wardrobe";
-import { MYTHIC_CORES, MYTHIC_STAGES, mythicUnlocked } from "../world/human";
+import type { Look } from "../world/human/wardrobe";
 import { awardTitle, awardsBody, emblem } from "./awards";
 import { KIT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
-import { divisionIndex } from "../content/validate";
 import { getLang, t, translateTree } from "./i18n";
 import { icon } from "./icons";
 
@@ -760,77 +758,45 @@ export class Screens {
     );
   }
 
-  /** Character editor: the hoodie (colour and design: the only clothes there are) and the body. Paid ones show their price and a lock. */
-  customize(look: Look, tab: string, owned: ReadonlySet<string>, canBuy: boolean, rankK = 0, level = 1): void {
+  /**
+   * 1 Dec 2026: the warrior's kit, by slot (the Store's Operator tab and Customize). Tap a tile to try it on (you
+   * stand in it beside the panel); CP items are bought, rank items are earned (locked until the rank, then yours for
+   * good), defaults are free.
+   */
+  private kitPanel(kit: StoreState["kit"], cp: number): string {
+      const k = kit ?? { had: [], worn: { hair: "dread", face: "bare", back: "spear", skin: "jaguar", flair: "plain" }, trying: "", slot: "hair" as KitSlot };
+      const SLOT_NAME: Record<KitSlot, string> = { hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames" };
+      const slots = `<div class="kit-slots">${KIT_SLOTS.map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
+      const tile = (d: KitItem) => {
+        const has = k.had.includes(d.id), worn = k.worn[d.slot] === d.id, trying = k.trying === d.id;
+        const action = has
+          ? `<button class="btn ${worn ? "secondary on" : "primary"}" style="height:32px;width:100%" data-act="kit-wear" data-id="${d.id}" ${worn ? "disabled" : ""}>${worn ? esc(t("Equipped")) : esc(t("Equip"))}</button>`
+          : d.cp
+            ? `<button class="btn primary" style="height:32px;width:100%" data-act="kit-buy" data-id="${d.id}" ${cp < d.cp ? "disabled" : ""}>${d.cp.toLocaleString()} CP</button>`
+            : `<span class="kit-lock">${icon("lock", "", 14)} ${esc(t("Reach"))} ${esc(rankName(d.rank ?? ""))}</span>`;
+        return `<div class="tile kit-tile r-${d.rarity}${trying ? " on" : ""}${has ? "" : " locked"}" style="--rc:${RARITY_COLOUR[d.rarity]}">
+          <button data-act="kit-try" data-id="${d.id}" class="kit-try" aria-label="${esc(t("Try on"))} ${esc(d.name)}">
+            <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
+          </button>${action}</div>`;
+      };
+    return `${slots}<div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
+  }
+
+  /** Character editor: the operator's kit (shop/kit.ts) and the body's height. */
+  customize(look: Look, tab: string, kit?: StoreState["kit"], cp = 0): void {
+    // 1 Dec 2026: the warrior wears her kit: the old suit's colours and the mythic armour are gone with the old operator.
     const tabs = [
-      ["mythic", "Mythic"],
-      ["hoodie", "Suit"],
+      ["operator", "Operator"],
       ["body", "Body"],
     ]
       .map(([id, label]) => `<button class="tab ${tab === id ? "on" : ""}" data-act="ctab" data-tab="${id}">${label}</button>`)
       .join("");
     let body = "";
-    const lock = (product: string | undefined) => !!product && !owned.has(product);
-    const price = (product: string | undefined, locked: boolean) => (product && locked ? `<span class="price num">${naira(PRODUCT_BY_ID[product].price)}</span>` : "");
-    if (tab === "mythic") {
-      // v9 (the owner: "Skins are not static; they are upgradable ... Multi-stage appearance evolution ... Toggleable
-      // animated details and unlockable color palettes"): the stages your level opens, the cores, the switches.
-      const top = mythicUnlocked(level);
-      const stage = Math.min(look.myth ?? top, top);
-      const stages = MYTHIC_STAGES.map((st) => {
-        const locked = level < st.level;
-        const on = !locked && (look.myth ?? top) === st.stage;
-        return `<button class="tile ${on || (!locked && stage === st.stage && look.myth === undefined) ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="myth" data-val="${st.stage}" ${locked ? `data-level="${st.level}"` : ""}>
-          ${locked ? `<span class="lock">${icon("lock", "", 14)}</span>` : ""}<span class="t">${esc(t(`Stage ${st.stage}`))}</span><span class="s">${esc(t(st.name))}</span>${locked ? `<span class="s">${esc(t("Level"))} ${st.level}</span>` : ""}
-        </button>`;
-      }).join("");
-      const cores = MYTHIC_CORES.map((c, i) => {
-        const locked = level < c.level;
-        return `<button class="chip-col ${(look.core ?? 0) === i ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="core" data-val="${i}" ${locked ? `data-level="${c.level}"` : ""} aria-label="${esc(t(c.name))}" style="background:radial-gradient(circle at 50% 45%, #fff 0 8%, ${c.hex} 30%, #111 78%)">${locked ? icon("lock", "", 12) : ""}</button>`;
-      }).join("");
-      const coreName = MYTHIC_CORES[look.core ?? 0]?.name ?? MYTHIC_CORES[0].name;
-      const switches = [
-        [1, "Energy veins", 2],
-        [2, "Cape", 3],
-        [4, "Dark flames", 3],
-      ] as const;
-      const sw = switches
-        .map(([bit, name, need]) => {
-          const locked = stage < need;
-          const off = ((look.mythOff ?? 0) & bit) !== 0;
-          return `<button class="tile ${!off && !locked ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="mythOff" data-val="${bit}" ${locked ? `data-level="${MYTHIC_STAGES[need - 1].level}"` : ""}>
-            ${locked ? `<span class="lock">${icon("lock", "", 14)}</span>` : ""}<span class="t">${esc(t(name))}</span><span class="s">${esc(t(locked ? `Stage ${need}` : off ? "Off" : "On"))}</span>
-          </button>`;
-        })
-        .join("");
-      body = `<div class="label" style="margin-bottom:8px">${t("Evolution")} · ${t("Level")} ${level}</div><div class="grid" style="grid-template-columns:1fr 1fr 1fr">${stages}</div>
-        <div class="label" style="margin:14px 0 8px">${t("Core")} · ${esc(t(coreName))}</div><div class="col-row">${cores}</div>
-        <div class="label" style="margin:14px 0 8px">${t("Details")}</div><div class="grid" style="grid-template-columns:1fr 1fr 1fr">${sw}</div>
-        <p class="note" style="margin-top:10px">${t("Your operator evolves as you level up. Locked stages and cores can be tried on.")}</p>`;
+    if (tab !== "body") {
+      body = this.kitPanel(kit, cp);
     } else if (tab === "body") {
       body = `<div class="row-set" style="margin-top:12px"><span class="lbl"><b>Height</b><small>A little taller or shorter</small></span>
           <input class="slider" type="range" min="95" max="105" step="1" value="${Math.round(look.height * 100)}" data-act="look-range" data-key="height" aria-label="Height" /></div>`;
-    } else {
-      const main = HOODIE_COLORS[look.hoodie]?.hex ?? HOODIE_COLORS[0].hex;
-      const alt = contrastOf(main);
-      // v5: the suit's colour and pattern (what you see on the model beside this panel, as you tap).
-      const colours = HOODIE_COLORS.map((c, i) => {
-        const locked = lock(c.product);
-        const fill = c.satin ? `linear-gradient(135deg, ${c.hex} 20%, rgba(255,255,255,.55) 50%, ${c.hex} 80%), ${c.hex}` : c.hex;
-        return `<button class="chip-col ${look.hoodie === i ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="hoodie" data-val="${i}" ${locked ? `data-locked="${c.product}"` : ""} aria-label="${esc(c.name)}" style="background:${fill}">${locked ? icon("lock", "", 12) : ""}</button>`;
-      }).join("");
-      const designs = HOODIE_DESIGNS.map((d) => {
-        const rankLocked = !!d.rank && rankK < divisionIndex(d.rank);
-        const locked = lock(d.product) || rankLocked;
-        return `<button class="tile ${look.design === d.id ? "on" : ""} ${locked ? "locked" : ""}" data-act="look" data-key="design" data-val="${d.id}" ${lock(d.product) ? `data-locked="${d.product}"` : rankLocked ? `data-rank="${d.rank}"` : ""}>
-          ${locked ? `<span class="lock">${icon("lock", "", 14)}</span>` : ""}<span class="swatch" style="background:${designSwatch(d.id, main, alt)}"></span><span class="t">${esc(d.name)}</span>${price(d.product, locked)}
-        </button>`;
-      }).join("");
-      const current = HOODIE_COLORS[look.hoodie]?.name ?? "";
-      // (v9: no face cover any more: the mythic operator's face is its faceplate, under the hood.)
-      body = `<div class="label" style="margin-bottom:8px">${t("Suit colour")} · ${esc(current)}</div><div class="col-row">${colours}</div>
-        <div class="label" style="margin:14px 0 8px">${t("Suit design")}</div><div class="grid wide">${designs}</div>
-        ${canBuy ? "" : `<p class="note" style="margin-top:10px">${t("Locked colours and designs can be tried on. Tap one to see it.")}</p>`}`;
     }
     this.sheet("customize", "Customize", body, {
       tabs,
@@ -935,26 +901,8 @@ export class Screens {
     const tabs = `<button class="tab ${st.tab === "operator" ? "on" : ""}" data-act="store-tab" data-tab="operator">Operator</button><button class="tab ${st.tab === "boosts" ? "on" : ""}" data-act="store-tab" data-tab="boosts">Boosts · CP</button><button class="tab ${st.tab === "cosmetics" ? "on" : ""}" data-act="store-tab" data-tab="cosmetics">Cosmetics</button>`;
     let body: string;
     if (st.tab === "operator") {
-      // 1 Dec 2026: the warrior's kit. Tap a tile to try it on (you stand in it beside the Store); CP items are
-      // bought, rank items are earned (locked until the rank, then yours for good), defaults are free.
-      const k = st.kit ?? { had: [], worn: { hair: "dread", face: "bare", back: "spear", skin: "jaguar", flair: "plain" }, trying: "", slot: "hair" as KitSlot };
-      const SLOT_NAME: Record<KitSlot, string> = { hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames" };
-      const slots = `<div class="kit-slots">${KIT_SLOTS.map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
-      const tile = (d: KitItem) => {
-        const has = k.had.includes(d.id), worn = k.worn[d.slot] === d.id, trying = k.trying === d.id;
-        const action = has
-          ? `<button class="btn ${worn ? "secondary on" : "primary"}" style="height:32px;width:100%" data-act="kit-wear" data-id="${d.id}" ${worn ? "disabled" : ""}>${worn ? esc(t("Equipped")) : esc(t("Equip"))}</button>`
-          : d.cp
-            ? `<button class="btn primary" style="height:32px;width:100%" data-act="kit-buy" data-id="${d.id}" ${st.cp < d.cp ? "disabled" : ""}>${d.cp.toLocaleString()} CP</button>`
-            : `<span class="kit-lock">${icon("lock", "", 14)} ${esc(t("Reach"))} ${esc(rankName(d.rank ?? ""))}</span>`;
-        return `<div class="tile kit-tile r-${d.rarity}${trying ? " on" : ""}${has ? "" : " locked"}" style="--rc:${RARITY_COLOUR[d.rarity]}">
-          <button data-act="kit-try" data-id="${d.id}" class="kit-try" aria-label="${esc(t("Try on"))} ${esc(d.name)}">
-            <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
-          </button>${action}</div>`;
-      };
       body = `<div class="cp-bar glass"><span class="label">Your CP</span><b class="num">${st.cp.toLocaleString()}</b><span class="small grow">${esc(t("CP is earned only by playing. Rank rewards unlock as you climb, and stay yours."))}</span></div>
-        ${slots}
-        <div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
+        ${this.kitPanel(st.kit, st.cp)}`;
     } else if (st.tab === "boosts") {
       const on = new Set(st.boostsOn);
       const tile = (b: Boost) => {
@@ -1884,51 +1832,5 @@ function ago(at: number): string {
   return `${Math.round(h / 24)} d ago`;
 }
 
-/** Trim that stands out against a hoodie colour (as the painter picks it). */
-function contrastOf(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  const l = 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
-  return l > 140 ? "#1d1d20" : "#ece9e2";
-}
-
-/** A little picture of a design in the chosen colour. */
-function designSwatch(id: HoodieDesign, main: string, alt: string): string {
-  switch (id) {
-    case "twotone":
-      return `linear-gradient(180deg, ${alt} 0 22%, ${main} 22% 78%, ${alt} 78%)`;
-    case "stripe":
-      return `linear-gradient(180deg, ${main} 0 34%, ${alt} 34% 48%, #0a8a4a 48% 54%, ${main} 54%)`;
-    case "ankara":
-      return `radial-gradient(circle at 30% 72%, #e85d04 0 14%, #ffba08 15% 22%, transparent 23%), radial-gradient(circle at 70% 72%, #0f4c5c 0 14%, #ffba08 15% 22%, transparent 23%), ${main}`;
-    case "block":
-      return `linear-gradient(180deg, ${main} 0 52%, ${alt} 52%)`;
-    case "tracksuit":
-      return `linear-gradient(90deg, ${main} 0 40%, #efeee9 40% 46%, ${main} 46% 54%, #efeee9 54% 60%, ${main} 60%)`;
-    case "adire":
-      return `radial-gradient(circle, rgba(200,215,240,0.6) 0 18%, transparent 20%) 0 0 / 10px 10px, #1f2f5c`;
-    case "bomber":
-      return `linear-gradient(90deg, #4b5530 0 48%, #c46a1c 48% 52%, #4b5530 52%)`;
-    case "tactical":
-      return `linear-gradient(180deg, ${main} 0 20%, #25231f 20% 80%, ${main} 80%)`;
-    case "armour":
-      return `linear-gradient(180deg, #3c4045 0 20%, #4a4f55 20% 80%, #3c4045 80%)`;
-    case "asooke":
-      return `repeating-linear-gradient(180deg, #e8dcc0 0 6px, #8a2b2b 6px 8px, #e8dcc0 8px 14px, #2b4a8a 14px 16px)`;
-    case "royal":
-      return `radial-gradient(circle at 50% 40%, #d4a017 0 12%, transparent 14%), #3a1f5c`;
-    case "titan":
-      return `linear-gradient(180deg, #4a4236 0 30%, #d4a017 30% 36%, #5a5040 36%)`;
-    case "woodland":
-      return `radial-gradient(ellipse at 25% 30%, ${alt} 0 22%, transparent 24%), radial-gradient(ellipse at 70% 65%, ${alt} 0 20%, transparent 22%), radial-gradient(ellipse at 60% 20%, ${alt} 0 12%, transparent 14%), ${main}`;
-    case "plates":
-      return `linear-gradient(90deg, ${main} 0 32%, ${alt} 32% 68%, ${main} 68%) 0 20% / 100% 40% no-repeat, ${main}`;
-    case "hex":
-      return `radial-gradient(circle, transparent 0 55%, ${alt} 57% 66%, transparent 68%) 0 0 / 9px 9px, ${main}`;
-    case "multicam":
-      return `radial-gradient(ellipse at 30% 40%, ${alt} 0 18%, transparent 20%), radial-gradient(ellipse at 72% 30%, ${alt} 0 14%, transparent 16%), radial-gradient(ellipse at 55% 75%, rgba(255,255,255,.12) 0 16%, transparent 18%), ${main}`;
-    default:
-      return main;
-  }
-}
 
 

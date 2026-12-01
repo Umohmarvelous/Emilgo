@@ -172,7 +172,7 @@ export class Game {
   private playError: string | null = null;
 
 
-  private customizeTab = "mythic";
+  private customizeTab = "operator";
   private emoteSel: EmoteId | null = null;
   private wheelSlot = -1;
   private settingsTab = "graphics";
@@ -889,9 +889,15 @@ export class Game {
     });
   }
 
+  /** The kit's grid is in the Store and in Customize: redraw whichever is open. */
+  private showKitPanel(): void {
+    if (this.screens.name === "customize") this.showCustomize();
+    else this.showStore();
+  }
+
   private showCustomize(): void {
     this.frame("left-panel");
-    this.screens.customize(this.tryOn ?? this.settings.look, this.customizeTab, this.owned(), !!this.shop, rankOf(this.rankXp).k, levelOf(this.settings.xp).level);
+    this.screens.customize(this.tryOn ?? this.settings.look, this.customizeTab, { had: this.kitHad(), worn: this.myKit(), trying: this.tryKit, slot: this.kitSlot }, this.settings.cp);
   }
 
   private showEmotes(): void {
@@ -1913,7 +1919,7 @@ export class Game {
         this.showCustomize();
         break;
       case "ctab":
-        this.customizeTab = d.tab ?? "mythic";
+        this.customizeTab = d.tab ?? "operator";
         this.showCustomize();
         break;
       case "look":
@@ -2102,14 +2108,14 @@ export class Game {
         break;
       case "kit-slot":
         if ((KIT_SLOTS as readonly string[]).includes(d.slot ?? "")) this.kitSlot = d.slot as KitSlot;
-        this.showStore();
+        this.showKitPanel();
         break;
       case "kit-try": {
         // Anyone can try anything on: you stand in it beside the Store (tap again to take it off).
         const id = d.id ?? "";
         this.tryKit = this.tryKit === id || !KIT_BY_ID[id] ? "" : id;
         this.stageKit();
-        this.showStore();
+        this.showKitPanel();
         break;
       }
       case "kit-buy": {
@@ -2125,12 +2131,12 @@ export class Game {
         st.kitBought = [...st.kitBought, it.id];
         this.wearKit(it.id);
         this.screens.toast(`${it.name} ${t("is yours")}`);
-        this.showStore();
+        this.showKitPanel();
         break;
       }
       case "kit-wear":
         this.wearKit(d.id ?? "");
-        this.showStore();
+        this.showKitPanel();
         break;
       case "boosts":
         this.storeTab = "boosts";
