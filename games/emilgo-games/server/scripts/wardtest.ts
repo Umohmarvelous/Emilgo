@@ -4,7 +4,7 @@
 //
 //   node server/build-tools.mjs && node server/dist/wardtest.mjs
 
-import { FEATURES, GUN_KINDS, GUNS } from "../../src/config";
+import { FEATURES } from "../../src/config";
 import { BUILTIN_MANIFEST } from "../../src/content/modes";
 import type { Contestant } from "../../src/game/core/body";
 import { Match, settingsOf, type MatchSettings } from "../../src/game/core/match";
