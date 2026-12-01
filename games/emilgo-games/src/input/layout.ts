@@ -35,7 +35,10 @@ export type CtlId =
   | "fist" | "slap" | "push" | "grab" | "brace" | "emote" | "quick" | "chat"
   | "interact" | "weapon"
   // v10 (row 8): the item bar's Glyph Shield and two quick slots (your best heal, your best boost).
-  | "ward" | "portal" | "quick1" | "quick2";
+  | "ward" | "portal" | "quick1" | "quick2"
+  // 1 Dec 2026: the mythic abilities (game/modules/abilities.ts): Ògún's Judgement, Leopard Step, Drums of War,
+  // Ancestral Ward.
+  | "ult" | "step" | "drum" | "award";
 
 export interface CtlSpot {
   /** Centre, share of the game area (0..1). */
@@ -76,6 +79,10 @@ export const CTLS: readonly CtlDef[] = [
   { id: "portal", name: "Glyph Portal", icon: "portal", round: false, w: TILE, h: TILE },
   { id: "quick1", name: "Quick slot: heal", icon: "c-pack", round: false, w: TILE, h: TILE },
   { id: "quick2", name: "Quick slot: boost", icon: "c-pack", round: false, w: TILE, h: TILE },
+  { id: "ult", name: "Ògún's Judgement (ultimate)", icon: "bolt", round: true, w: 62, h: 62 },
+  { id: "step", name: "Leopard Step", icon: "sprint", round: true, w: 48, h: 48 },
+  { id: "drum", name: "Drums of War", icon: "sound", round: true, w: 48, h: 48 },
+  { id: "award", name: "Ancestral Ward", icon: "shield", round: true, w: 48, h: 48 },
   { id: "radio", name: "Radio", icon: "radio", round: false, w: BW, h: BH },
   { id: "fist", name: "Fist", icon: "fist", round: false, w: BW, h: BH },
   { id: "slap", name: "Slap", icon: "slap", round: false, w: BW, h: BH },
@@ -161,6 +168,14 @@ function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DE
     at("interact", w / 2, rowY[1] - BH / 2 - 34);
     at("jump", w - E - 37 - 10, fireY - 37 - 14 - 27);
     at("crouch", w - E - 37 - 37 - 14 - 27, fireY + 18);
+  }
+  // 1 Dec 2026: the abilities, near FIRE until placeClusters finds their places round it.
+  {
+    const fx = out.fire.x * w, fy = out.fire.y * h;
+    at("ult", fx - 100, fy - 70);
+    at("step", fx - 150, fy - 10);
+    at("drum", fx - 160, fy - 70);
+    at("award", fx - 130, fy - 125);
   }
   // v8 (B7, the owner: "place new control elements neatly on the sides of the screen without cluttering the view",
   // COD Mobile's): the action boxes in two arcs round FIRE, from its left going up (aim sits above it, so the arcs
@@ -316,6 +331,34 @@ export function placeClusters(roots: readonly ParentNode[], json: string): void 
   const crouch = ring.find((p) => clear(p, [jump])) ?? { x: fire.x - sx0 * R0, y: fire.y };
   set("jump", jump.x, jump.y);
   set("crouch", crouch.x, crouch.y);
+  // 1 Dec 2026: the abilities (CODM's operator skill by FIRE): the ultimate on the same ring, the next place clear of
+  // jump and crouch; Leopard Step, Drums of War and the Ward on a ring outside it, from up over towards the middle.
+  const abl: { x: number; y: number }[] = [jump, crouch];
+  {
+    const free = (p: { x: number; y: number }, r: number) =>
+      p.x - r - E >= 0 && p.x + r + E <= g.w && p.y - r >= E + 40 && p.y + r <= rowTop - GAP &&
+      (!ads || Math.hypot(p.x - ads.x, p.y - ads.y) > ads.w / 2 + r + 6) &&
+      Math.hypot(p.x - fire.x, p.y - fire.y) > fr0 + r + 6 &&
+      !(Math.abs(p.x - g.w / 2) < 112 + r && Math.abs(p.y - g.h / 2) < 46 + r) &&
+      abl.every((o) => Math.hypot(p.x - o.x, p.y - o.y) > 27 + r + 6);
+    const ult = ring.find((p) => free(p, 31)) ?? null;
+    if (ult) {
+      set("ult", ult.x, ult.y);
+      abl.push(ult);
+    }
+    const R1 = R0 + 62;
+    const outer: { x: number; y: number }[] = [];
+    for (let deg = 100; deg <= 220; deg += 6) {
+      const a = (deg * Math.PI) / 180;
+      outer.push({ x: fire.x - sx0 * Math.cos(a) * R1, y: fire.y - Math.sin(a) * R1 });
+    }
+    for (const id of ["step", "drum", "award"] as const) {
+      const p = outer.find((q) => free(q, 24));
+      if (!p) break;
+      set(id, p.x, p.y);
+      abl.push(p);
+    }
+  }
   // Sprint: above the move stick (its home: the stick's own box if it's drawn, else the corner).
   {
     const se = document.querySelector<HTMLElement>(".stick:not(.pad)");
@@ -342,7 +385,7 @@ export function placeClusters(roots: readonly ParentNode[], json: string): void 
     const a = (deg * Math.PI) / 180;
     cands.push([fire.x + sx * Math.cos(a) * R, fire.y - Math.sin(a) * R]);
   }
-  const taken: { x: number; y: number }[] = [jump, crouch];
+  const taken: { x: number; y: number }[] = [...abl];
   const ok = (x: number, y: number) =>
     x - BW / 2 >= E && x + BW / 2 <= g.w - E && y - BH / 2 >= E + 40 && y + BH / 2 <= rowTop - GAP &&
     (!ads || Math.hypot(x - ads.x, y - ads.y) > ads.w / 2 + 32) &&

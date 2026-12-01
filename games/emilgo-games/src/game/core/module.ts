@@ -11,6 +11,7 @@ import type { AttackKind, VehicleKind } from "../../config";
 import type { ItemId } from "../../content/items";
 import type { ModuleId } from "../../content/modes";
 import type { GadgetKind } from "../modules/gadgets";
+import type { AbilityKind } from "../modules/abilities";
 import type { PropId, SwingKind } from "../modules/melee";
 import type { Phase } from "../phases";
 import type { Cause, Contestant } from "./body";
@@ -104,6 +105,11 @@ export type MatchEvent =
   | { type: "gadget"; kind: GadgetKind; n: number; id: string | null; x: number; z: number; h: number; hd?: number; look?: number }
   /** A Talking Drum: who it showed to whom (tg null: nobody near), until when. */
   | { type: "reveal"; id: string; tg: string | null; until: number; all?: boolean }
+  /**
+   * 1 Dec 2026: a mythic ability (modules/abilities.ts): used by `id` where they stood (a step: the way it goes; the
+   * ultimate: where the spear lands, striking at `at`), the strike, the shell, an Ancestor's Mark (x, z: the killer).
+   */
+  | { type: "abl"; id: string; ab: AbilityKind; x: number; z: number; h: number; dx?: number; dz?: number; at?: number }
   /** Aso-ebi: the squad someone now wears (−1: their own again). */
   | { type: "disguise"; id: string; squad: number; until: number }
   // ── Chase & Reverse (Phase 6, tag.ts) ──

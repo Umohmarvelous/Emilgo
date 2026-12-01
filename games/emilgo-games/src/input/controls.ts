@@ -1285,6 +1285,12 @@ export class Controls {
     else if (k === "b") this.onPack?.();
     // v10 (row 3): H raises the Glyph Shield (the backpack's reserved action).
     else if (k === "h") this.onSlot?.(15, false);
+    // 1 Dec 2026: the mythic abilities (game/modules/abilities.ts codes): L Leopard Step, I Drums of War, ; the
+    // Ancestral Ward, O Ògún's Judgement.
+    else if (k === "l") this.onSlot?.(12, false);
+    else if (k === "i") this.onSlot?.(11, false);
+    else if (k === ";") this.onSlot?.(10, false);
+    else if (k === "o") this.onSlot?.(13, false);
     // v10 (row 15): U opens a Glyph Portal (the map to pick where).
     else if (k === "u") this.onSlot?.(14, false);
     else if (k === "n" && this.driving) this.onRadio?.();

@@ -467,6 +467,8 @@ export class FfaMode implements GameMode {
     }
     this.play.onInteract = (down) => this.interact(down);
     this.play.onUse = (slot) => (this.packAct = ((++this.packN & 511) << 5) | slot);
+    // 1 Dec 2026: the mythic abilities ride the same word (game/modules/abilities.ts: their own codes).
+    this.play.onAbility = (code) => (this.packAct = ((++this.packN & 511) << 5) | code);
     this.play.onDrop = (slot) => (this.packAct = ((++this.packN & 511) << 5) | 16 | slot);
     // v10 (row 15): a Glyph Portal: the full map opens; the region tapped is where it opens (the server checks it).
     this.play.onPortal = () => {

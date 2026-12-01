@@ -27,6 +27,9 @@ import { t } from "../ui/i18n";
 import type { Crowd } from "./crowd";
 import { Footprints, type Ground } from "./footprints";
 import { Glyphs } from "./glyphs";
+import { AbilityFx } from "./abilityFx";
+import type { AbilitiesModule } from "../game/modules/abilities";
+import type { Contestant } from "../game/core/body";
 import { EdgeVeil } from "./edgeVeil";
 import { EDGE_BAND, type EdgeModule } from "../game/modules/edge";
 import { ItemsView, type ItemsState } from "./items";
@@ -87,6 +90,8 @@ export class MatchScene {
   readonly pickFx: PickupFx;
   /** v10 (row 2): the glyph reveals and the guide arrows. */
   readonly glyphs: Glyphs;
+  /** 1 Dec 2026: the mythic abilities on screen (the spear in flight, the bolt). */
+  readonly abl: AbilityFx;
   /** v10 (row 15): the dust-snap: bodies out crumble once fallen; who's waiting for it (index → seconds left). */
   private readonly dust: DustSnap;
   private readonly snaps = new Map<number, number>();
@@ -111,6 +116,7 @@ export class MatchScene {
     this.prints = new Footprints(o.ground);
     this.pickFx = new PickupFx(o.tier);
     this.glyphs = new Glyphs(o.tier, o.groundAt);
+    this.abl = new AbilityFx(this.glyphs);
     this.dust = new DustSnap(o.tier);
     // v8 (B6): the orbit's absorption pose, once the scoop is done (standing still only: a running body keeps its
     // stride); the fire skin through the suit's cracks.
@@ -120,7 +126,7 @@ export class MatchScene {
     };
     this.pickFx.onSkin = (who, a, rgb, time) => o.crowd.setFx(who, 0, 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, a, time);
     // v5: no footprints (the owner: "remove foot prints that traces any player"). `prints` stays for its callers' wipes.
-    this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group, this.glyphs.group, this.dust.points);
+    this.group.add(this.laser.group, this.wall.mesh, this.items.group, this.pickFx.group, this.glyphs.group, this.abl.group, this.dust.points);
     this.laser.setViewport(innerHeight);
     // Everyone alive wears their backpack.
     o.crowd.setPacks(true);
@@ -195,24 +201,15 @@ export class MatchScene {
         case "use":
           if (e.id === me.id && !ITEM_DEFS[e.kind].instant) this.o.sound?.useItem(e.kind);
           // v10 (row 3): the Glyph Shield: the gesture and the block pose, the Mandala disc before the raised arm.
-          if (e.kind === "glyph-shield") {
-            const c = m.get(e.id);
-            if (c && near(c.x, c.z, GLYPH_RANGE) > 0) {
-              this.o.crowd.human(c.index)?.act("ward");
-              this.glyphs.cast(1, c.x, c.h + 1.5, c.z, {
-                stand: c.heading,
-                scale: 1.5,
-                life: WARD.s,
-                delay: WARD.gesture,
-                follow: (out) => {
-                  if (c.status !== "alive" || m.effect(c, "ward") <= 0) return false;
-                  shieldAt(c, out);
-                  return true;
-                },
-              });
-            }
-          }
+          if (e.kind === "glyph-shield") this.wardFx(m, m.get(e.id), near);
           break;
+        case "abl": {
+          // 1 Dec 2026: the mythic abilities (world/abilityFx.ts); the Ancestral Ward is the Glyph Shield's own disc.
+          const c = m.get(e.id) ?? null;
+          if (e.ab === "ward") this.wardFx(m, c, near);
+          else this.abl.onEvent(e, c, near, (x, z, h) => this.groundY(x, z, h), (k) => c && this.o.crowd.human(c.index)?.act(k), this.o.sound ?? null, c === me);
+          break;
+        }
         case "spnest": {
           // v10 (row 16): an egg sac shot to nothing: a small glyph flash where it stood.
           const n = m.module<SpidersModule>("spiders")?.nests[e.n];
@@ -366,6 +363,7 @@ export class MatchScene {
       this.glyphs.arrows(back ? me : null, back);
     }
     this.glyphs.update(dt);
+    this.abl.update(dt, cam);
     this.snapStep(dt, m, cam);
 
     // ── The zone on the HUD ──
@@ -427,6 +425,7 @@ export class MatchScene {
       pack: items?.packs[i] ?? [],
       wards: items?.wards[i] ?? 0,
       portals: items?.portals[i] ?? 0,
+      abl: m.module<AbilitiesModule>("abilities")?.hud(m, i),
       edge: edgeHud,
       target,
       effects: m.effects(me),
@@ -469,7 +468,25 @@ export class MatchScene {
     return this.o.groundAt ? this.o.groundAt(x, z) : h;
   }
 
+  /** The Glyph Shield's (and the Ancestral Ward's) gesture and block pose, the Mandala disc before the raised arm. */
+  private wardFx(m: Match, c: Contestant | null | undefined, near: (x: number, z: number, r: number) => number): void {
+    if (!c || near(c.x, c.z, GLYPH_RANGE) <= 0) return;
+    this.o.crowd.human(c.index)?.act("ward");
+    this.glyphs.cast(1, c.x, c.h + 1.5, c.z, {
+      stand: c.heading,
+      scale: 1.5,
+      life: WARD.s,
+      delay: WARD.gesture,
+      follow: (out) => {
+        if (c.status !== "alive" || m.effect(c, "ward") <= 0) return false;
+        shieldAt(c, out);
+        return true;
+      },
+    });
+  }
+
   dispose(): void {
+    this.abl.dispose();
     this.veil?.dispose();
     this.glyphs.dispose();
     this.dust.dispose();

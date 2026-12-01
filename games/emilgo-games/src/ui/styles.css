@@ -3350,3 +3350,21 @@ border: 1px solid rgba(107, 106, 82, 0.35);
   background: radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.16), rgba(10, 12, 16, 0.62) 60%) !important; border: 1px solid rgba(255, 255, 255, 0.35) !important; }
 .abtn.jump.ctl::before, .abtn.crouch.ctl::before, .abtn.sprint.ctl::before { display: none; }
 .abtn.crouch.ctl.slide, .abtn.sprint.ctl.tac { border-color: #ffb23a !important; }
+
+/* 1 Dec 2026: the mythic abilities (game/modules/abilities.ts; ui/play.ts): glass circles round FIRE, placed by
+   input/layout.ts. A cooldown sweeps round each (--p: 0 just used … 1 ready); Ògún's Judgement fills with its charge
+   and burns gold when it's ready. */
+[data-ctl="ult"].ctl, [data-ctl="step"].ctl, [data-ctl="drum"].ctl, [data-ctl="award"].ctl { position: absolute !important; left: var(--cx) !important; top: var(--cy) !important; right: auto !important; bottom: auto !important; }
+.pabl.ctl { width: 48px !important; height: 48px !important; border-radius: 50% !important; clip-path: none !important; display: grid; place-items: center; padding: 0; overflow: hidden; color: #fff; pointer-events: auto;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.2), rgba(10, 12, 16, 0.6) 70%) !important; border: 1.5px solid rgba(255, 210, 120, 0.7) !important; }
+.pabl.ctl::before { display: none; }
+.pabl.ult.ctl { width: 62px !important; height: 62px !important; border: 2px solid rgba(255, 178, 58, 0.85) !important; }
+.pabl .sweep { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(transparent 0 calc(var(--p, 1) * 360deg), rgba(0, 0, 0, 0.62) 0); }
+.pabl.ult .sweep { background: conic-gradient(rgba(255, 178, 58, 0.38) 0 calc(var(--p, 0) * 360deg), rgba(0, 0, 0, 0.55) 0); }
+.pabl .hudi { position: relative; }
+.pabl.wait .hudi { opacity: 0.55; }
+.pabl .ct { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font: 800 11px var(--num); color: #fff; text-shadow: 0 1px 2px #000; }
+.pabl.ult .ct { bottom: 6px; font-size: 10px; }
+.pabl.ult.ready { box-shadow: 0 0 16px 4px rgba(255, 170, 40, 0.85), inset 0 0 12px rgba(255, 210, 120, 0.6) !important; animation: ablready 1.2s ease-in-out infinite; }
+@keyframes ablready { 50% { box-shadow: 0 0 26px 8px rgba(255, 190, 60, 0.95), inset 0 0 16px rgba(255, 230, 160, 0.8); } }
+.pabl[hidden] { display: none !important; }

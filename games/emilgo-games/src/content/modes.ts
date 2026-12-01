@@ -22,11 +22,13 @@ export const MODULE_IDS = [
   "guns",
   // v10: the spiders ride with the guns (never named by a mode).
   "spiders",
+  // 1 Dec 2026: the mythic abilities ride with the guns too (never named by a mode).
+  "abilities",
 ] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 
 /** The modules this build can play. Grows phase by phase (SPEC-V3 §13). */
-export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "spiders"]);
+export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "spiders", "abilities"]);
 
 export type Family = "ffa";
 export type Text = { en: string; pcm?: string };

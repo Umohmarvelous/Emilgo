@@ -22,12 +22,13 @@ import { MeleeModule } from "./melee";
 import { VehiclesModule } from "./vehicles";
 import { GunsModule } from "./guns";
 import { SpidersModule } from "./spiders";
+import { AbilitiesModule } from "./abilities";
 import { TreasureModule } from "./treasure";
 import { ZoneModule } from "./zone";
 import { EdgeModule } from "./edge";
 
 /** Phase 3: the zone, items and Airfall. Phase 4: melee, flags, drop zones, the rally point. Phase 5: vehicles. */
-export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "spiders", "edge"]);
+export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "spiders", "edge", "abilities"]);
 
 /**
  * The modules for a mode's settings, in the order they step: vehicles first
@@ -58,6 +59,8 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
     out.push(new GunsModule(mods.guns));
     // v10: and the spiders with them (after the guns: their bites hurt through the guns' health).
     if (FEATURES.spiders) out.push(new SpidersModule());
+    // 1 Dec 2026: and the mythic abilities, every operator's alike (modules/abilities.ts).
+    out.push(new AbilitiesModule());
   }
   if (mods.items) {
     out.push(new ItemsModule(mods.items));

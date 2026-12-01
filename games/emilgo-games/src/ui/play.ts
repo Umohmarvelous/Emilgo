@@ -15,6 +15,7 @@
 //                              the laser hits near you; out: when you're back
 
 import { ITEM_DEFS, type ItemId, PORTAL_SLOT, WARD_SLOT } from "../content/items";
+import { ABILITY, ABILITY_CODES, type AbilityHud } from "../game/modules/abilities";
 import { el, fmtTime } from "./dom";
 import { getLang, t } from "./i18n";
 import { hudIcon, icon } from "./icons";
@@ -32,6 +33,8 @@ export interface PlayHudState {
   pack: readonly (ItemId | null)[];
   /** v10 (row 3): Glyph Shields on the counter. */
   wards?: number;
+  /** 1 Dec 2026: the mythic abilities' state (game/modules/abilities.ts hud); absent: no abilities in this mode. */
+  abl?: AbilityHud;
   /** v10 (row 15): Glyph Portals on the counter, and whether one is opening. */
   portals?: number;
   /** v10 (row 5): in the edge's restricted band: seconds left, and how much "signal" is left (1 at the band's
@@ -97,6 +100,8 @@ export class PlayHud {
   /** Interact pressed (true) and released (false). */
   onInteract: (down: boolean) => void = () => {};
   onUse: (slot: number) => void = () => {};
+  /** 1 Dec 2026: a mythic ability pressed (its code: game/modules/abilities.ts ABILITY). */
+  onAbility: (code: number) => void = () => {};
   onDrop: (slot: number) => void = () => {};
   /** The backpack opened or closed (the page stops steering while it's open, if it likes). */
   onPack: (open: boolean) => void = () => {};
@@ -114,6 +119,18 @@ export class PlayHud {
   readonly wardBtn = el("button", "pward ibtn glass");
   private readonly wardCount = el("b", "dot-badge");
   private lastWards = -1;
+  /**
+   * 1 Dec 2026: the mythic abilities' buttons (game/modules/abilities.ts), every operator's: Ògún's Judgement (the big
+   * one, its charge filling round it), Leopard Step (two pips), Drums of War and Ancestral Ward (a cooldown sweep).
+   */
+  readonly ablBtns = {
+    ult: el("button", "pabl ult ibtn glass"),
+    step: el("button", "pabl ibtn glass"),
+    drum: el("button", "pabl ibtn glass"),
+    award: el("button", "pabl ibtn glass"),
+  };
+  private readonly ablCt = { ult: el("b", "ct"), step: el("b", "ct"), drum: el("b", "ct"), award: el("b", "ct") };
+  private ablOn = false;
   /** v10 (row 15): the Glyph Portal button and its counter: pressed, the full map opens to pick where (onPortal). */
   readonly portalBtn = el("button", "pportal ibtn glass ibar it");
   private readonly portalCount = el("b", "dot-badge");
@@ -215,7 +232,28 @@ export class PlayHud {
         if (this.quickSlot[i] >= 0) this.onUse(this.quickSlot[i]);
       });
     });
-    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.wardBtn, this.portalBtn, ...this.quickBtns, this.packBtn, this.fx, this.dead, this.radial);
+    // The mythic abilities.
+    const ABL: [keyof typeof this.ablBtns, string, string, number][] = [
+      ["ult", "spear", "Ògún's Judgement", ABILITY.ult.code],
+      ["step", "paw", "Leopard Step", ABILITY.step.code],
+      ["drum", "drum", "Drums of War", ABILITY.drum.code],
+      ["award", "shield", "Ancestral Ward", ABILITY.ward.code],
+    ];
+    for (const [id, ic, name, code] of ABL) {
+      const b = this.ablBtns[id];
+      b.innerHTML = `<i class="sweep"></i>${hudIcon(ic, id === "ult" ? 34 : 26)}`;
+      b.append(this.ablCt[id]);
+      b.dataset.ui = "1";
+      b.dataset.ctl = id;
+      b.setAttribute("aria-label", name);
+      b.title = name;
+      b.hidden = true;
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (!b.classList.contains("wait")) this.onAbility(code);
+      });
+    }
+    this.root.append(this.smoke, this.tint, this.heat, this.zoneLine, this.obj, this.expo, this.car, this.carWarn, this.act, this.wardBtn, this.portalBtn, ...this.quickBtns, this.packBtn, ...Object.values(this.ablBtns), this.fx, this.dead, this.radial);
 
     // Interact: a tap picks up; holding opens a crate.
     const down = (e: Event) => {
@@ -258,6 +296,10 @@ export class PlayHud {
 
   /** Keyboard: slot n (0-based) picked in the open backpack; or straight used when closed. */
   key(slot: number, drop: boolean): void {
+    if (ABILITY_CODES.has(slot)) {
+      if (!drop && this.ablOn) this.onAbility(slot);
+      return;
+    }
     if (slot === WARD_SLOT) {
       if (!drop && !this.wardBtn.hidden) this.onUse(WARD_SLOT);
       return;
@@ -373,6 +415,29 @@ export class PlayHud {
           this.ribbon.classList.add("in");
         }
       }
+    }
+
+    // ── 1 Dec 2026: the mythic abilities ──
+    const ab = s.abl;
+    this.ablOn = !!ab;
+    for (const b of Object.values(this.ablBtns)) b.hidden = !ab;
+    if (ab) {
+      const set = (id: keyof typeof this.ablBtns, left: number, cool: number, text: string) => {
+        const b = this.ablBtns[id];
+        b.style.setProperty("--p", cool > 0 ? (1 - left / cool).toFixed(3) : "1");
+        b.classList.toggle("wait", left > 0);
+        if (this.ablCt[id].textContent !== text) this.ablCt[id].textContent = text;
+      };
+      const full = ab.ult >= ABILITY.ult.full;
+      const ub = this.ablBtns.ult;
+      ub.style.setProperty("--p", (ab.ult / ABILITY.ult.full).toFixed(3));
+      ub.classList.toggle("wait", !full);
+      ub.classList.toggle("ready", full);
+      const ut = full ? "" : `${Math.floor(ab.ult)}%`;
+      if (this.ablCt.ult.textContent !== ut) this.ablCt.ult.textContent = ut;
+      set("step", ab.step >= 1 ? 0 : ab.stepIn, ABILITY.step.cool, ab.step >= 1 ? "•".repeat(ab.step) : `${Math.ceil(ab.stepIn)}`);
+      set("drum", ab.drum, ABILITY.drum.cool, ab.drum > 0 ? `${Math.ceil(ab.drum)}` : "");
+      set("award", ab.ward, ABILITY.ward.cool, ab.ward > 0 ? `${Math.ceil(ab.ward)}` : "");
     }
 
     // ── v10: the Glyph Shields ──

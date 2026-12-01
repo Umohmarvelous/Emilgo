@@ -33,6 +33,7 @@ import { Rng } from "../../core/rng";
 import type { BoostMods } from "../../shop/boosts";
 import { makeModules } from "../modules";
 import type { ZoneModule } from "../modules/zone";
+import { ABILITY_CODES } from "../modules/abilities";
 import { freshMotion, moveContestant, NORMAL_ENV, setBoosts, type Cause, type Contestant, type MoveEnv } from "./body";
 import type { MatchEvent, MatchPhase, RuleModule } from "./module";
 import { reachOf, type Reach } from "./reach";
@@ -210,6 +211,8 @@ export class Match {
   private readonly interactSeen: number[];
   private readonly inHold: boolean[];
   private readonly inPack: number[];
+  private readonly inAbility: number[];
+  private readonly abilitySeen: number[];
   private readonly packSeen: number[];
   private readonly inBrace: boolean[];
   /** Guns (v4): where each body aims (the camera's yaw and pitch), the trigger and ADS held, the reload and swap counters. */
@@ -278,6 +281,8 @@ export class Match {
     this.interactSeen = new Array(n).fill(0);
     this.inHold = new Array(n).fill(false);
     this.inPack = new Array(n).fill(0);
+    this.inAbility = new Array(n).fill(0);
+    this.abilitySeen = new Array(n).fill(0);
     this.packSeen = new Array(n).fill(0);
     this.inBrace = new Array(n).fill(false);
     this.aims = Array.from({ length: n }, () => ({ yaw: 0, pitch: 0, trigger: false, ads: false, reload: 0, swap: 0 }));
@@ -414,8 +419,22 @@ export class Match {
   setPack(id: string, act: number): void {
     const c = this.byId.get(id);
     if (!c || !Number.isInteger(act)) return;
+    // 1 Dec 2026: the mythic abilities ride the same word on codes no slot uses (modules/abilities.ts): their own
+    // channel, so a backpack request and an ability never take each other's turn.
+    if (ABILITY_CODES.has(act & 31)) {
+      this.inAbility[c.index] = act & 0x3fff;
+      return;
+    }
     // v10: bits 14–20 carry a Glyph Portal's region (content/items.ts portalAct).
     this.inPack[c.index] = act & 0x1fffff;
+  }
+
+  /** 1 Dec 2026: a new ability request from c (its code: modules/abilities.ts ABILITY), or −1. */
+  takeAbility(c: Contestant): number {
+    const i = c.index;
+    if (this.inAbility[i] === this.abilitySeen[i]) return -1;
+    this.abilitySeen[i] = this.inAbility[i];
+    return this.inAbility[i] & 31;
   }
 
   /** v10: the argument riding with c's latest backpack request (a Glyph Portal's region + 1; 0: none). */

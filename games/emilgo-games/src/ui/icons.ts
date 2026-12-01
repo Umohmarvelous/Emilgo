@@ -170,6 +170,11 @@ export function iconEl(name: string, cls = "", size = 24): SVGElement {
 // art). White-to-grey filled silhouettes on a 48-unit grid (the Glyph Shield gold, the portal its own colours),
 // from the picture book's mock.
 const HUD: Record<string, string> = {
+  // 1 Dec 2026: the mythic abilities (game/modules/abilities.ts): Ògún's Judgement (the spear and the bolt), Leopard
+  // Step (a paw at speed), Drums of War (the talking drum sounding).
+  spear: `<path d="M42 6c-4 2-9 7-12 12l3 3c5-3 10-8 12-12z" fill="url(#hi-g)"/><path d="M31 19 9 41" stroke="url(#hi-w)" stroke-width="3.4" stroke-linecap="round"/><circle cx="28" cy="22" r="2.6" fill="url(#hi-g)"/><path d="M15 5 8 17h6l-5 10 11-14h-6l5-8z" fill="url(#hi-g)"/>`,
+  paw: `<ellipse cx="28" cy="31" rx="8" ry="7" fill="url(#hi-w)"/><ellipse cx="20" cy="20" rx="3.2" ry="4" fill="url(#hi-w)"/><ellipse cx="26" cy="15.5" rx="3.2" ry="4.2" fill="url(#hi-w)"/><ellipse cx="33" cy="16.5" rx="3.2" ry="4.2" fill="url(#hi-w)"/><ellipse cx="38" cy="23" rx="3" ry="3.8" fill="url(#hi-w)"/><path d="M3 27h9M5 33h8M3 39h10" stroke="url(#hi-g)" stroke-width="2.6" stroke-linecap="round"/>`,
+  drum: `<path d="M12 8h20l-6 16 6 16H12l6-16z" fill="url(#hi-w)"/><path d="M12 8h20M12 40h20" stroke="url(#hi-g)" stroke-width="3"/><path d="M15 9l5 15-5 15M29 9l-5 15 5 15" stroke="#5a4a3a" stroke-width="1.2" fill="none"/><path d="M36 16c3 3 3 13 0 16M41 12c5 5 5 19 0 24" stroke="url(#hi-g)" stroke-width="2.4" fill="none" stroke-linecap="round"/>`,
   sprint: `<circle cx="31" cy="9" r="4.6" fill="url(#hi-w)"/><path d="M27 15l-7 3-5 7 3 2 4-5 4-1-4 10-9 8 3 3 10-8 3-5 5 6 1 10h4l-1-12-6-7 2-6 5 4 7 0v-4l-6 0-6-6z" fill="url(#hi-w)"/>`,
   crouch: `<circle cx="28" cy="10" r="4.6" fill="url(#hi-w)"/><path d="M24 16l-6 6 2 9-6 9 3 2 7-9 6 1 2 10h4l-1-12-6-3 2-5 6 3 6-2-1-3-5 1-6-5z" fill="url(#hi-w)"/>`,
   jump: `<circle cx="24" cy="8" r="4.6" fill="url(#hi-w)"/><path d="M21 14l-7 7 3 2 5-4 1 8-6 8 3 2 6-7 4 6 6-2-5-7-1-9 6 3 3-2-8-6z" fill="url(#hi-w)"/><path d="M10 44h28" stroke="url(#hi-w)" stroke-width="2.4" stroke-dasharray="3 4"/>`,
