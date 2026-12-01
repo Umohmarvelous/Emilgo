@@ -685,6 +685,22 @@ function drawPrefab(k: PrefabKit, p: Placement, night: boolean): void {
         break;
       }
       const two = (v & 2) !== 0;
+      if ((v & 8) !== 0) {
+        // v10 (row 14): a rural board: two timber legs with a cross-brace, a timber frame, a corrugated tin back
+        // (rust-streaked ribs where there's a back to see); no lamps out here.
+        const legZ = two ? 0 : -0.35;
+        for (const x of [-q.w / 3, q.w / 3]) k.box("#5e4630", [0.2, q.y + q.h * 0.9, 0.2], [x, (q.y + q.h * 0.9) / 2, legZ], "mass");
+        k.box("#6a5038", [q.w * 0.66 + 0.2, 0.12, 0.1], [0, q.y * 0.45, legZ], "detail");
+        k.box("#6a5038", [0.1, q.y * 0.9, 0.1], [0, q.y * 0.5, legZ], "detail");
+        k.box(night ? "#2a2622" : "#7c6e5e", [q.w + 0.1, q.h + 0.1, BOARD_DEPTH * 0.5], [0, q.y + q.h / 2, 0], "mass");
+        k.box("#5e4630", [q.w + 0.3, 0.14, BOARD_DEPTH * 0.6], [0, q.y + q.h + 0.07, 0], "detail");
+        k.box("#5e4630", [q.w + 0.3, 0.14, BOARD_DEPTH * 0.6], [0, q.y - 0.07, 0], "detail");
+        if (!two) for (let i = 0; i < 9; i++) {
+          const x = -q.w / 2 + 0.3 + (i * (q.w - 0.6)) / 8;
+          k.box(i % 3 === 1 ? "#8a5a3a" : "#94887a", [0.06, q.h, 0.05], [x, q.y + q.h / 2, -BOARD_DEPTH * 0.25 - 0.03], "detail");
+        }
+        break;
+      }
       const top = two ? q.y : q.y + q.h / 2;
       // A two-sided board stands on a pole under its middle; a one-sided one, behind its face.
       k.cyl(METAL, 0.28, top, [0, top / 2, two ? 0 : -0.45], "mass", { sides: 10 });

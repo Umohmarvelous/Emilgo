@@ -20,6 +20,8 @@ import { AFRICA_HALF, africaHeight, biomeAt, coastDistance, dcos, dsin, geo, LAN
 import { inPatch } from "./patches";
 import { hash, Terrain, TERRAIN_STEP } from "./terrain";
 import type { Area, GroundKind, Landmark, OpenLayout, Prop, Road } from "./naija";
+import { placeBoards, type BoardWish } from "./billboards";
+import type { Placement } from "./prefabs";
 
 export const MAX_HALF = AFRICA_HALF;
 /** The sea's level: below it, water. */
@@ -350,6 +352,48 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     if (free(x, z)) spawns.push([x, z]);
   }
 
+  // ── v10 (row 14): the billboards (none since the city went): beside the tracks, at each village's edge, and LED
+  // towers in the five biggest towns. Wishes in a fixed order (their ids are booked by advertisers): the tracks in
+  // the order built, then the villages in VILLAGES order, then the towers. On land only, clear of houses, trees,
+  // rivers, the starts and each other. Their solids go on the end of the list. Rural ones (variant bit 8) stand on
+  // timber legs with a tin back (art.ts); the towers keep their LED case. ──
+  const placements: Placement[] = [];
+  const boardRects: { x: number; z: number; r: number }[] = [];
+  const boardGround = {
+    free: (t: { x: number; z: number; hx: number; hz: number }) => {
+      const r = Math.hypot(t.hx, t.hz);
+      if (coastDistance(t.x, t.z) < 8 || terrain.at(t.x, t.z) < 0.5 || slopeAt(t.x, t.z) > 0.22) return false;
+      if (W_RIVERS.some((rv) => lineDist(rv.pts, t.x, t.z) < rv.w * 2 + r)) return false;
+      if (onRoad(t.x, t.z, r * 0.6)) return false;
+      if (houses.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < o.r + r + 1)) return false;
+      return boardRects.every((o) => Math.hypot(o.x - t.x, o.z - t.z) >= o.r + r);
+    },
+    add: (t: { x: number; z: number; hx: number; hz: number }) => void boardRects.push({ x: t.x, z: t.z, r: Math.hypot(t.hx, t.hz) }),
+  };
+  const wishes: BoardWish[] = [];
+  for (const rd of roads) {
+    const dx = rd.x1 - rd.x0;
+    const dz = rd.z1 - rd.z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 40) continue;
+    // Beside the track, a third of the way along, set back from it, facing the track (seen both ways).
+    for (const [t, side] of len > 150 ? [[0.3, 1], [0.7, -1]] : [[0.5, 1]]) {
+      const mx = rd.x0 + dx * t;
+      const mz = rd.z0 + dz * t;
+      wishes.push({ x: mx + (-dz / len) * 9 * side, z: mz + (dx / len) * 9 * side, fx: mx, fz: mz, kind: "road", r: 10, rural: true });
+    }
+  }
+  for (const v of villages) {
+    // At the village's edge, facing its well (the middle): the way in.
+    const a = hash(Math.round(v.x), Math.round(v.z), seed + 91) / 4294967296 * Math.PI * 2;
+    wishes.push({ x: v.x + dcos(a) * (v.r + 4), z: v.z + dsin(a) * (v.r + 4), fx: v.x, fz: v.z, kind: "landmark", r: 14, premium: v.name === "Lagos", rural: true });
+  }
+  for (const name of ["Lagos", "Cairo", "Kinshasa", "Nairobi", "Johannesburg"]) {
+    const v = villages.find((q) => q.name === name);
+    if (v) wishes.push({ x: v.x, z: v.z + v.r * 0.3, fx: v.x, fz: v.z + v.r, kind: "plaza", portrait: true, r: v.r * 0.6, premium: name === "Lagos" });
+  }
+  const boards = placeBoards("af", wishes, 1, H, boardGround, placements, solids, spawns, (x, z) => terrain.at(x, z), { sin: dsin, cos: dcos });
+
   // ── The ground underfoot: by biome, tracks in laterite, the villages' beaten earth ──
   const GN = H;
   const memo = new Uint8Array(GN * GN).fill(255);
@@ -396,12 +440,12 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     rivers: [],
     landmarks,
     areas,
-    placements: [],
+    placements,
     gutters: [],
     slabs: [],
     solids,
     spawns,
-    boards: [],
+    boards,
     groundAt,
     terrain,
     props,

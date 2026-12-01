@@ -29,7 +29,11 @@ interface Ground {
   add(t: Rect): void;
 }
 
-const rectOf = (x: number, z: number, w: number, d: number, rot: number): Rect => ({ x, z, hx: w / 2, hz: d / 2, c: Math.cos(rot), s: Math.sin(rot) });
+/** The trig placement uses: Math's, or (v10, the Africa world: every engine the same) the caller's polynomial pair. */
+let tsin: (x: number) => number = Math.sin;
+let tcos: (x: number) => number = Math.cos;
+
+const rectOf = (x: number, z: number, w: number, d: number, rot: number): Rect => ({ x, z, hx: w / 2, hz: d / 2, c: tcos(rot), s: tsin(rot) });
 
 export type BoardKind = "road" | "landmark" | "plaza" | "route" | "zone";
 
@@ -66,6 +70,8 @@ export interface BoardWish {
   r?: number;
   /** v6 max (3.6): a portrait LED tower (lit at night). Roadside boards are two-sided (traffic both ways). */
   portrait?: boolean;
+  /** v10: a rural board (variant bit 8): timber legs, a tin back. */
+  rural?: boolean;
 }
 
 /** No two boards closer than this (m). */
@@ -73,16 +79,16 @@ const APART = 16;
 
 /** Does any solid that stands in the way (above `above`) overlap this turned rectangle? */
 function solidIn(solids: readonly Solid[], x: number, z: number, hx: number, hz: number, rot: number, above: number): boolean {
-  const c = Math.cos(rot);
-  const s = Math.sin(rot);
+  const c = tcos(rot);
+  const s = tsin(rot);
   const r = Math.hypot(hx, hz);
   for (const o of solids) {
     if (o.kind === "pit" || o.y1 <= above) continue;
     const or = Math.hypot(o.hx, o.hz);
     if (Math.abs(o.x - x) > r + or || Math.abs(o.z - z) > r + or) continue;
     // Separating axes: the two rectangles' own.
-    const oc = Math.cos(o.rot);
-    const os = Math.sin(o.rot);
+    const oc = tcos(o.rot);
+    const os = tsin(o.rot);
     let apart = false;
     for (const [ax, az] of [[c, -s], [s, c], [oc, -os], [os, oc]] as const) {
       const pa = Math.abs(hx * (c * ax - s * az)) + Math.abs(hz * (s * ax + c * az));
@@ -115,6 +121,29 @@ export function placeBoards(
   avoid: readonly (readonly [number, number])[],
   /** v9 (row 17): the ground's height (the big world's hills): a board stands on it. */
   ground: (x: number, z: number) => number = () => 0,
+  /** v10: deterministic sin and cos (the Africa world's dsin/dcos); Math's by default. */
+  trig?: { sin: (x: number) => number; cos: (x: number) => number },
+): BoardSlot[] {
+  tsin = trig?.sin ?? Math.sin;
+  tcos = trig?.cos ?? Math.cos;
+  try {
+    return place(prefix, wishes, variant, half, taken, placements, solids, avoid, ground);
+  } finally {
+    tsin = Math.sin;
+    tcos = Math.cos;
+  }
+}
+
+function place(
+  prefix: string,
+  wishes: readonly BoardWish[],
+  variant: 0 | 1,
+  half: number,
+  taken: Ground,
+  placements: Placement[],
+  solids: Solid[],
+  avoid: readonly (readonly [number, number])[],
+  ground: (x: number, z: number) => number,
 ): BoardSlot[] {
   const out: BoardSlot[] = [];
   // What was solid before the boards (each board checks against these and the boards before it).
@@ -141,8 +170,8 @@ export function placeBoards(
       const n = ring === 0 ? 1 : Math.max(6, Math.round((ring * Math.PI * 2) / 1.5));
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
-        const x = w.x + Math.cos(a) * ring;
-        const z = w.z + Math.sin(a) * ring;
+        const x = w.x + tcos(a) * ring;
+        const z = w.z + tsin(a) * ring;
         const rot = Math.atan2(w.fx - x, w.fz - z);
         if (fits(x, z, rot)) {
           got = [x, z, rot];
@@ -152,7 +181,7 @@ export function placeBoards(
     }
     if (!got) continue;
     const [x, z, rot] = got;
-    const p: Placement = { prefab: "billboard", x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, rot: Math.round(rot * 1000) / 1000, v: variant | (back ? 2 : 0) | (w.portrait ? 4 : 0) };
+    const p: Placement = { prefab: "billboard", x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, rot: Math.round(rot * 1000) / 1000, v: variant | (back ? 2 : 0) | (w.portrait ? 4 : 0) | (w.rural ? 8 : 0) };
     const gy = ground(p.x, p.z);
     if (gy > 0) p.y = Math.max(0, gy - 0.1);
     placements.push(p);

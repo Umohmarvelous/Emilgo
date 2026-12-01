@@ -404,6 +404,14 @@ export function parts(id: PrefabId, v: number): Part[] {
         out.push(box(0, 0, q.w + 0.6, BOARD_DEPTH + 0.5, 0, q.y - 0.1, "metal"));
         break;
       }
+      if ((v & 8) !== 0) {
+        // v10: a rural board: two timber legs, the panel.
+        const lz = (v & 2) !== 0 ? 0 : -0.35;
+        for (const x of [-q.w / 3, q.w / 3]) out.push(box(x, lz, 0.3, 0.3, 0, q.y, "wood"));
+        out.push(box(0, lz, 0.16, 0.16, 0, q.y, "wood"));
+        out.push(box(0, 0, q.w + 0.3, BOARD_DEPTH, q.y - 0.15, q.y + q.h + 0.15, "wood"));
+        break;
+      }
       // v6 max: a two-sided board's pole stands under the panel's middle (a face each side).
       out.push(box(0, (v & 2) !== 0 ? 0 : -0.45, 0.56, 0.56, 0, (v & 2) !== 0 ? q.y : q.y + q.h / 2, "metal"));
       out.push(box(0, 0, q.w + 0.3, BOARD_DEPTH, q.y - 0.15, q.y + q.h + 0.15, "metal"));
