@@ -80,32 +80,6 @@ function clear(m: Match, keep: string[]): void {
   let k = 0;
   for (const c of m.contestants) if (!keep.includes(c.id)) put(m, c.id, 60 + (k % 6) * 8, 160 + Math.floor(k++ / 6) * 8);
 }
-/** Aim c's shot (from the shoulder the camera looks over) through a point: yaw and pitch, worked out as the rules' muzzle has it. */
-function aimAt(m: Match, c: Contestant, x: number, y: number, z: number, trigger = true, ads = true): void {
-  const g = m.module<GunsModule>("guns")!;
-  let yaw = Math.atan2(-(x - c.x), -(z - c.z));
-  const o: [number, number, number] = [0, 0, 0];
-  for (let k = 0; k < 6; k++) {
-    m.setAim(c.id, yaw, 0, false, ads, m.aims[c.index].reload, m.aims[c.index].swap);
-    g.muzzle(m, c, o);
-    yaw = Math.atan2(-(x - o[0]), -(z - o[2]));
-  }
-  m.setAim(c.id, yaw, 0, false, ads, m.aims[c.index].reload, m.aims[c.index].swap);
-  g.muzzle(m, c, o);
-  const d = Math.hypot(x - o[0], y - o[1], z - o[2]);
-  const pitch = Math.asin(-(y - o[1]) / d);
-  m.setAim(c.id, yaw, pitch, trigger, ads, m.aims[c.index].reload, m.aims[c.index].swap);
-}
-const stop = (m: Match, c: Contestant) => m.setAim(c.id, m.aims[c.index].yaw, m.aims[c.index].pitch, false, false, m.aims[c.index].reload, m.aims[c.index].swap);
-/** One shot exactly: the trigger for one step, then off until the gun is ready again. */
-function shoot(m: Match, c: Contestant, x: number, y: number, z: number, out: MatchEvent[] = []): MatchEvent[] {
-  const g = m.module<GunsModule>("guns")!;
-  while (g.nextAt[c.index] > m.elapsed + 1e-9) run(m, DT, out);
-  aimAt(m, c, x, y, z);
-  run(m, DT, out);
-  stop(m, c);
-  return out;
-}
 const [YX, YZ] = YARD;
 let packN = 0;
 const ab = (m: Match, c: Contestant, code: number) => m.setPack(c.id, ((++packN & 511) << 5) | code);
