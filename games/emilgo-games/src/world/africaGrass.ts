@@ -43,13 +43,23 @@ const FULL = 22;
 const FAR = [0, 0.3, 0.42, 0.5];
 /** Refill after the camera moved this far (the full ring follows it). */
 const REFILL_MOVE = 5;
-const KINDS = ["grass", "grassmix", "drygrass"] as const;
+const KINDS = ["grass", "grassmix", "drygrass", "rocks", "grassrock"] as const;
+/**
+ * v11 (row 8, the owner: "more stones and clusters"): stones strewn round you too, from the downloaded rocks: the
+ * rock cluster made small (a heap of stones 1-2.4 m across) on any open ground by biome, and the grassy rock on
+ * the grass. Seen, not stood on (no solid: they're ankle-high). Their own material (no sway), the low cut.
+ */
+const STONES: ReadonlySet<string> = new Set(["rocks", "grassrock"]);
+/** Stone heaps per 50 m cell by biome (grassy rocks: a third of it, on grass). */
+const STONES_PER: Partial<Record<string, number>> = { desert: 56, karoo: 64, sahel: 48, highland: 64, savanna: 36, forest: 12, beach: 12 };
 type Kind = (typeof KINDS)[number];
 /** Each kind's scale (the downloaded patches are 7.6 m, 4 × 2.6 m and 21.7 m across) and how many of a cell's tries stay. */
 const KIND: Record<Kind, { s: [number, number]; per: number }> = {
   grass: { s: [0.65, 0.95], per: 70 },
   grassmix: { s: [1.0, 1.45], per: 95 },
   drygrass: { s: [0.75, 1.0], per: 22 },
+  rocks: { s: [0.08, 0.2], per: 0 },
+  grassrock: { s: [0.8, 1.5], per: 0 },
 };
 
 const _m = new Matrix4();
@@ -100,19 +110,33 @@ export class AfricaGrass {
     this.reach = spec.tier >= 2 ? 50 : 40;
     this.n = Math.ceil((L.half * 2) / CELL);
     this.tries = Math.round(TRIES * (DENSE[spec.tier] ?? 3));
+    if (import.meta.env.DEV) (window as unknown as { __afGrass: AfricaGrass }).__afGrass = this;
+  }
+
+  /** Dev: what each kind draws now. */
+  stats(): Record<string, { n: number; tris: number; loaded: boolean }> {
+    const out: Record<string, { n: number; tris: number; loaded: boolean }> = {};
+    for (const k of KINDS) {
+      const p = this.pools.get(k);
+      const mod = this.models.get(k);
+      const per = mod ? mod.mesh.parts.reduce((a, q) => a + (q.geometry.index?.count ?? q.geometry.attributes.position.count) / 3, 0) : 0;
+      const n = p?.ims[0]?.count ?? 0;
+      out[k] = { n, tris: Math.round(n * per), loaded: !!mod };
+    }
+    return out;
   }
 
   private load(): void {
     if (this.loading) return;
     this.loading = true;
     for (const k of KINDS) {
-      const lvl = Math.max(k === "drygrass" ? 1 : 0, africaLevel("grass", this.spec.tier, this.spec.max)) as AfricaLevel;
+      const lvl = (STONES.has(k) ? 0 : Math.max(k === "drygrass" ? 1 : 0, africaLevel("grass", this.spec.tier, this.spec.max))) as AfricaLevel;
       void africaMesh(k, lvl, this.spec.pbr).then((m) => {
         if (!m) return void this.models.set(k, null);
         const keep = m.parts.filter((p) => !/paint/i.test(p.material.name) && ((p.geometry.index?.count ?? p.geometry.attributes.position.count) > 6));
         const h = AFRICA_MODELS[k]?.size[1] ?? 1;
         const mesh = { ...m, parts: keep };
-        this.models.set(k, { mesh, mats: keep.map((p) => this.sway(p.material, h)), h });
+        this.models.set(k, { mesh, mats: keep.map((p) => (STONES.has(k) ? p.material : this.sway(p.material, h))), h });
       });
     }
   }
@@ -307,7 +331,7 @@ export class AfricaGrass {
     let s = ((i * 73856093) ^ (j * 19349663) ^ 0x5bd1e995) >>> 0 || 1;
     s = (s % 2147483646) + 1;
     const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    const pts: Record<Kind, number[]> = { grass: [], grassmix: [], drygrass: [] };
+    const pts: Record<Kind, number[]> = { grass: [], grassmix: [], drygrass: [], rocks: [], grassrock: [] };
     // One try per kind's share: a point, its biome picks the kind; it stays if that kind's density says so.
     const tries = this.tries;
     for (let t = 0; t < tries; t++) {
@@ -327,6 +351,27 @@ export class AfricaGrass {
       const sc = KIND[k].s[0] + (KIND[k].s[1] - KIND[k].s[0]) * v;
       pts[k].push(x, y - 0.04, z, a, sc, dry ? lush * 0.25 : lush, rnd());
     }
+    // The stones (v11): a heap or a grassy rock where the ground is open, by biome.
+    const st = 96;
+    for (let t = 0; t < st; t++) {
+      const x = x0 + rnd() * CELL;
+      const z = z0 + rnd() * CELL;
+      const a = rnd() * 6.2832;
+      const u = rnd();
+      const v = rnd();
+      const ground = L.groundAt(x, z);
+      if (ground !== "grass" && ground !== "earth" && ground !== "sand") continue;
+      const y = L.terrain?.at(x, z) ?? 0;
+      if (y < 0.4) continue;
+      const b = biomeAt(x, z, y);
+      const per = STONES_PER[b] ?? 0;
+      if (u * 96 > per) continue;
+      if (space.topNear(x, z, 1.2) > 0.05) continue;
+      const k: Kind = ground === "grass" && v < 0.33 ? "grassrock" : "rocks";
+      const sc = KIND[k].s[0] + (KIND[k].s[1] - KIND[k].s[0]) * rnd();
+      // (−1: a stone's grey, not a grass tint.)
+      pts[k].push(x, y - (k === "rocks" ? 0.03 : 0.08), z, a, sc, -1, rnd());
+    }
     const mats = {} as Record<Kind, Float32Array>;
     const cols = {} as Record<Kind, Float32Array>;
     const keep = {} as Record<Kind, Float32Array>;
@@ -341,7 +386,7 @@ export class AfricaGrass {
         K[q] = rnd();
         _q.setFromAxisAngle(_up, P[o + 3]);
         _m.compose(_p.set(P[o], P[o + 1], P[o + 2]), _q, _s.set(P[o + 4], P[o + 4] * (0.85 + P[o + 6] * 0.3), P[o + 4])).toArray(M, q * 16);
-        patchTint(P[o + 5], P[o + 6], _c).toArray(C, q * 3);
+        (P[o + 5] < 0 ? _c.setScalar(0.82 + 0.3 * P[o + 6]) : patchTint(P[o + 5], P[o + 6], _c)).toArray(C, q * 3);
       }
     }
     return { cx: x0 + CELL / 2, cz: z0 + CELL / 2, mats, cols, keep };
