@@ -21,9 +21,13 @@ RUN npm run server:build
 # The game's pages too, served when SITE_DIR=/app/site (fly.toml). VITE_GAMES_SERVER
 # is the wss:// address the pages connect to. gzip copies save the server the work.
 ARG VITE_GAMES_SERVER=""
-RUN VITE_GAMES_SERVER="$VITE_GAMES_SERVER" npx vite build --mode web --outDir /app/site --emptyOutDir \
+# v11: SITE=0 builds the server alone (no pages: SITE_URL sends people to the site), with the server's own ignore
+# file, for an uplink too slow for the 300 MB of assets: fly deploy --ignorefile .dockerignore.server --build-arg SITE=0
+ARG SITE=1
+RUN if [ "$SITE" = "1" ]; then VITE_GAMES_SERVER="$VITE_GAMES_SERVER" npx vite build --mode web --outDir /app/site --emptyOutDir \
   && rm -f /app/site/_headers \
-  && find /app/site -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' -o -name '*.svg' -o -name '*.bin' -o -name '*.glb' -o -name '*.hdr' \) -exec gzip -9 -k {} +
+  && find /app/site -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.json' -o -name '*.svg' -o -name '*.bin' -o -name '*.glb' -o -name '*.hdr' \) -exec gzip -9 -k {} + ; \
+  else mkdir -p /app/site; fi
 
 # Node 22.13+ has node:sqlite built in (used for purchases).
 FROM node:22.23.3-alpine3.24

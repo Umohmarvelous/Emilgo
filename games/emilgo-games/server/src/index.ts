@@ -74,6 +74,7 @@
 //   TICKET_SECRET         32+ chars; signs ownership tickets. Required when running several processes
 //
 //   SITE_DIR              a web build of the game to serve at / (site.ts). Unset = no pages, as on the docker-compose server
+//   SITE_URL              v11: with no pages here (an image built SITE=0), where a page asked for here is sent (302)
 
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -340,6 +341,12 @@ const http = createServer((req, res) => {
     return;
   }
   if (site?.(req, res)) return;
+  // v11: an image built without the pages (SITE=0: the server alone, for a slow uplink) sends people to the site.
+  const away = !site && process.env.SITE_URL;
+  if (away && (req.method === "GET" || req.method === "HEAD")) {
+    res.writeHead(302, { Location: away.replace(/\/$/, "") + (req.url ?? "/"), "Cache-Control": "no-store" }).end();
+    return;
+  }
   res.writeHead(404).end();
 });
 
