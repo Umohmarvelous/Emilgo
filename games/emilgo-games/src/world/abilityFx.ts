@@ -66,11 +66,11 @@ export class AbilityFx {
     const sg = new BufferGeometry();
     const P = [
       // shaft (a thin quad pair, crossed)
-      -0.015, 0, 0, 0.015, 0, 0, 0.015, 0, 1.7, -0.015, 0, 1.7,
-      0, -0.015, 0, 0, 0.015, 0, 0, 0.015, 1.7, 0, -0.015, 1.7,
+      -0.04, 0, 0, 0.04, 0, 0, 0.04, 0, 1.7, -0.04, 0, 1.7,
+      0, -0.04, 0, 0, 0.04, 0, 0, 0.04, 1.7, 0, -0.04, 1.7,
       // blade
-      0, 0, 1.7, 0.05, 0, 1.85, 0, 0, 2.1, -0.05, 0, 1.85,
-      0, 0, 1.7, 0, 0.05, 1.85, 0, 0, 2.1, 0, -0.05, 1.85,
+      0, 0, 1.7, 0.1, 0, 1.88, 0, 0, 2.2, -0.1, 0, 1.88,
+      0, 0, 1.7, 0, 0.1, 1.88, 0, 0, 2.2, 0, -0.1, 1.88,
     ];
     sg.setAttribute("position", new BufferAttribute(new Float32Array(P), 3));
     sg.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15]);
@@ -185,11 +185,11 @@ export class AbilityFx {
         const y = b.y + (1 - v) * 40;
         if (k > 0 && k < SEG) {
           const r = Math.sin((b.seed + flick * 3.1 + k * 12.9898) * 43758.5453);
-          ox = (r - Math.floor(r) - 0.5) * 2.4 * (1 - v * 0.6);
+          ox = (r - Math.floor(r) - 0.5) * 4.2 * (1 - v * 0.6);
           const r2 = Math.sin((b.seed + flick * 5.7 + k * 78.233) * 12345.678);
-          oz = (r2 - Math.floor(r2) - 0.5) * 2.4 * (1 - v * 0.6);
+          oz = (r2 - Math.floor(r2) - 0.5) * 4.2 * (1 - v * 0.6);
         } else ox = oz = 0;
-        const w = 0.35 + (1 - v) * 0.25;
+        const w = 0.6 + (1 - v) * 0.5;
         const o = k * 6, P = b.pos;
         P[o] = b.x + ox - sx * w;
         P[o + 1] = y;
