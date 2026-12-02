@@ -11,5 +11,7 @@ listing
 **/.DS_Store
 # Not part of any build, and 600 MB on a slow line.
 tools
+# …except the drop-in assets' Vite plugin, which vite.config.ts imports (the image builds the site too).
+!tools/customAssets.ts
 dev
 concepts
