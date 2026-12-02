@@ -23,7 +23,7 @@ const DT = 1 / 60;
 const L = buildMaxWorld();
 const space = layoutSpace(L);
 const africa = matchWorldOf(L, space, "max-world");
-// The bounds' band on its own (Africa's coast never comes near the square's edge: its own band is the sea's, below).
+// The bounds' band on its own (the coast never comes within 40 m of the square's edge: its own band is the sea's, below).
 const world = { ...africa, coast: undefined };
 const def = BUILTIN_MANIFEST.modes.find((m) => m.id === "max-royale")!;
 function newMatch(): Match {
@@ -103,7 +103,7 @@ console.log("the sea (v10, the Africa world):");
   while (m.phase !== "play") m.step(DT);
   const e = m.module<EdgeModule>("edge")!;
   const c = m.get("p0")!;
-  // West from Dakar: the shore, then the Atlantic.
+  // West from Sunset Cape (where Dakar is): the shore, then the sea.
   const [dx, dz] = geo(14.7, -17.2);
   let shore = dx;
   while (coastDistance(shore, dz) > 0 && shore > -MAX_HALF + 60) shore -= 1;

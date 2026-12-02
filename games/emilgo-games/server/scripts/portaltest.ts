@@ -80,8 +80,8 @@ function give(m: Match, c: Contestant, n: number): void {
   const it = m.module<ItemsModule>("items")!;
   for (let k = 0; k < n; k++) it.add(m, "glyph-portal", c.x + 0.3, c.z, c.h, null);
 }
-const kano = ri("Kano");
-const cairo = ri("Cairo");
+const kano = ri("Indigo Gate");
+const cairo = ri("Palmdelta");
 check(regions.length >= 20 && kano >= 0 && cairo >= 0, `regions: the ${regions.length} villages`);
 
 console.log("picked up onto the counter:");
@@ -122,8 +122,8 @@ console.log("opens to a village you pick:");
   open(m, a, cairo);
   run(m, 0.1, ev);
   const o = ev.find((e) => e.type === "portal" && e.at >= 0) as Extract<MatchEvent, { type: "portal" }> | undefined;
-  check(!!o && it.portals[a.index] === 1 && Math.abs(o.at - m.elapsed - (PORTAL.open - 0.1)) < 0.05, "to Cairo: one off the counter, opening for 1.6 s");
-  check(!!o && Math.hypot(o.x - regions[cairo].x, o.z - regions[cairo].z) <= PORTAL.ring[1] + 1 && m.reach.at(o.x, o.z), "its far end on open ground by Cairo");
+  check(!!o && it.portals[a.index] === 1 && Math.abs(o.at - m.elapsed - (PORTAL.open - 0.1)) < 0.05, "to Palmdelta (was Cairo): one off the counter, opening for 1.6 s");
+  check(!!o && Math.hypot(o.x - regions[cairo].x, o.z - regions[cairo].z) <= PORTAL.ring[1] + 1 && m.reach.at(o.x, o.z), "its far end on open ground by Palmdelta");
   // Rooted and no firing while it opens.
   a.inX = 1;
   m.setInput("p0", 1, 0);
@@ -139,7 +139,7 @@ console.log("opens to a village you pick:");
   check(ev.filter((e) => e.type === "portal" && e.at >= 0).length === 1 && it.portals[a.index] === 1, "a second press while one opens does nothing");
   run(m, 1, ev);
   const th = ev.find((e) => e.type === "portal" && e.at === -1) as Extract<MatchEvent, { type: "portal" }> | undefined;
-  check(!!th && a.x === th.x && a.z === th.z && Math.hypot(a.x - regions[cairo].x, a.z - regions[cairo].z) < PORTAL.ring[1] + 1, "through: standing by Cairo");
+  check(!!th && a.x === th.x && a.z === th.z && Math.hypot(a.x - regions[cairo].x, a.z - regions[cairo].z) < PORTAL.ring[1] + 1, "through: standing by Palmdelta");
   check(m.effect(a, "portal") === 0 && it.opening[a.index] < 0, "done: free to move and fire");
 
   // The phone's copy, through the wire.
@@ -168,7 +168,7 @@ console.log("the zone, and out:");
   give(m, a, 3);
   run(m, 0.5);
   if (zone) {
-    // Squeeze the zone round Kano: Cairo is outside it.
+    // Squeeze the zone round Indigo Gate: Palmdelta is outside it.
     Object.assign(zone.now, { x: regions[kano].x, z: regions[kano].z, r: 200 });
     check(!it.portalOk(m, a, cairo), "not to a village outside the safe circle");
     zone.now.r = 1e9;

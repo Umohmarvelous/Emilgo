@@ -8,8 +8,13 @@
 // Chad, Tanganyika and Malawi; and the villages at the real cities, the biggest at Lagos.
 //
 // Pure and shared (server and phones): integer-hashed noise and polynomials only, as terrain.ts requires.
+//
+// v11 (P9, the owner: "design our own map instead of using the african map … only the edge not the content … and
+// also the names of the real countries changed"): the coast is the world's own (tools/africa/coast.mjs: Africa's
+// outline blurred away, reshaped by hand, every place kept on land; the rivers run on to the new sea), and every
+// place has an invented name. The places still stand where the real ones are (by latitude and longitude, below).
 
-import { AFRICA_N, AFRICA_ROWS } from "./africaMask";
+import { AFRICA_N, AFRICA_ROWS, RIVER_MOUTHS } from "./africaMask";
 import { fbm, ridged, smooth } from "./terrain";
 
 export const AFRICA_HALF = 800;
@@ -100,14 +105,14 @@ const G = (p: Geo) => geo(p[0], p[1]);
 
 /** The sand seas (centre, radius m in the game, stretched east–west by `sx`). */
 const ERGS: { at: Geo; r: number; sx: number; name: string }[] = [
-  { at: [30, 0], r: 42, sx: 1.6, name: "Grand Erg Occidental" },
-  { at: [30, 7.5], r: 46, sx: 1.3, name: "Grand Erg Oriental" },
-  { at: [25.5, -2.5], r: 48, sx: 1.4, name: "Erg Chech" },
-  { at: [26.5, 12], r: 30, sx: 1.4, name: "Ubari" },
-  { at: [18.5, 11], r: 52, sx: 1.2, name: "Ténéré" },
-  { at: [26, 25.5], r: 58, sx: 0.8, name: "Great Sand Sea" },
-  { at: [-24.5, 15.2], r: 34, sx: 0.5, name: "Namib" },
-  { at: [17.5, 26], r: 36, sx: 1.2, name: "Libyan Desert" },
+  { at: [30, 0], r: 42, sx: 1.6, name: "West Sand Sea" },
+  { at: [30, 7.5], r: 46, sx: 1.3, name: "East Sand Sea" },
+  { at: [25.5, -2.5], r: 48, sx: 1.4, name: "Bone Sands" },
+  { at: [26.5, 12], r: 30, sx: 1.4, name: "Mirage Sands" },
+  { at: [18.5, 11], r: 52, sx: 1.2, name: "The Empty" },
+  { at: [26, 25.5], r: 58, sx: 0.8, name: "Endless Sands" },
+  { at: [-24.5, 15.2], r: 34, sx: 0.5, name: "Skeleton Dunes" },
+  { at: [17.5, 26], r: 36, sx: 1.2, name: "Glass Desert" },
 ];
 
 /** A raised region: centre, radius (m), height (m), how rough. */
@@ -122,55 +127,55 @@ export interface Rise {
   long?: number;
 }
 export const RISES: Rise[] = [
-  { at: [32.3, -4.5], r: 38, h: 46, rough: 0.6, name: "Atlas", bear: 60, long: 3.2 },
-  { at: [23.3, 5.6], r: 62, h: 52, rough: 0.7, name: "Ahaggar" },
-  { at: [21, 17.8], r: 54, h: 58, rough: 0.7, name: "Tibesti" },
-  { at: [18, 8.6], r: 34, h: 26, rough: 0.6, name: "Aïr" },
-  { at: [25.6, 9.2], r: 40, h: 22, rough: 0.5, name: "Tassili n'Ajjer", bear: 120, long: 1.8 },
-  { at: [9.5, 38.8], r: 92, h: 62, rough: 0.6, name: "Ethiopian Highlands" },
-  { at: [-1.5, 35.5], r: 120, h: 30, rough: 0.35, name: "East African plateau" },
-  { at: [-27, 27.5], r: 130, h: 30, rough: 0.3, name: "Highveld" },
-  { at: [-29.5, 29.2], r: 34, h: 58, rough: 0.6, name: "Drakensberg", bear: 30, long: 2.6 },
-  { at: [5.8, 10.5], r: 34, h: 26, rough: 0.5, name: "Adamawa" },
-  { at: [-19.5, 47], r: 30, h: 36, rough: 0.5, name: "Madagascar highlands", bear: 15, long: 3 },
-  { at: [-12, 18.5], r: 70, h: 22, rough: 0.35, name: "Bié plateau" },
-  { at: [12.5, -11], r: 40, h: 14, rough: 0.4, name: "Fouta Djallon" },
-  { at: [13, 24], r: 34, h: 20, rough: 0.5, name: "Darfur (Marra)" },
+  { at: [32.3, -4.5], r: 38, h: 46, rough: 0.6, name: "Redcliff Range", bear: 60, long: 3.2 },
+  { at: [23.3, 5.6], r: 62, h: 52, rough: 0.7, name: "Blackstone Highlands" },
+  { at: [21, 17.8], r: 54, h: 58, rough: 0.7, name: "Ashfire Range" },
+  { at: [18, 8.6], r: 34, h: 26, rough: 0.6, name: "Windhills" },
+  { at: [25.6, 9.2], r: 40, h: 22, rough: 0.5, name: "Arch Plateau", bear: 120, long: 1.8 },
+  { at: [9.5, 38.8], r: 92, h: 62, rough: 0.6, name: "Highbloom Plateau" },
+  { at: [-1.5, 35.5], r: 120, h: 30, rough: 0.35, name: "Great Plateau" },
+  { at: [-27, 27.5], r: 130, h: 30, rough: 0.3, name: "Goldveld" },
+  { at: [-29.5, 29.2], r: 34, h: 58, rough: 0.6, name: "Giants' Range", bear: 30, long: 2.6 },
+  { at: [5.8, 10.5], r: 34, h: 26, rough: 0.5, name: "Green Ridge" },
+  { at: [-19.5, 47], r: 30, h: 36, rough: 0.5, name: "Lemur Uplands", bear: 15, long: 3 },
+  { at: [-12, 18.5], r: 70, h: 22, rough: 0.35, name: "Ironsand Plateau" },
+  { at: [12.5, -11], r: 40, h: 14, rough: 0.4, name: "Springs Plateau" },
+  { at: [13, 24], r: 34, h: 20, rough: 0.5, name: "Dustcrown" },
 ];
 // v11 (the owner: "remove your makeup mountains and use the mountain assets we downloaded"): the drawn cones (Mount
 // Kenya, Rwenzori, Mount Cameroon, Ras Dashen: 80–92 m on 16–26 m, needles) are gone; they're downloaded scans now
 // (LANDMARKS), and the ranges carry scans of their own (max.ts).
 /** Low basins (the Congo's forest floor, Chad's, the Kalahari's). */
 const BASINS: { at: Geo; r: number; d: number; name: string }[] = [
-  { at: [-1, 21.5], r: 110, d: 9, name: "Congo Basin" },
-  { at: [14, 16], r: 70, d: 6, name: "Chad Basin" },
-  { at: [-22.5, 22.5], r: 90, d: 4, name: "Kalahari" },
-  { at: [17, 0], r: 60, d: 4, name: "Niger Bend" },
+  { at: [-1, 21.5], r: 110, d: 9, name: "Deepforest Basin" },
+  { at: [14, 16], r: 70, d: 6, name: "Reed Basin" },
+  { at: [-22.5, 22.5], r: 90, d: 4, name: "Thirstlands" },
+  { at: [17, 0], r: 60, d: 4, name: "Great Bend" },
 ];
 /** The Great Rift: its floor dropped, its shoulders raised (from the Afar down to Malawi). */
 const RIFT: Geo[] = [[12, 41.5], [8, 38.6], [3, 36.4], [-1.5, 36.2], [-4.5, 35.8], [-8.5, 33.6], [-12, 34.2], [-15, 35]];
 const RIFT_W: Geo[] = [[2.5, 31.2], [-1, 29.6], [-5, 29.6], [-8.5, 31]];
 
 export const RIVERS: { name: string; pts: Geo[]; w: number }[] = [
-  { name: "Nile", w: 6, pts: [[31.3, 30.4], [30, 31.2], [26.5, 31.7], [24.1, 32.9], [22, 31.4], [19.5, 30.5], [18.2, 31.8], [15.6, 32.5], [12, 32.6], [9.5, 30.7], [6, 31.6], [3.5, 31.8], [2.2, 31.4]] },
-  { name: "Blue Nile", w: 4, pts: [[15.6, 32.5], [13.5, 33.6], [11.2, 34.9], [11.6, 37.4]] },
-  { name: "Niger", w: 6, pts: [[9.8, -10.3], [12, -8.2], [13.9, -5.6], [15.5, -4.2], [16.8, -3], [16.3, -0.3], [15.6, 0.6], [13.5, 2.1], [11.9, 3.5], [10, 4.6], [8.6, 5.8], [7.8, 6.7], [6, 6.6], [5, 6.2]] },
-  { name: "Benue", w: 4, pts: [[7.8, 6.7], [8.3, 8.3], [9.3, 12.4]] },
-  { name: "Congo", w: 7, pts: [[-6.05, 12.4], [-5.6, 13.6], [-4.3, 15.3], [-3.2, 16.3], [-1, 17.4], [1, 18.3], [2, 21.5], [1, 23.5], [0.5, 25.2], [-2, 26.2], [-5, 27], [-8, 26.4], [-11, 26.3]] },
-  { name: "Zambezi", w: 6, pts: [[-18.6, 36.4], [-17.5, 35.3], [-16.2, 32.4], [-15.6, 30.4], [-16.5, 28.8], [-17.9, 25.85], [-17.5, 24], [-15.5, 23.1], [-13, 22.5]] },
-  { name: "Orange", w: 4, pts: [[-28.6, 16.5], [-28.7, 19.2], [-29.4, 22], [-29.6, 24.8], [-29.4, 26.8], [-29.3, 28.4]] },
-  { name: "Senegal", w: 4, pts: [[16, -16.5], [16.5, -14.5], [14.8, -12.4], [13, -11]] },
-  { name: "Volta", w: 4, pts: [[5.8, 0.7], [7.5, 0], [9.5, -0.5], [11, -1]] },
+  { name: "Longwater", w: 6, pts: [[31.3, 30.4], [30, 31.2], [26.5, 31.7], [24.1, 32.9], [22, 31.4], [19.5, 30.5], [18.2, 31.8], [15.6, 32.5], [12, 32.6], [9.5, 30.7], [6, 31.6], [3.5, 31.8], [2.2, 31.4]] },
+  { name: "Bluewater", w: 4, pts: [[15.6, 32.5], [13.5, 33.6], [11.2, 34.9], [11.6, 37.4]] },
+  { name: "Bendriver", w: 6, pts: [[9.8, -10.3], [12, -8.2], [13.9, -5.6], [15.5, -4.2], [16.8, -3], [16.3, -0.3], [15.6, 0.6], [13.5, 2.1], [11.9, 3.5], [10, 4.6], [8.6, 5.8], [7.8, 6.7], [6, 6.6], [5, 6.2]] },
+  { name: "Hippo River", w: 4, pts: [[7.8, 6.7], [8.3, 8.3], [9.3, 12.4]] },
+  { name: "Deepriver", w: 7, pts: [[-6.05, 12.4], [-5.6, 13.6], [-4.3, 15.3], [-3.2, 16.3], [-1, 17.4], [1, 18.3], [2, 21.5], [1, 23.5], [0.5, 25.2], [-2, 26.2], [-5, 27], [-8, 26.4], [-11, 26.3]] },
+  { name: "Thunderriver", w: 6, pts: [[-18.6, 36.4], [-17.5, 35.3], [-16.2, 32.4], [-15.6, 30.4], [-16.5, 28.8], [-17.9, 25.85], [-17.5, 24], [-15.5, 23.1], [-13, 22.5]] },
+  { name: "Sandriver", w: 4, pts: [[-28.6, 16.5], [-28.7, 19.2], [-29.4, 22], [-29.6, 24.8], [-29.4, 26.8], [-29.3, 28.4]] },
+  { name: "Westriver", w: 4, pts: [[16, -16.5], [16.5, -14.5], [14.8, -12.4], [13, -11]] },
+  { name: "Damriver", w: 4, pts: [[5.8, 0.7], [7.5, 0], [9.5, -0.5], [11, -1]] },
 ];
 export const LAKES: { name: string; at: Geo; rx: number; rz: number; rot: number }[] = [
-  { name: "Lake Victoria", at: [-1, 33], rx: 24, rz: 22, rot: 0 },
-  { name: "Lake Chad", at: [13.2, 14.4], rx: 9, rz: 8, rot: 0 },
-  { name: "Lake Tanganyika", at: [-6.3, 29.6], rx: 5, rz: 33, rot: -0.25 },
-  { name: "Lake Malawi", at: [-11.9, 34.6], rx: 5, rz: 28, rot: 0.12 },
-  { name: "Lake Volta", at: [7.4, -0.1], rx: 6, rz: 11, rot: 0.3 },
-  { name: "Lake Tana", at: [12, 37.3], rx: 5, rz: 5, rot: 0 },
-  { name: "Lake Turkana", at: [3.5, 36.1], rx: 3.5, rz: 15, rot: 0.15 },
-  { name: "Lake Kariba", at: [-17, 28], rx: 9, rz: 3, rot: -0.5 },
+  { name: "Mirror Lake", at: [-1, 33], rx: 24, rz: 22, rot: 0 },
+  { name: "Reed Lake", at: [13.2, 14.4], rx: 9, rz: 8, rot: 0 },
+  { name: "Long Lake", at: [-6.3, 29.6], rx: 5, rz: 33, rot: -0.25 },
+  { name: "Star Lake", at: [-11.9, 34.6], rx: 5, rz: 28, rot: 0.12 },
+  { name: "Dam Lake", at: [7.4, -0.1], rx: 6, rz: 11, rot: 0.3 },
+  { name: "Source Lake", at: [12, 37.3], rx: 5, rz: 5, rot: 0 },
+  { name: "Jade Lake", at: [3.5, 36.1], rx: 3.5, rz: 15, rot: 0.15 },
+  { name: "Gorge Lake", at: [-17, 28], rx: 9, rz: 3, rot: -0.5 },
 ];
 
 /** The landmarks the owner picked, each with its model (africaModels.ts) and what it is. */
@@ -179,55 +184,55 @@ export const LAKES: { name: string; at: Geo; rx: number; rz: number; rot: number
 export const LANDMARKS: { id: string; name: string; at: Geo; model: string; scale?: number; top?: number; rise?: number; kind: "mountain" | "arch" | "cliff" | "rock" }[] = [
   // v11: no scan is stretched up more than MOUNTAIN_RISE times its width's scale (max.ts): Kibo was 5.5 times, Zuma
   // 4.4, Hombori 3.5 (the owner: "a very sharp end and a weird slope"); they're wider instead.
-  { id: "kibo", name: "Kilimanjaro (Kibo)", at: [-3.07, 37.35], model: "kibo", scale: 0.8, top: 90, rise: 1.8, kind: "mountain" },
-  { id: "tahat", name: "Ahaggar (Assekrem)", at: [23.2, 5.7], model: "massif", scale: 0.6, top: 70, kind: "mountain" },
-  { id: "tibesti", name: "Tibesti (Emi Koussi)", at: [20.9, 18], model: "peak", scale: 0.8, top: 70, kind: "mountain" },
-  { id: "zuma", name: "Zuma Rock", at: [9.13, 7.23], model: "inselberg", scale: 1.3, top: 60, kind: "mountain" },
-  { id: "tassili", name: "Tassili Arch", at: [25.4, 8.8], model: "arch", kind: "arch" },
-  { id: "drakensberg", name: "Drakensberg Amphitheatre", at: [-28.75, 28.9], model: "cliff", scale: 1.6, kind: "cliff" },
-  { id: "table", name: "Table Mountain", at: [-33.96, 18.42], model: "cliff", scale: 1.2, kind: "cliff" },
-  { id: "hombori", name: "Hand of Fatima (Hombori)", at: [15.3, -1.7], model: "inselberg", scale: 0.9, top: 32, kind: "mountain" },
-  { id: "spitzkoppe", name: "Spitzkoppe", at: [-21.8, 15.2], model: "boulders", scale: 1.4, kind: "rock" },
-  { id: "matobo", name: "Matobo Hills", at: [-20.5, 28.5], model: "boulders", scale: 1.2, kind: "rock" },
-  { id: "aksum", name: "Simien cliffs", at: [13.2, 38], model: "cliff", scale: 1.3, kind: "cliff" },
-  { id: "kenya", name: "Mount Kenya", at: [-0.15, 37.3], model: "peak", scale: 0.55, top: 66, kind: "mountain" },
-  { id: "rwenzori", name: "Rwenzori", at: [0.4, 29.9], model: "massif", scale: 0.35, top: 66, kind: "mountain" },
-  { id: "cameroon", name: "Mount Cameroon", at: [4.2, 9.2], model: "kibo", scale: 0.55, top: 55, kind: "mountain" },
-  { id: "rasdashen", name: "Ras Dashen", at: [13.2, 38.4], model: "massif", scale: 0.35, top: 68, kind: "mountain" },
+  { id: "kibo", name: "Whitecrown Peak", at: [-3.07, 37.35], model: "kibo", scale: 0.8, top: 90, rise: 1.8, kind: "mountain" },
+  { id: "tahat", name: "Blackstone Massif", at: [23.2, 5.7], model: "massif", scale: 0.6, top: 70, kind: "mountain" },
+  { id: "tibesti", name: "Ashfire Peak", at: [20.9, 18], model: "peak", scale: 0.8, top: 70, kind: "mountain" },
+  { id: "zuma", name: "Thunder Rock", at: [9.13, 7.23], model: "inselberg", scale: 1.3, top: 60, kind: "mountain" },
+  { id: "tassili", name: "Sky Arch", at: [25.4, 8.8], model: "arch", kind: "arch" },
+  { id: "drakensberg", name: "Giants' Wall", at: [-28.75, 28.9], model: "cliff", scale: 1.6, kind: "cliff" },
+  { id: "table", name: "Flattop", at: [-33.96, 18.42], model: "cliff", scale: 1.2, kind: "cliff" },
+  { id: "hombori", name: "Five Fingers", at: [15.3, -1.7], model: "inselberg", scale: 0.9, top: 32, kind: "mountain" },
+  { id: "spitzkoppe", name: "Spire Rocks", at: [-21.8, 15.2], model: "boulders", scale: 1.4, kind: "rock" },
+  { id: "matobo", name: "Balancing Stones", at: [-20.5, 28.5], model: "boulders", scale: 1.2, kind: "rock" },
+  { id: "aksum", name: "Eagle Cliffs", at: [13.2, 38], model: "cliff", scale: 1.3, kind: "cliff" },
+  { id: "kenya", name: "Greyhorn", at: [-0.15, 37.3], model: "peak", scale: 0.55, top: 66, kind: "mountain" },
+  { id: "rwenzori", name: "Mistpeaks", at: [0.4, 29.9], model: "massif", scale: 0.35, top: 66, kind: "mountain" },
+  { id: "cameroon", name: "Firemount", at: [4.2, 9.2], model: "kibo", scale: 0.55, top: 55, kind: "mountain" },
+  { id: "rasdashen", name: "Highwatch", at: [13.2, 38.4], model: "massif", scale: 0.35, top: 68, kind: "mountain" },
 ];
 
-/** The villages, at the real cities (size: houses; mud: the Sahel's earth houses, else huts and mud mixed). */
+/** The villages, where the real cities are, by names of their own (size: houses; mud: the Sahel's earth houses, else huts and mud mixed). */
 export const VILLAGES: { name: string; at: Geo; n: number; mud: number }[] = [
-  { name: "Lagos", at: [6.45, 3.4], n: 16, mud: 0.4 },
-  { name: "Abuja", at: [9.07, 7.4], n: 9, mud: 0.5 },
-  { name: "Kano", at: [12, 8.5], n: 9, mud: 0.9 },
-  { name: "Ibadan", at: [7.4, 3.9], n: 6, mud: 0.5 },
-  { name: "Accra", at: [5.6, -0.2], n: 7, mud: 0.4 },
-  { name: "Dakar", at: [14.7, -17.4], n: 6, mud: 0.7 },
-  { name: "Bamako", at: [12.6, -8], n: 6, mud: 0.9 },
-  { name: "Timbuktu", at: [16.77, -3], n: 6, mud: 1 },
-  { name: "Djenné", at: [13.9, -4.55], n: 4, mud: 1 },
-  { name: "Niamey", at: [13.5, 2.1], n: 5, mud: 0.9 },
-  { name: "Agadez", at: [17, 8], n: 4, mud: 1 },
-  { name: "Ouagadougou", at: [12.4, -1.5], n: 5, mud: 0.8 },
-  { name: "Cairo", at: [30, 31.2], n: 9, mud: 0.9 },
-  { name: "Khartoum", at: [15.5, 32.5], n: 6, mud: 0.9 },
-  { name: "Marrakesh", at: [31.6, -8], n: 6, mud: 1 },
-  { name: "Tunis", at: [36.8, 10.2], n: 5, mud: 0.8 },
-  { name: "Addis Ababa", at: [9, 38.7], n: 7, mud: 0.4 },
-  { name: "Nairobi", at: [-1.3, 36.8], n: 7, mud: 0.3 },
-  { name: "Kampala", at: [0.35, 32.6], n: 6, mud: 0.3 },
-  { name: "Mombasa", at: [-4, 39.6], n: 5, mud: 0.4 },
-  { name: "Dar es Salaam", at: [-6.8, 39.25], n: 5, mud: 0.4 },
-  { name: "Kinshasa", at: [-4.3, 15.3], n: 8, mud: 0.3 },
-  { name: "Douala", at: [4.05, 9.7], n: 5, mud: 0.3 },
-  { name: "Luanda", at: [-8.8, 13.25], n: 5, mud: 0.4 },
-  { name: "Lusaka", at: [-15.4, 28.3], n: 5, mud: 0.3 },
-  { name: "Harare", at: [-17.8, 31], n: 5, mud: 0.3 },
-  { name: "Johannesburg", at: [-26.2, 28], n: 8, mud: 0.3 },
-  { name: "Cape Town", at: [-33.9, 18.6], n: 6, mud: 0.3 },
-  { name: "Windhoek", at: [-22.6, 17.1], n: 4, mud: 0.6 },
-  { name: "Antananarivo", at: [-18.9, 47.5], n: 5, mud: 0.4 },
+  { name: "Lantern Bay", at: [6.45, 3.4], n: 16, mud: 0.4 },
+  { name: "Crownstone", at: [9.07, 7.4], n: 9, mud: 0.5 },
+  { name: "Indigo Gate", at: [12, 8.5], n: 9, mud: 0.9 },
+  { name: "Sevenhills", at: [7.4, 3.9], n: 6, mud: 0.5 },
+  { name: "Goldshore", at: [5.6, -0.2], n: 7, mud: 0.4 },
+  { name: "Sunset Cape", at: [14.7, -17.4], n: 6, mud: 0.7 },
+  { name: "Crocodile Ford", at: [12.6, -8], n: 6, mud: 0.9 },
+  { name: "Saltroad", at: [16.77, -3], n: 6, mud: 1 },
+  { name: "Mudspire", at: [13.9, -4.55], n: 4, mud: 1 },
+  { name: "Hippo Reach", at: [13.5, 2.1], n: 5, mud: 0.9 },
+  { name: "Dunegate", at: [17, 8], n: 4, mud: 1 },
+  { name: "Mask Market", at: [12.4, -1.5], n: 5, mud: 0.8 },
+  { name: "Palmdelta", at: [30, 31.2], n: 9, mud: 0.9 },
+  { name: "Twinflow", at: [15.5, 32.5], n: 6, mud: 0.9 },
+  { name: "Redwall", at: [31.6, -8], n: 6, mud: 1 },
+  { name: "Saltwind", at: [36.8, 10.2], n: 5, mud: 0.8 },
+  { name: "Highbloom", at: [9, 38.7], n: 7, mud: 0.4 },
+  { name: "Coldspring", at: [-1.3, 36.8], n: 7, mud: 0.3 },
+  { name: "Impala Hill", at: [0.35, 32.6], n: 6, mud: 0.3 },
+  { name: "Coral Harbour", at: [-4, 39.6], n: 5, mud: 0.4 },
+  { name: "Calm Harbour", at: [-6.8, 39.25], n: 5, mud: 0.4 },
+  { name: "Rapidsend", at: [-4.3, 15.3], n: 8, mud: 0.3 },
+  { name: "Mangrove Point", at: [4.05, 9.7], n: 5, mud: 0.3 },
+  { name: "Ironsand", at: [-8.8, 13.25], n: 5, mud: 0.4 },
+  { name: "Copper Crossing", at: [-15.4, 28.3], n: 5, mud: 0.3 },
+  { name: "Granite Hollow", at: [-17.8, 31], n: 5, mud: 0.3 },
+  { name: "Deepgold", at: [-26.2, 28], n: 8, mud: 0.3 },
+  { name: "Stormcape", at: [-33.9, 18.6], n: 6, mud: 0.3 },
+  { name: "Dryveld", at: [-22.6, 17.1], n: 4, mud: 0.6 },
+  { name: "Lemur Rise", at: [-18.9, 47.5], n: 5, mud: 0.4 },
 ];
 
 // ── The shape of the land ──
@@ -264,7 +269,17 @@ export function lineDist(pts: readonly [number, number][], x: number, z: number)
 const W_RIFT = RIFT.map(G);
 const W_KIBO = G([-3.07, 37.35]);
 const W_RIFTW = RIFT_W.map(G);
-export const W_RIVERS = RIVERS.map((r) => ({ name: r.name, w: r.w, pts: r.pts.map(G) }));
+/** v11 (P9): each river on to the new coast from its old mouth (africaMask.ts, written with the coast). */
+export const W_RIVERS = RIVERS.map((r) => {
+  const pts: [number, number][] = r.pts.map(G);
+  const out = RIVER_MOUTHS[r.name];
+  if (out) {
+    const ext = out.pts.map(([x, z]) => [x, z] as [number, number]);
+    if (out.at === "end") pts.push(...ext);
+    else pts.unshift(...ext.reverse());
+  }
+  return { name: r.name, w: r.w, pts };
+});
 
 /** An elliptical falloff: 1 at the centre, 0 at r (stretched along `bear`). */
 function blob(x: number, z: number, at: [number, number], r: number, bear = 0, long = 1): number {

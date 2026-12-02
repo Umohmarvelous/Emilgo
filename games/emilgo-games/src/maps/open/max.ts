@@ -5,8 +5,8 @@
 //   the ground     the continent's relief (ergs, plateaus, the Rift, basins, rivers cut in, lakes), the sea round it
 //   mountains      the downloaded mountains, cliffs, arch and boulders at their real places, their height grids
 //                  stamped into the ground so you walk up what you see
-//   villages       at 30 real cities, built only from the three African houses (the round thatched hut, the mud
-//                  house, the old mud house), each house on its own levelled pad; the biggest at Lagos
+//   villages       where 30 real cities are (v11: by names of their own), built only from the three African houses (the round thatched hut, the mud
+//                  house, the old mud house), each house on its own levelled pad; the biggest at Lantern Bay (Lagos)
 //   tracks         laterite between neighbouring villages
 //   trees          by biome: palms through the forest belt, acacias and baobabs on the savanna, candelabra and
 //                  thorn in the Sahel, date palms along the desert's rivers, pines on the high ground
@@ -438,11 +438,11 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   for (const v of villages) {
     // At the village's edge, facing its well (the middle): the way in.
     const a = hash(Math.round(v.x), Math.round(v.z), seed + 91) / 4294967296 * Math.PI * 2;
-    wishes.push({ x: v.x + dcos(a) * (v.r + 4), z: v.z + dsin(a) * (v.r + 4), fx: v.x, fz: v.z, kind: "landmark", r: 14, premium: v.name === "Lagos", rural: true });
+    wishes.push({ x: v.x + dcos(a) * (v.r + 4), z: v.z + dsin(a) * (v.r + 4), fx: v.x, fz: v.z, kind: "landmark", r: 14, premium: v.name === "Lantern Bay", rural: true });
   }
-  for (const name of ["Lagos", "Cairo", "Kinshasa", "Nairobi", "Johannesburg"]) {
+  for (const name of ["Lantern Bay", "Palmdelta", "Rapidsend", "Coldspring", "Deepgold"]) {
     const v = villages.find((q) => q.name === name);
-    if (v) wishes.push({ x: v.x, z: v.z + v.r * 0.3, fx: v.x, fz: v.z + v.r, kind: "plaza", portrait: true, r: v.r * 0.6, premium: name === "Lagos" });
+    if (v) wishes.push({ x: v.x, z: v.z + v.r * 0.3, fx: v.x, fz: v.z + v.r, kind: "plaza", portrait: true, r: v.r * 0.6, premium: name === "Lantern Bay" });
   }
   const boards = placeBoards("af", wishes, 1, H, boardGround, placements, solids, spawns, (x, z) => terrain.at(x, z), { sin: dsin, cos: dcos });
 

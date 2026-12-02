@@ -943,7 +943,8 @@ export const NET = {
   // 26 (v10): the Africa world (its terrain, villages, props and billboards: everything moved), the spiders and their
   //    egg sacs, the Glyph Shield and Glyph Portal (the pack action carries a region: `in.k` up to 21 bits), the
   //    world's edge band, new events (warded, edge, sp*, spnest, portal), the "nest" hit kind.
-  protocol: 26,
+  // 27 (v11): the world's own coast (the land, the villages and props near the sea moved), the Ancestral Ward's dome.
+  protocol: 27,
   tickHz: 60,
   /** Server → client state broadcasts per second. */
   snapshotHz: 15,

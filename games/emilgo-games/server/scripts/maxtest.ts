@@ -37,8 +37,8 @@ const by: Record<string, number> = {};
 for (const p of P) by[AFRICA_MODELS[p.m].cat] = (by[AFRICA_MODELS[p.m].cat] ?? 0) + 1;
 check((by.building ?? 0) > 150 && (by.tree ?? 0) > 600, `villages and trees: ${by.building} houses, ${by.tree} trees, ${by.rock ?? 0} rocks`);
 check(L.areas.length === VILLAGES.length && L.landmarks.filter((l) => l.id.startsWith("af-") && !l.id.endsWith("-well")).length === LANDMARKS.length, `${VILLAGES.length} villages and ${LANDMARKS.length} landmarks on the compass`);
-const lagos = L.areas.find((a) => a.name === "Lagos")!;
-check(L.areas.every((a) => a.r <= lagos.r), "Lagos is the biggest village");
+const lagos = L.areas.find((a) => a.name === "Lantern Bay")!;
+check(L.areas.every((a) => a.r <= lagos.r), "Lantern Bay (where Lagos is) is the biggest village");
 check(L.spawns.length >= 60 && L.spawns.every(([x, z]) => coastDistance(x, z) > 10), `starts for 24 players, all on land: ${L.spawns.length}`);
 check(L.sea === SEA_LEVEL, "the sea's level is set (the water is drawn and the edge knows the coast)");
 const space = layoutSpace(L);
@@ -88,7 +88,7 @@ console.log("the ground:");
   check(space.ray(kibo.x - 170, ya, kibo.z, 1, 0, 0, 170) < 165, "a level shot into the mountain stops in its side");
   // The sea: below its level off the coast, the land above it.
   const [dx, dz] = geo(14.7, -19);
-  check(T.at(dx, dz) < SEA_LEVEL - 0.5, `the Atlantic off Dakar is water (${T.at(dx, dz).toFixed(1)} m)`);
+  check(T.at(dx, dz) < SEA_LEVEL - 0.5, `the sea off Sunset Cape (Dakar) is water (${T.at(dx, dz).toFixed(1)} m)`);
   // The Sahara's dunes only in the ergs; the Congo low; the Ahaggar high.
   const [ax, az] = geo(23.3, 5.6);
   const [cx, cz] = geo(-1, 21.5);
