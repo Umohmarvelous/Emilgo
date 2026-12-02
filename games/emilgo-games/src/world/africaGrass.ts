@@ -12,10 +12,15 @@
 //              across the ground; lit as the ground (normal up: no black backs); past 65% of the reach it sinks away
 //   tiers      Low: none (as before). Medium: the low cut (drygrass the medium cut: its low smears), out to 40 m.
 //              High/Max: the tier's cut, out to 50 m.
+//   v11 (P8, the owner: "more grass, visibly"): DENSE times the tufts (4 Medium, 4.5 High) within FULL m and a share of
+//              them further (they sink away there), the mixed tufts a little larger, and drawn as the props
+//              are (P7): one draw per kind's part for every cell in front of the camera (a cell beside or behind it
+//              only when close), refilled when a cell comes or goes, the camera crosses a cell or turns 20°; was a
+//              draw per cell per part, every cell round the camera.
 //
 // The "grass" source carries a painted ground slab (one triangle after the cut): dropped by its material.
 
-import { Color, DoubleSide, type Group, InstancedMesh, type Material, Matrix4, Quaternion, Vector3 } from "three";
+import { Color, DoubleSide, DynamicDrawUsage, type Group, InstancedMesh, type Material, Matrix4, Quaternion, Vector3 } from "three";
 import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
 import { AFRICA_MODELS } from "../content/africaModels";
 import type { Space } from "../game/core/space";
@@ -26,12 +31,24 @@ import type { OpenLayout } from "../maps/open/naija";
 import { patchField } from "../maps/open/patches";
 
 const CELL = 50;
+/** v11 (P8): tries per cell (was 110 at every tier). */
+const TRIES = 110;
+const DENSE = [0, 4, 4.5, 5];
+/** A cell beside or behind the camera still drawn within this (m); in front, out to the reach. */
+const NEAR = 14;
+/** Cells drawn when their bearing from the camera is within this of its heading (the screen's half-width + margin). */
+const HALF_VIEW = (78 * Math.PI) / 180;
+/** Every tuft within FULL m of the camera; past it a share of them (FAR by tier: the rest sink away there anyway). */
+const FULL = 22;
+const FAR = [0, 0.3, 0.42, 0.5];
+/** Refill after the camera moved this far (the full ring follows it). */
+const REFILL_MOVE = 5;
 const KINDS = ["grass", "grassmix", "drygrass"] as const;
 type Kind = (typeof KINDS)[number];
 /** Each kind's scale (the downloaded patches are 7.6 m, 4 × 2.6 m and 21.7 m across) and how many of a cell's tries stay. */
 const KIND: Record<Kind, { s: [number, number]; per: number }> = {
-  grass: { s: [0.55, 0.85], per: 70 },
-  grassmix: { s: [0.8, 1.2], per: 95 },
+  grass: { s: [0.65, 0.95], per: 70 },
+  grassmix: { s: [1.0, 1.45], per: 95 },
   drygrass: { s: [0.75, 1.0], per: 22 },
 };
 
@@ -42,14 +59,33 @@ const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _c = new Color();
 
+/** A cell's tufts by kind: 16 floats (matrix) and 3 (tint) per tuft. */
 interface Cell {
-  meshes: InstancedMesh[];
+  cx: number;
+  cz: number;
+  mats: Record<Kind, Float32Array>;
+  cols: Record<Kind, Float32Array>;
+  /** Each tuft's own 0–1 (whether it stays past FULL). */
+  keep: Record<Kind, Float32Array>;
+}
+
+/** One kind's draws: a mesh per part, all sharing one matrix and one tint buffer. */
+interface Pool {
+  ims: InstancedMesh[];
+  cap: number;
 }
 
 export class AfricaGrass {
   private readonly reach: number;
   private readonly n: number;
   private readonly made = new Map<number, Cell>();
+  private readonly pools = new Map<Kind, Pool>();
+  private readonly tries: number;
+  private dirty = false;
+  private lastCell = -1;
+  private lastYaw = 1e9;
+  private lastX = 1e9;
+  private lastZ = 1e9;
   private readonly models = new Map<Kind, { mesh: AfricaMesh; mats: Material[]; h: number } | null>();
   private loading = false;
   private tick = 0;
@@ -63,6 +99,7 @@ export class AfricaGrass {
   ) {
     this.reach = spec.tier >= 2 ? 50 : 40;
     this.n = Math.ceil((L.half * 2) / CELL);
+    this.tries = Math.round(TRIES * (DENSE[spec.tier] ?? 3));
   }
 
   private load(): void {
@@ -113,7 +150,7 @@ export class AfricaGrass {
     return m;
   }
 
-  update(cam: Vector3): void {
+  update(cam: Vector3, focus: Vector3 = cam): void {
     this.load();
     const { n } = this;
     const H = this.L.half;
@@ -135,21 +172,131 @@ export class AfricaGrass {
           }
         }
       }
-      if (best >= 0) this.made.set(best, this.make(best % n, Math.floor(best / n)));
+      if (best >= 0) {
+        this.made.set(best, this.make(best % n, Math.floor(best / n)));
+        this.dirty = true;
+      }
     }
-    for (const [k, cell] of this.made) {
+    for (const k of this.made.keys()) {
       if (Math.abs((k % n) - ci) > r + 2 || Math.abs(Math.floor(k / n) - cj) > r + 2) {
-        this.drop(cell);
         this.made.delete(k);
+        this.dirty = true;
+      }
+    }
+    // Refill when a cell came or went, the camera crossed into another cell, moved REFILL_MOVE or turned 20°.
+    const here = cj * n + ci;
+    const hx = focus.x - cam.x;
+    const hz = focus.z - cam.z;
+    const yaw = hx * hx + hz * hz > 1e-4 ? Math.atan2(hx, hz) : this.lastYaw;
+    let turn = Math.abs(yaw - this.lastYaw);
+    if (turn > Math.PI) turn = 2 * Math.PI - turn;
+    if (this.dirty || here !== this.lastCell || turn > 0.35 || Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) > REFILL_MOVE) {
+      this.dirty = false;
+      this.lastCell = here;
+      this.lastYaw = yaw;
+      this.lastX = cam.x;
+      this.lastZ = cam.z;
+      this.fill(cam, yaw);
+    }
+  }
+
+  /** Copy the tufts of every cell in sight into each kind's buffers. */
+  private fill(cam: Vector3, yaw: number): void {
+    const use: Cell[] = [];
+    for (const c of this.made.values()) {
+      const dx = Math.max(0, Math.abs(cam.x - c.cx) - CELL / 2);
+      const dz = Math.max(0, Math.abs(cam.z - c.cz) - CELL / 2);
+      const d = Math.hypot(dx, dz);
+      if (d > this.reach) continue;
+      if (d > NEAR) {
+        // In front: some corner of the cell within the cone round the heading.
+        let ok = false;
+        for (let q = 0; q < 4 && !ok; q++) {
+          const ax = c.cx + (q & 1 ? 1 : -1) * (CELL / 2) - cam.x;
+          const az = c.cz + (q & 2 ? 1 : -1) * (CELL / 2) - cam.z;
+          let a = Math.abs(Math.atan2(ax, az) - yaw);
+          if (a > Math.PI) a = 2 * Math.PI - a;
+          ok = a < HALF_VIEW;
+        }
+        if (!ok) continue;
+      }
+      use.push(c);
+    }
+    for (const k of KINDS) {
+      const mod = this.models.get(k);
+      if (!mod) continue;
+      let total = 0;
+      for (const c of use) total += c.mats[k].length / 16;
+      const pool = this.pool(k, mod, total);
+      if (!pool) continue;
+      const first = pool.ims[0];
+      const M = first.instanceMatrix.array as Float32Array;
+      const C = first.instanceColor!.array as Float32Array;
+      const far = FAR[this.spec.tier] ?? 0.65;
+      const full2 = FULL * FULL;
+      let o = 0;
+      for (const c of use) {
+        const cm = c.mats[k];
+        const cc = c.cols[k];
+        const cnt = cm.length / 16;
+        for (let q = 0; q < cnt; q++) {
+          const dx = cm[q * 16 + 12] - cam.x;
+          const dz = cm[q * 16 + 14] - cam.z;
+          // Past FULL a fixed share (each tuft's own number), so the same ones stay as the camera moves.
+          if (dx * dx + dz * dz > full2 && c.keep[k][q] > far) continue;
+          M.set(cm.subarray(q * 16, q * 16 + 16), o * 16);
+          C.set(cc.subarray(q * 3, q * 3 + 3), o * 3);
+          o++;
+        }
+      }
+      first.instanceMatrix.clearUpdateRanges();
+      first.instanceMatrix.addUpdateRange(0, o * 16);
+      first.instanceMatrix.needsUpdate = true;
+      first.instanceColor!.clearUpdateRanges();
+      first.instanceColor!.addUpdateRange(0, o * 3);
+      first.instanceColor!.needsUpdate = true;
+      for (const im of pool.ims) {
+        im.count = o;
+        im.visible = o > 0;
+        if (o) im.computeBoundingSphere();
       }
     }
   }
 
-  private drop(c: Cell): void {
-    for (const m of c.meshes) {
-      this.group.remove(m);
-      m.dispose();
+  /** The kind's meshes, made (or made again, larger) to hold `need` tufts; null while it has none to draw. */
+  private pool(k: Kind, mod: { mesh: AfricaMesh; mats: Material[] }, need: number): Pool | null {
+    let p = this.pools.get(k);
+    if (p && p.cap >= need) return p;
+    if (!p && !need) return null;
+    if (p) for (const im of p.ims) this.dropMesh(im);
+    const cap = Math.max(256, Math.ceil(need * 1.4));
+    const ims: InstancedMesh[] = [];
+    for (let pi = 0; pi < mod.mesh.parts.length; pi++) {
+      const im = new InstancedMesh(mod.mesh.parts[pi].geometry, mod.mats[pi], cap);
+      if (pi === 0) {
+        im.instanceMatrix.setUsage(DynamicDrawUsage);
+        im.setColorAt(0, _c.setRGB(1, 1, 1));
+        im.instanceColor!.setUsage(DynamicDrawUsage);
+      } else {
+        // The other parts draw the same tufts (one buffer).
+        im.instanceMatrix = ims[0].instanceMatrix;
+        im.instanceColor = ims[0].instanceColor;
+      }
+      im.count = 0;
+      im.receiveShadow = this.spec.shadows;
+      im.matrixAutoUpdate = false;
+      im.updateMatrixWorld(true);
+      this.group.add(im);
+      ims.push(im);
     }
+    p = { ims, cap };
+    this.pools.set(k, p);
+    return p;
+  }
+
+  private dropMesh(im: InstancedMesh): void {
+    this.group.remove(im);
+    im.dispose();
   }
 
   private make(i: number, j: number): Cell {
@@ -162,7 +309,7 @@ export class AfricaGrass {
     const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     const pts: Record<Kind, number[]> = { grass: [], grassmix: [], drygrass: [] };
     // One try per kind's share: a point, its biome picks the kind; it stays if that kind's density says so.
-    const tries = 110;
+    const tries = this.tries;
     for (let t = 0; t < tries; t++) {
       const x = x0 + rnd() * CELL;
       const z = z0 + rnd() * CELL;
@@ -175,46 +322,34 @@ export class AfricaGrass {
       const lush = patchField(x, z, 60, 41);
       const dry = b === "sahel" || b === "karoo" || b === "desert";
       const k: Kind = dry ? "drygrass" : b === "forest" || (b === "highland" && lush > 0.5) || lush > 0.62 ? "grass" : "grassmix";
-      if (u * tries > KIND[k].per) continue;
+      if (u * TRIES > KIND[k].per) continue;
       if (space.topNear(x, z, 1.2) > 0.05) continue;
       const sc = KIND[k].s[0] + (KIND[k].s[1] - KIND[k].s[0]) * v;
       pts[k].push(x, y - 0.04, z, a, sc, dry ? lush * 0.25 : lush, rnd());
     }
-    const meshes: InstancedMesh[] = [];
+    const mats = {} as Record<Kind, Float32Array>;
+    const cols = {} as Record<Kind, Float32Array>;
+    const keep = {} as Record<Kind, Float32Array>;
     for (const k of KINDS) {
       const P = pts[k];
       const c = P.length / 7;
-      const mod = this.models.get(k);
-      if (!c || !mod) continue;
-      let first: InstancedMesh | null = null;
-      for (let pi = 0; pi < mod.mesh.parts.length; pi++) {
-        const im = new InstancedMesh(mod.mesh.parts[pi].geometry, mod.mats[pi], c);
-        if (!first) {
-          for (let q = 0; q < c; q++) {
-            const o = q * 7;
-            _q.setFromAxisAngle(_up, P[o + 3]);
-            im.setMatrixAt(q, _m.compose(_p.set(P[o], P[o + 1], P[o + 2]), _q, _s.set(P[o + 4], P[o + 4] * (0.85 + P[o + 6] * 0.3), P[o + 4])));
-            im.setColorAt(q, patchTint(P[o + 5], P[o + 6], _c));
-          }
-          first = im;
-        } else {
-          // The other parts draw the same instances (one buffer).
-          im.instanceMatrix = first.instanceMatrix;
-          im.instanceColor = first.instanceColor;
-        }
-        im.computeBoundingSphere();
-        im.receiveShadow = this.spec.shadows;
-        im.matrixAutoUpdate = false;
-        im.updateMatrixWorld(true);
-        this.group.add(im);
-        meshes.push(im);
+      const M = (mats[k] = new Float32Array(c * 16));
+      const C = (cols[k] = new Float32Array(c * 3));
+      const K = (keep[k] = new Float32Array(c));
+      for (let q = 0; q < c; q++) {
+        const o = q * 7;
+        K[q] = rnd();
+        _q.setFromAxisAngle(_up, P[o + 3]);
+        _m.compose(_p.set(P[o], P[o + 1], P[o + 2]), _q, _s.set(P[o + 4], P[o + 4] * (0.85 + P[o + 6] * 0.3), P[o + 4])).toArray(M, q * 16);
+        patchTint(P[o + 5], P[o + 6], _c).toArray(C, q * 3);
       }
     }
-    return { meshes };
+    return { cx: x0 + CELL / 2, cz: z0 + CELL / 2, mats, cols, keep };
   }
 
   dispose(): void {
-    for (const c of this.made.values()) this.drop(c);
+    for (const p of this.pools.values()) for (const im of p.ims) this.dropMesh(im);
+    this.pools.clear();
     this.made.clear();
     for (const m of this.models.values()) for (const mat of m?.mats ?? []) mat.dispose();
   }

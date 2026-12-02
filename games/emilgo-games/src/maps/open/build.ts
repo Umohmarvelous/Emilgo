@@ -1759,7 +1759,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
         lightning.update(dt, cam);
         hemi.intensity = hemiBase + lightning.light * 1.6;
       }
-      grass?.update(cam);
+      grass?.update(cam, focus);
       props?.update(cam, focus);
       const here = cellIndex(cam.x, cam.z);
       const usePvs = cam.y < PVS_EYE;
