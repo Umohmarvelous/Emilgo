@@ -47,3 +47,28 @@ For my answers:
 2. I pick the HM2 and HM3   (huts)
 3. Yes, find one to download and upgrade the spider system adding better sounds and making it more intense taking inspirations from popular games online.   (egg sac model)
 4. Ok   (deploy steps)
+
+
+# v11 brief, part 2 (owner, 2 Dec 2026 05:03, verbatim)
+
+What is the winner glyphs show me with pictures. I want glyphs designs remain not gone so if you have remove glyph bring it back.
+
+Performance audit (you mentioned); if shadow draws 500 object per frame then see how you can light the shadow draws so it can run up to 150 for phones and run smoothly.
+
+Let us design our own map instead of using the african map, we can make it another design i mean only the edge not the content (thise are great i love them) and also the names of the real countries changed
+
+Remove the fucking flags totally. I hate seeing any of them, add more billboards (the local billboards only show ads in pictures forms and the other design show both pictures and video ads.
+
+Let’s also improve on the shooting mechanics and system: highly train or rig the model to hold the gun on his hand and to be able to put it back at his back and take it when he needs it and shooting must be like CODM very realistic highly highly realistic. And i want to change the gun shot sound to exact CODM gun sounds.
+
+I think you are beginning to forget alot of things i am telling you to build and not building them deliberately, why: 
+I know i have mentioned that you should give every buttons the match the exact HUD design but you haven’t done that, have you?
+I also said that beep sound when i click a button should be changed to a mouse click sound but it still uses the old sound abi is it because you haven’t committed and pushed latest changes to the server because i cannot see the latest changes on the server. I said alot of things that you have deliberately left out from building and i do not like this action of yours.
+Recheck every prompt i have sent you since today checking every features and requests make sure no one is left out.
+And for the more grasses i cannot see more of them like i fucking said, why is my new operator have the old robot model skeleton, running style, the bag on his back (delete the bag on his back totally), standing pose and the jump button of not even working again and sprint is not working,
+And why is music not playing, music must know when a player is on the game and start playing immediately. Why is button on the game screen all scattered ? Fix this, i need responsiveness on all device screen. Rearrange the entire control buttons to not enter each other and i remember saying they should have the standard hud design style and more upgraded to look cinematic and legendary.
+I cannot even see the legendary visuals, what were you fixing if all these have not even being built since. Fix everything i mean everything and make sure they all are realistic very realistic like as if unreal engine was used. Download everything you need to download and start building
+
+Also if i want to change some pictures, or work on the entire sound design of the game. Change song how would i do it on the code?
+
+(Also 2 Dec 02:44: asked about Godot 4; answered: not for this game.)
