@@ -7,6 +7,7 @@ import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, Hemispher
 import { Human, loadOperators, loadScans, type Tier } from "../src/world/human";
 import { newHold } from "../src/world/human/hold";
 import { setClipSet } from "../src/world/human/mocapPose";
+import { spiderStyle } from "../src/world/human/spiderPaint";
 import { loadScanLevel } from "../src/world/human/scanbody";
 import { FREE_OUTFITS, HAIRS, HOODIE_COLORS, OUTFITS, cleanLook, uniformLook, type Look } from "../src/world/human/wardrobe";
 
@@ -17,6 +18,8 @@ if (!q.get("gen")) {
 }
 if (q.get("uvdebug")) (globalThis as { __uvDebug?: boolean }).__uvDebug = true;
 const tier = Number(q.get("tier") ?? 1) as Tier;
+// 2 Dec 2026: &afro=1..3: the Black Spider's African-warrior styles (spiderPaint.ts), for the owner to pick from
+spiderStyle.value = Number(q.get("afro") ?? 0);
 const set = q.get("set") ?? "outfits";
 const cam = q.get("cam") ?? "front";
 const r = new WebGLRenderer({ canvas: document.getElementById("c") as HTMLCanvasElement, antialias: true });
