@@ -144,7 +144,7 @@ for (const n of Object.keys(VIEWS)) {
 let turn = q.get("turn") === "1";
 for (const [label, on, fn] of [
   ["Dynamics (off = the rigger's original only)", dyn.enabled, (v: boolean) => { dyn.enabled = v; dyn.reset(); }],
-  ["Default hair (dread and cuff)", hair.value > 0, (v: boolean) => (hair.value = v ? 1 : 0)],
+  ["Her own hair (the locs)", hair.value > 0, (v: boolean) => (hair.value = v ? 1 : 0)],
   ["Show chains", dyn.lines.visible, (v: boolean) => (dyn.lines.visible = v)],
   ["Skeleton", helper.visible, (v: boolean) => (helper.visible = v)],
   ["Wireframe", false, (v: boolean) => (mat.wireframe = v)],
