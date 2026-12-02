@@ -69,7 +69,7 @@ import { onOperatorsReady } from "./human/op";
 import { Human, MYTHIC_CORES, operatorsReady, type Look, type PoseId } from "./human";
 import type { EmoteId } from "../social/emotes";
 import { circleRadius, circleSpots } from "../flow/waitingRoom";
-import { bark, canvasTexture, danfoSkin, flagNg, foliage, frond, glow, mural, paving, plaster, tiled, wood, zinc } from "./tex";
+import { bark, canvasTexture, danfoSkin, foliage, frond, glow, mural, paving, plaster, tiled, wood, zinc } from "./tex";
 
 export type StageMode = "lobby" | "squad" | "podium" | "lineup";
 
@@ -151,8 +151,6 @@ export class LobbyStage {
   private readonly camLook = new Vector3();
   private readonly wantPos = new Vector3();
   private readonly wantLook = new Vector3();
-  private flag: Mesh | null = null;
-  private flagBase: Float32Array | null = null;
   private readonly key: DirectionalLight;
   private readonly spots: SpotLight[] = [];
   /** Everything light / dark mode changes (SPEC-V2 §6.4). */
@@ -1173,16 +1171,7 @@ export class LobbyStage {
     this.lit.lampBulb = lh;
     this.lit.lampLight = lampLight;
 
-    const flagPole = new Mesh(new CylinderGeometry(0.04, 0.05, 5.5, 6), this.mat(0xd0d0d0, null, { metal: 0.6, rough: 0.3 }));
-    add(flagPole, -5.6, 2.75, -15);
-    const fg = new PlaneGeometry(1.8, 1.1, 12, 6);
-    const flag = new Mesh(fg, this.mat(0xffffff, canvasTexture("flag-ng", 64, flagNg, false)));
-    (flag.material as Material).side = DoubleSide;
-    flag.position.set(-4.7, 4.85, -15);
-    S.add(flag);
-    this.flag = flag;
-    this.flagBase = (fg.attributes.position.array as Float32Array).slice();
-    this.drapeFlag();
+    // (2 Dec 2026, the owner: "Remove the flags totally": no flag or pole in the lobby)
 
     S.add(this.baobab(-22, -34, ts));
     S.add(this.baobab(26, -40, ts));
@@ -1386,19 +1375,6 @@ export class LobbyStage {
       P.add(s, s.target);
       this.spots.push(s);
     }
-  }
-
-  private drapeFlag(): void {
-    if (!this.flag || !this.flagBase) return;
-    const p = this.flag.geometry.attributes.position;
-    const a = p.array as Float32Array;
-    const b = this.flagBase;
-    for (let i = 0; i < p.count; i++) {
-      const x = b[i * 3] + 0.9;
-      a[i * 3 + 2] = Math.sin(x * 3.2) * 0.07 * x;
-    }
-    p.needsUpdate = true;
-    this.flag.geometry.computeVertexNormals();
   }
 
   dispose(): void {
