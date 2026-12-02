@@ -46,7 +46,7 @@ const REFILL_MOVE = 5;
 const KINDS = ["grass", "grassmix", "drygrass", "rocks", "grassrock"] as const;
 /**
  * v11 (row 8, the owner: "more stones and clusters"): stones strewn round you too, from the downloaded rocks: the
- * rock cluster made small (a heap of stones 1-2.4 m across) on any open ground by biome, and the grassy rock on
+ * rock cluster made small (a heap of stones 0.9-1.8 m across) on any open ground by biome, and the grassy rock on
  * the grass. Seen, not stood on (no solid: they're ankle-high). Their own material (no sway), the low cut.
  */
 const STONES: ReadonlySet<string> = new Set(["rocks", "grassrock"]);
@@ -58,7 +58,7 @@ const KIND: Record<Kind, { s: [number, number]; per: number }> = {
   grass: { s: [0.65, 0.95], per: 70 },
   grassmix: { s: [1.0, 1.45], per: 95 },
   drygrass: { s: [0.75, 1.0], per: 22 },
-  rocks: { s: [0.08, 0.2], per: 0 },
+  rocks: { s: [0.07, 0.15], per: 0 },
   grassrock: { s: [0.8, 1.5], per: 0 },
 };
 
@@ -386,7 +386,8 @@ export class AfricaGrass {
         K[q] = rnd();
         _q.setFromAxisAngle(_up, P[o + 3]);
         _m.compose(_p.set(P[o], P[o + 1], P[o + 2]), _q, _s.set(P[o + 4], P[o + 4] * (0.85 + P[o + 6] * 0.3), P[o + 4])).toArray(M, q * 16);
-        (P[o + 5] < 0 ? _c.setScalar(0.82 + 0.3 * P[o + 6]) : patchTint(P[o + 5], P[o + 6], _c)).toArray(C, q * 3);
+        // (Stones: the red rock's orange cooled toward weathered grey.)
+        (P[o + 5] < 0 ? _c.setRGB(0.72, 0.76, 0.82).multiplyScalar(0.85 + 0.3 * P[o + 6]) : patchTint(P[o + 5], P[o + 6], _c)).toArray(C, q * 3);
       }
     }
     return { cx: x0 + CELL / 2, cz: z0 + CELL / 2, mats, cols, keep };
