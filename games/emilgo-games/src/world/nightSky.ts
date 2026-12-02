@@ -2,6 +2,8 @@
 // One sphere round the camera, drawn by a shader (the sky is always code): a deep blue-black dome going to a faint
 // warm glow at the horizon; stars of every brightness, a few coloured, twinkling; the Milky Way as a dusty band
 // with dark lanes across a great circle; a low full moon with a halo. No texture. One draw.
+// v11 (row 9, the owner: "shooting stars"): now and then (one every 7 s at most, most periods) a meteor streaks
+// along a short arc of a great circle, a bright head and a fading tail, gone in under a second.
 
 import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from "three";
 
@@ -39,6 +41,24 @@ export function nightSky(radius: number, time: { value: number }, hq: boolean, f
         vec3 col = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.85, 0.65), step(0.7, h31(c + 5.5)));
         return col * b * tw * smoothstep(0.09, 0.0, dd);
       }
+      // A shooting star: period k's own start, heading and length (some periods have none).
+      vec3 meteor(vec3 d) {
+        float P = 7.0;
+        float k = floor(uTime / P);
+        float t = (uTime - k * P) / 0.85;
+        if (t > 1.0 || h31(vec3(k, 1.7, 3.1)) > 0.72) return vec3(0.0);
+        vec3 S = normalize(vec3(h31(vec3(k, 2.0, 0.0)) - 0.5, 0.3 + 0.55 * h31(vec3(k, 3.0, 0.0)), h31(vec3(k, 4.0, 0.0)) - 0.5));
+        vec3 T = normalize(cross(S, vec3(h31(vec3(k, 5.0, 0.0)) - 0.5, -0.6, h31(vec3(k, 6.0, 0.0)) - 0.5)));
+        vec3 N = cross(S, T);
+        float L = 0.18 + 0.22 * h31(vec3(k, 7.0, 0.0));
+        float head = L * t;
+        float ang = atan(dot(d, T), dot(d, S));
+        float off = abs(dot(d, N));
+        float tail = 0.09;
+        float along = clamp((ang - (head - tail)) / tail, 0.0, 1.0) * step(ang, head) * step(-0.02, ang);
+        float life = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.75, 1.0, t));
+        return vec3(0.9, 0.95, 1.0) * pow(along, 2.0) * smoothstep(0.0016, 0.0, off) * life * 2.2;
+      }
       void main() {
         vec3 d = normalize(vD);
         float up = d.y;
@@ -60,6 +80,7 @@ export function nightSky(radius: number, time: { value: number }, hq: boolean, f
         #endif
         s += stars(d, 60.0, 0.025) * 1.5;
         col += s * smoothstep(-0.02, 0.12, up);
+        col += meteor(d) * smoothstep(0.02, 0.15, up);
         // The moon: low and full, a soft halo round it.
         vec3 md = normalize(vec3(-0.55, 0.42, 0.72));
         float mc = dot(d, md);

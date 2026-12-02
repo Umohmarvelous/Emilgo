@@ -371,6 +371,8 @@ export class FfaMode implements GameMode {
     if (this.vultures) h.scene.add(this.vultures.group);
     // v10 (row 15): the night's thunder, heard here.
     world.onThunder = (d) => h.sound.thunder(d);
+    // v11 (row 9): the Africa night's crickets.
+    h.sound.nightBed(!!world.layout.props?.length && h.settings.lightMode === "dark");
     if (this.birds) h.scene.add(this.birds.group);
     h.scene.add(this.gadgets.group);
     this.modes6 = new ModesView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
@@ -1947,6 +1949,7 @@ export class FfaMode implements GameMode {
   dispose(): void {
     const h = this.host;
     h.sound.muffle(0);
+    h.sound.nightBed(false);
     this.world.onThunder = null;
     if (this.birds) {
       h.scene.remove(this.birds.group);

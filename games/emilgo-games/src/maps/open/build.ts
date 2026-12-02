@@ -16,6 +16,7 @@ import { PropField } from "../../world/africaProps";
 import { AfricaGrass } from "../../world/africaGrass";
 import { moonDir, nightSky } from "../../world/nightSky";
 import { Lightning } from "../../world/lightning";
+import { Fireflies } from "../../world/fireflies";
 import { paintSatellite } from "./satellite";
 import { seaMesh } from "../../world/sea";
 import { coastDistance } from "./africa";
@@ -1298,6 +1299,9 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     sky.group.add(nightSky(view * 0.94, uTime, spec.tier > 0, lightning!.flash));
     group.add(lightning!.mesh);
   }
+  // v11 (row 9): the night's fireflies over the grass round you (Medium and up).
+  const flies = africaNight && spec.tier >= 1 ? new Fireflies(spec.tier, uTime, (x, z) => ({ h: L.terrain?.at(x, z) ?? 0, ok: L.groundAt(x, z) === "grass" && (L.terrain?.at(x, z) ?? 0) > 0.3 })) : null;
+  if (flies) group.add(flies.points);
   const hemi = africaNight ? new HemisphereLight(0x3a4a78, 0x0e0d10, 1.05) : new HemisphereLight(photo ? (night ? 0x5a6a90 : 0xdfe8f2) : night ? 0x6a7ab0 : 0xf2e0c4, photo ? (night ? 0x202024 : 0x5a5650) : 0x6a5038, night ? 1.3 : 1.25);
   // (Africa at night: the moon, cool and soft; it casts no shadow.)
   const sun = africaNight ? new DirectionalLight(0xa8bcff, 0.85) : new DirectionalLight(photo ? (night ? 0xb8c8ff : 0xfff2e0) : 0xffd8a8, night ? 1.2 : 2.3);
@@ -1760,6 +1764,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
         hemi.intensity = hemiBase + lightning.light * 1.6;
       }
       grass?.update(cam, focus);
+      flies?.update(cam);
       props?.update(cam, focus);
       const here = cellIndex(cam.x, cam.z);
       const usePvs = cam.y < PVS_EYE;
@@ -1802,6 +1807,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     dispose() {
       lightning?.dispose();
       grass?.dispose();
+      flies?.dispose();
       props?.dispose();
       sky.dispose();
       gtex.dispose();

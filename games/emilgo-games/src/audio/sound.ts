@@ -1167,6 +1167,11 @@ export class Sound {
     this.tone(f * 1.53, t, 0.05, { type: "sine", gain: 0.02 * near, to: f * 1.5 });
   }
 
+  /** v11 (row 9): the night's crickets in the ambience (the Africa world at night), on or off. */
+  nightBed(on: boolean): void {
+    this.bed?.setNight(on);
+  }
+
   /** Armour plated on, or a pickup into the pouch. */
   plate(): void {
     const t = this.now;

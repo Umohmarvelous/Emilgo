@@ -6,6 +6,9 @@
 //            (a gust every few seconds, the direction wandering across the stereo field)
 //   leaves   short rustles, each from its own side, more of them in a gust
 //   distant  every 9–24 s, far away and quiet: a bird's call, a metal creak, a dog, a gate
+//   crickets v11 (row 9, the owner: "crickets"): at night (setNight), a chorus of five round you, each its own
+//            pitch (4.1–5.2 kHz), place and rhythm: a chirp of 2–4 pulses (18 ms on, 24 ms off) every 0.5–1.3 s,
+//            now and then a rest (a cricket's song is a near-pure tone pulsed by its wings: made here)
 //
 // Cost: one looping source, three filters and a panner live; each rustle or call is a handful of nodes that
 // disconnect themselves when they end. One 400 ms timer drives it; hidden tabs stop it with the context.
@@ -23,6 +26,8 @@ export class Ambience {
   private nextGust = 0;
   private nextCall = 0;
   private noise: AudioBuffer | null = null;
+  private night = false;
+  private readonly crickets: { f: number; pan: number; level: number; every: number; pulses: number; next: number; restTill: number }[] = [];
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -72,10 +77,67 @@ export class Ambience {
     this.src = this.band = this.gain = this.pan = null;
   }
 
+  /** v11 (row 9): the night's crickets on or off. */
+  setNight(on: boolean): void {
+    this.night = on;
+    if (on && !this.crickets.length) {
+      for (let k = 0; k < 5; k++) {
+        this.crickets.push({
+          f: 4100 + Math.random() * 1100,
+          pan: (k / 4) * 1.8 - 0.9 + (Math.random() - 0.5) * 0.2,
+          level: 0.012 + Math.random() * 0.02,
+          every: 0.5 + Math.random() * 0.8,
+          pulses: 2 + Math.floor(Math.random() * 3),
+          next: 0,
+          restTill: 0,
+        });
+      }
+    }
+  }
+
+  private chorus(t: number): void {
+    for (const k of this.crickets) {
+      if (k.next < t) k.next = t + Math.random() * k.every;
+      while (k.next < t + TICK_MS / 1000) {
+        if (k.next >= k.restTill) this.chirp(k.next, k);
+        k.next += k.every * (0.92 + Math.random() * 0.16);
+        // A rest now and then.
+        if (Math.random() < 0.03) k.restTill = k.next + 2 + Math.random() * 5;
+      }
+    }
+  }
+
+  /** One chirp: `pulses` wing strokes of a near-pure tone, 18 ms on and 24 ms off. */
+  private chirp(at: number, k: { f: number; pan: number; level: number; pulses: number }): void {
+    const c = this.ctx;
+    const o = c.createOscillator();
+    o.type = "sine";
+    o.frequency.value = k.f * (0.995 + Math.random() * 0.01);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, at);
+    for (let p = 0; p < k.pulses; p++) {
+      const s = at + p * 0.042;
+      g.gain.setValueAtTime(0, s);
+      g.gain.linearRampToValueAtTime(k.level, s + 0.004);
+      g.gain.setValueAtTime(k.level, s + 0.014);
+      g.gain.linearRampToValueAtTime(0, s + 0.018);
+    }
+    const p = c.createStereoPanner();
+    p.pan.value = k.pan;
+    o.connect(g).connect(p).connect(this.out);
+    o.onended = () => {
+      g.disconnect();
+      p.disconnect();
+    };
+    o.start(at);
+    o.stop(at + k.pulses * 0.042 + 0.02);
+  }
+
   private tick(): void {
     const c = this.ctx;
     if (!this.band || !this.gain || !this.pan || c.state !== "running") return;
     const t = c.currentTime;
+    if (this.night) this.chorus(t);
     // A gust now and then: louder, higher, swinging to a new side.
     if (t >= this.nextGust) {
       this.gust = 0.4 + Math.random() * 0.6;
