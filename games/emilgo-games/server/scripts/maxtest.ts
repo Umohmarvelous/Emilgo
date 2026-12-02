@@ -76,7 +76,8 @@ console.log("the ground:");
   const kibo = P.find((p) => p.m === "kibo")!;
   let top = 0;
   for (let dx = -110; dx <= 110; dx += 2) for (let dz = -110; dz <= 110; dz += 2) top = Math.max(top, T.at(kibo.x + dx, kibo.z + dz));
-  check(top > 140 && top >= T.top - 3, `Kilimanjaro is ground to walk up, and Africa's highest: ${top.toFixed(0)} m at its top (its foot ${kibo.y.toFixed(0)} m; the world's top ${T.top.toFixed(0)} m)`);
+  // (v11: no scan stretched into a needle: Kibo's broad cone, about 80 m, still the highest.)
+  check(top > 70 && top >= T.top - 3, `Kilimanjaro is ground to walk up, and Africa's highest: ${top.toFixed(0)} m at its top (its foot ${kibo.y.toFixed(0)} m; the world's top ${T.top.toFixed(0)} m)`);
   let tx = 0;
   let tz = 0;
   for (let dx = -110; dx <= 110; dx += 2) for (let dz = -110; dz <= 110; dz += 2) if (T.at(kibo.x + dx, kibo.z + dz) >= top) [tx, tz] = [kibo.x + dx, kibo.z + dz];

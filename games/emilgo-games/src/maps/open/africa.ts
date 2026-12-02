@@ -111,7 +111,7 @@ const ERGS: { at: Geo; r: number; sx: number; name: string }[] = [
 ];
 
 /** A raised region: centre, radius (m), height (m), how rough. */
-interface Rise {
+export interface Rise {
   at: Geo;
   r: number;
   h: number;
@@ -121,7 +121,7 @@ interface Rise {
   bear?: number;
   long?: number;
 }
-const RISES: Rise[] = [
+export const RISES: Rise[] = [
   { at: [32.3, -4.5], r: 38, h: 46, rough: 0.6, name: "Atlas", bear: 60, long: 3.2 },
   { at: [23.3, 5.6], r: 62, h: 52, rough: 0.7, name: "Ahaggar" },
   { at: [21, 17.8], r: 54, h: 58, rough: 0.7, name: "Tibesti" },
@@ -137,14 +137,9 @@ const RISES: Rise[] = [
   { at: [12.5, -11], r: 40, h: 14, rough: 0.4, name: "Fouta Djallon" },
   { at: [13, 24], r: 34, h: 20, rough: 0.5, name: "Darfur (Marra)" },
 ];
-/** The peaks: real cones on the rises (Kilimanjaro the highest, its summit snowed). */
-const PEAKS: { at: Geo; r: number; h: number; name: string }[] = [
-  // (Kilimanjaro, Emi Koussi and the Ahaggar's Tahat are the downloaded models, stamped on: LANDMARKS.)
-  { at: [-0.15, 37.3], r: 26, h: 80, name: "Mount Kenya" },
-  { at: [0.4, 29.9], r: 22, h: 92, name: "Rwenzori" },
-  { at: [4.2, 9.2], r: 22, h: 80, name: "Mount Cameroon" },
-  { at: [13.2, 38.4], r: 16, h: 88, name: "Ras Dashen" },
-];
+// v11 (the owner: "remove your makeup mountains and use the mountain assets we downloaded"): the drawn cones (Mount
+// Kenya, Rwenzori, Mount Cameroon, Ras Dashen: 80–92 m on 16–26 m, needles) are gone; they're downloaded scans now
+// (LANDMARKS), and the ranges carry scans of their own (max.ts).
 /** Low basins (the Congo's forest floor, Chad's, the Kalahari's). */
 const BASINS: { at: Geo; r: number; d: number; name: string }[] = [
   { at: [-1, 21.5], r: 110, d: 9, name: "Congo Basin" },
@@ -180,18 +175,25 @@ export const LAKES: { name: string; at: Geo; rx: number; rz: number; rot: number
 
 /** The landmarks the owner picked, each with its model (africaModels.ts) and what it is. */
 /** (`top`: the summit's height in the game, m; the model's raised or lowered to it, its width kept.) */
-export const LANDMARKS: { id: string; name: string; at: Geo; model: string; scale?: number; top?: number; kind: "mountain" | "arch" | "cliff" | "rock" }[] = [
-  { id: "kibo", name: "Kilimanjaro (Kibo)", at: [-3.07, 37.35], model: "kibo", scale: 0.6, top: 170, kind: "mountain" },
-  { id: "tahat", name: "Ahaggar (Assekrem)", at: [23.2, 5.7], model: "massif", scale: 0.6, top: 110, kind: "mountain" },
-  { id: "tibesti", name: "Tibesti (Emi Koussi)", at: [20.9, 18], model: "peak", scale: 0.8, top: 120, kind: "mountain" },
-  { id: "zuma", name: "Zuma Rock", at: [9.13, 7.23], model: "inselberg", scale: 0.7, top: 60, kind: "mountain" },
+/** (`rise`: how far it may be stretched up, times its width's scale; default max.ts's MOUNTAIN_RISE.) */
+export const LANDMARKS: { id: string; name: string; at: Geo; model: string; scale?: number; top?: number; rise?: number; kind: "mountain" | "arch" | "cliff" | "rock" }[] = [
+  // v11: no scan is stretched up more than MOUNTAIN_RISE times its width's scale (max.ts): Kibo was 5.5 times, Zuma
+  // 4.4, Hombori 3.5 (the owner: "a very sharp end and a weird slope"); they're wider instead.
+  { id: "kibo", name: "Kilimanjaro (Kibo)", at: [-3.07, 37.35], model: "kibo", scale: 0.8, top: 90, rise: 1.8, kind: "mountain" },
+  { id: "tahat", name: "Ahaggar (Assekrem)", at: [23.2, 5.7], model: "massif", scale: 0.6, top: 70, kind: "mountain" },
+  { id: "tibesti", name: "Tibesti (Emi Koussi)", at: [20.9, 18], model: "peak", scale: 0.8, top: 70, kind: "mountain" },
+  { id: "zuma", name: "Zuma Rock", at: [9.13, 7.23], model: "inselberg", scale: 1.3, top: 60, kind: "mountain" },
   { id: "tassili", name: "Tassili Arch", at: [25.4, 8.8], model: "arch", kind: "arch" },
   { id: "drakensberg", name: "Drakensberg Amphitheatre", at: [-28.75, 28.9], model: "cliff", scale: 1.6, kind: "cliff" },
   { id: "table", name: "Table Mountain", at: [-33.96, 18.42], model: "cliff", scale: 1.2, kind: "cliff" },
-  { id: "hombori", name: "Hand of Fatima (Hombori)", at: [15.3, -1.7], model: "inselberg", scale: 0.5, top: 32, kind: "mountain" },
+  { id: "hombori", name: "Hand of Fatima (Hombori)", at: [15.3, -1.7], model: "inselberg", scale: 0.9, top: 32, kind: "mountain" },
   { id: "spitzkoppe", name: "Spitzkoppe", at: [-21.8, 15.2], model: "boulders", scale: 1.4, kind: "rock" },
   { id: "matobo", name: "Matobo Hills", at: [-20.5, 28.5], model: "boulders", scale: 1.2, kind: "rock" },
   { id: "aksum", name: "Simien cliffs", at: [13.2, 38], model: "cliff", scale: 1.3, kind: "cliff" },
+  { id: "kenya", name: "Mount Kenya", at: [-0.15, 37.3], model: "peak", scale: 0.55, top: 66, kind: "mountain" },
+  { id: "rwenzori", name: "Rwenzori", at: [0.4, 29.9], model: "massif", scale: 0.35, top: 66, kind: "mountain" },
+  { id: "cameroon", name: "Mount Cameroon", at: [4.2, 9.2], model: "kibo", scale: 0.55, top: 55, kind: "mountain" },
+  { id: "rasdashen", name: "Ras Dashen", at: [13.2, 38.4], model: "massif", scale: 0.35, top: 68, kind: "mountain" },
 ];
 
 /** The villages, at the real cities (size: houses; mud: the Sahel's earth houses, else huts and mud mixed). */
@@ -279,7 +281,6 @@ function blob(x: number, z: number, at: [number, number], r: number, bear = 0, l
 }
 
 const W_RISES = RISES.map((p) => ({ ...p, w: G(p.at) }));
-const W_PEAKS = PEAKS.map((p) => ({ ...p, w: G(p.at) }));
 const W_BASINS = BASINS.map((p) => ({ ...p, w: G(p.at) }));
 const W_ERGS = ERGS.map((p) => ({ ...p, w: G(p.at) }));
 export const W_LAKES = LAKES.map((l) => ({ ...l, w: G(l.at) }));
@@ -355,14 +356,10 @@ export function africaHeight(x: number, z: number): number {
   for (const r of W_RISES) {
     const b = blob(x, z, r.w, r.r, r.bear ?? 0, r.long ?? 1);
     if (b <= 0) continue;
-    h += b * r.h * (1 - r.rough + r.rough * (0.4 + ridged(x / 55, z / 55, SEED + 3, 4) * 1.2));
-  }
-  for (const p of W_PEAKS) {
-    const d = Math.hypot(x - p.w[0], z - p.w[1]) / p.r;
-    if (d >= 1) continue;
-    // A volcano's profile: concave flanks, a broad top.
-    const t = 1 - d;
-    h += p.h * t * t * (1.6 - 0.6 * t) * (0.9 + 0.1 * ridged(x / 18, z / 18, SEED + 4, 3));
+    // v11: rolling, not jagged (the ridged noise made blades and spikes): half the roughness, broader; the ranges'
+    // crags are the downloaded scans standing on them (max.ts).
+    const rr = r.rough * 0.45;
+    h += b * r.h * (1 - rr + rr * (0.45 + ridged(x / 90, z / 90, SEED + 3, 3) * 1.0));
   }
   for (const b of W_BASINS) h -= blob(x, z, b.w, b.r) * b.d;
   // The Rift: a trough 10 m wide with raised shoulders.

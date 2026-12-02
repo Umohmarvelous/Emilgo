@@ -22,15 +22,13 @@ const NEAR = 35;
 const BUILDS = 2;
 const BIG = new Set(["mountain", "cliff", "arch"]);
 /**
- * A mountain or a cliff is drawn as its model from afar; within FADE m of the camera it gives way (dithered) to the
- * ground under it, which is its height grid stamped into the terrain and drawn by the terrain's rock-and-earth shader:
- * the model's metre-wide facets never fill the screen, and what you walk on is what you see.
- */
-const FADE: [number, number] = [28, 46];
-
-/**
- * The model's material, cut away near the camera, and cut round to MOUNTAIN_CUT of its half-size (the scans are
- * square tiles of terrain with walls at their edges: past the cut, the ground's stamp eases down instead).
+ * v11 (the owner: "I cannot find the mountain assets you downloaded anywhere ... remove your makeup mountains"): a
+ * mountain or a cliff is its model near and far (it used to give way, dithered, to the stamped ground within 28–46 m,
+ * so close up you only ever saw the terrain's drawing of it). The ground under it is its height grid stamped a hair
+ * below its surface (max.ts), and the model is pulled a little towards the eye, so it wins where the two meet.
+ *
+ * The model's material, cut round to MOUNTAIN_CUT of its half-size (the scans are square tiles of terrain with walls
+ * at their edges: past the cut, the ground's stamp eases down instead).
  */
 const faded = new Map<string, Material>();
 /**
@@ -51,21 +49,19 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
   f.alphaTest = 0;
   f.depthWrite = true;
   f.side = DoubleSide;
+  f.polygonOffset = true;
+  f.polygonOffsetFactor = -1;
+  f.polygonOffsetUnits = -2;
   f.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFadeW;\nvarying vec2 vCut;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvFadeW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCut = position.xz / vec2(${half[0].toFixed(2)}, ${half[1].toFixed(2)});`);
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCut = position.xz / vec2(${half[0].toFixed(2)}, ${half[1].toFixed(2)});`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFadeW;\nvarying vec2 vCut;")
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut;")
       .replace(
         "void main() {",
         `void main() {
-          if (length(vCut) > ${MOUNTAIN_CUT.toFixed(3)}) discard;
-          {
-            float d = distance(vFadeW, cameraPosition);
-            float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            if (d < mix(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, n)) discard;
-          }`,
+          if (length(vCut) > ${MOUNTAIN_CUT.toFixed(3)}) discard;`,
       )
       .replace(
         "#include <map_fragment>",
@@ -78,7 +74,7 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
         }`,
       );
   };
-  f.customProgramCacheKey = () => `af-fade-${m.type}-${half[0]}-${half[1]}-${dry}`;
+  f.customProgramCacheKey = () => `af-scan-${m.type}-${half[0]}-${half[1]}-${dry}`;
   faded.set(key, f);
   return f;
 }

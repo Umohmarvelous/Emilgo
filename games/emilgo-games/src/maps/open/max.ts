@@ -16,7 +16,7 @@
 import { Rng } from "../../core/rng";
 import type { Solid } from "../../game/core/space";
 import { AFRICA_MODELS, type AfricaModel } from "../../content/africaModels";
-import { AFRICA_HALF, africaHeight, biomeAt, coastDistance, dcos, dsin, geo, LANDMARKS, lineDist, VILLAGES, W_RIVERS, type Biome } from "./africa";
+import { AFRICA_HALF, africaHeight, biomeAt, coastDistance, dcos, dsin, geo, LANDMARKS, lineDist, RISES, VILLAGES, W_RIVERS, type Biome } from "./africa";
 import { inPatch } from "./patches";
 import { hash, Terrain, TERRAIN_STEP } from "./terrain";
 import type { Area, GroundKind, Landmark, OpenLayout, Prop, Road } from "./naija";
@@ -57,6 +57,8 @@ function unb64(s: string): Uint8Array {
 
 /** A mountain's tile is drawn inside this much of its half-size (a rounded cut), the stamp easing out beyond it. */
 export const MOUNTAIN_CUT = 0.72;
+/** v11: a scan is raised at most this many times its width's scale (more is a needle). */
+const MOUNTAIN_RISE = 1.3;
 const smooth01 = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
@@ -90,13 +92,14 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   const areas: Area[] = [];
 
   // ── Mountains, cliffs, the arch, the boulders: placed, and their height grids stamped into the ground ──
-  for (const L of LANDMARKS) {
-    const [x, z] = geo(L.at[0], L.at[1]);
-    landmarks.push({ id: `af-${L.id}`, name: L.name, x, z });
-    const m = model(L.model);
-    if (!m) continue;
-    const s = L.scale ?? 1;
-    const rot = (hash(Math.round(x), Math.round(z), seed) % 628) / 100;
+  /**
+   * Places a scan at (x, z) at scale s (its summit at `top` if given, stretched up at most `rise` times s; never above
+   * `cap`), and stamps its grid.
+   */
+  const scan = (id: string, x: number, z: number, s: number, top?: number, rotIn?: number, rise = MOUNTAIN_RISE, cap = Infinity) => {
+    const m = model(id);
+    if (!m) return;
+    const rot = rotIn ?? (hash(Math.round(x), Math.round(z), seed) % 628) / 100;
     // Its foot: the ground round its rim, on the land (the model's skirt meets it there; the sea's floor doesn't count).
     const rad = (Math.max(m.size[0], m.size[2]) * s) / 2;
     let sum = 0;
@@ -108,11 +111,13 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
       if (y > 0.5) (sum += y), cnt++;
     }
     const base = Math.max(0.4, cnt ? sum / cnt : at(x, z)) - 1;
-    // Raised (or lowered) to its summit's height in the game, its width kept.
-    const sy = L.top && m.hm ? Math.max(0.3 * s, (L.top - base) / m.hm.top) : s;
-    props.push({ m: L.model, x, y: base, z, rot, s, ...(sy !== s ? { sy } : {}) });
+    // Raised (or lowered) to its summit's height in the game, its width kept; v11: never stretched up more than
+    // MOUNTAIN_RISE times its width (a stretched scan is a needle with walls for slopes).
+    let sy = top && m.hm ? Math.min(s * rise, Math.max(0.3 * s, (top - base) / m.hm.top)) : s;
+    if (m.hm && base + m.hm.top * sy > cap) sy = Math.max(0.3 * s, (cap - base) / m.hm.top);
+    props.push({ m: id, x, y: base, z, rot, s, ...(sy !== s ? { sy } : {}) });
     const g = m.hm;
-    if (!g) continue;
+    if (!g) return;
     const data = unb64(g.data);
     const c = dcos(rot);
     const sn = dsin(rot);
@@ -142,13 +147,60 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
         const nd = Math.hypot(lx / (m.size[0] / 2), lz / (m.size[2] / 2));
         if (nd >= 1) continue;
         const w = nd <= MOUNTAIN_CUT ? 1 : 1 - smooth01((nd - MOUNTAIN_CUT) / (1 - MOUNTAIN_CUT));
-        // A hand under the model's own surface, so the mesh is what you see.
+        // A hair under the model's own surface, so the mesh is what you see (v11: it's drawn close up too).
         const i = r * n + q;
-        const top = h[i] + (base + hv * sy - 0.25 - h[i]) * w;
+        const top = h[i] + (base + hv * sy - 0.1 - h[i]) * w;
         if (top > h[i]) h[i] = top;
       }
     }
+  };
+  for (const L of LANDMARKS) {
+    const [x, z] = geo(L.at[0], L.at[1]);
+    landmarks.push({ id: `af-${L.id}`, name: L.name, x, z });
+    scan(L.model, x, z, L.scale ?? 1, L.top, undefined, L.rise);
   }
+  // v11 (the owner: "it should be everywhere that there is mountains"): every range (a rough rise) carries one to
+  // three scans of its own on its higher ground, clear of the landmarks; seeded, so every phone has the same.
+  const marks = LANDMARKS.map((L) => {
+    const [x, z] = geo(L.at[0], L.at[1]);
+    const m = AFRICA_MODELS[L.model];
+    return { x, z, r: m ? (Math.max(m.size[0], m.size[2]) * (L.scale ?? 1)) / 2 : 20 };
+  });
+  const RANGE_SCANS: [string, number, number][] = [
+    ["massif", 0.22, 0.32],
+    ["peak", 0.32, 0.5],
+    ["inselberg", 0.5, 0.85],
+    ["cliff", 0.6, 0.9],
+    ["boulders", 0.9, 1.4],
+  ];
+  RISES.forEach((R, ri) => {
+    if (R.rough < 0.5) return;
+    const [cx, cz] = geo(R.at[0], R.at[1]);
+    const want = R.h >= 45 ? 3 : R.h >= 28 ? 2 : 1;
+    const b = ((R.bear ?? 0) * Math.PI) / 180;
+    const ux = dsin(b);
+    const uz = -dcos(b);
+    let placed = 0;
+    for (let t = 0; t < 12 && placed < want; t++) {
+      const hr = hash(ri * 31 + 7, t * 17 + 3, seed);
+      // Along the range's long axis (and a little across it), inside its higher half.
+      const along = (((hr % 1000) / 1000) * 2 - 1) * R.r * 0.55 * (R.long ?? 1);
+      const across = ((((hr >>> 10) % 1000) / 1000) * 2 - 1) * R.r * 0.3;
+      const x = cx + ux * along - uz * across;
+      const z = cz + uz * along + ux * across;
+      if (Math.abs(x) > H - 60 || Math.abs(z) > H - 60 || coastDistance(x, z) < 30) continue;
+      const [id, s0, s1] = RANGE_SCANS[(hr >>> 20) % RANGE_SCANS.length];
+      const sc = s0 + (s1 - s0) * (((hr >>> 4) % 100) / 100);
+      const m = AFRICA_MODELS[id];
+      if (!m) continue;
+      const r = (Math.max(m.size[0], m.size[2]) * sc) / 2;
+      if (marks.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + r * 0.8)) continue;
+      // (Below Kilimanjaro, Africa's highest.)
+      scan(id, x, z, sc, undefined, ((hr >>> 7) % 628) / 100, MOUNTAIN_RISE, 66);
+      marks.push({ x, z, r });
+      placed++;
+    }
+  });
 
   // ── Villages: at the real cities, houses round an open middle, each on a pad ──
   type House = { x: number; z: number; r: number; y: number };

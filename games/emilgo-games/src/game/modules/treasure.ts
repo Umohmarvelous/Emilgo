@@ -238,7 +238,15 @@ export class TreasureModule implements RuleModule {
       if (cell < 0) continue;
       const [x, z] = reach.centre(cell);
       if (m.world.space.near(x, z, TREASURE.field).length) continue;
-      best = { x, z, h: reach.h[cell] };
+      // v11: on level ground (the Africa world's mountains are steep scans now: you'd slide out of the ring).
+      const h0 = reach.h[cell];
+      let level = true;
+      for (const [ox, oz] of [[TREASURE.ring, 0], [-TREASURE.ring, 0], [0, TREASURE.ring], [0, -TREASURE.ring]]) {
+        const c2 = reach.cell(x + ox, z + oz);
+        if (c2 < 0 || !reach.ground[c2] || Math.abs(reach.h[c2] - h0) > 1.5) level = false;
+      }
+      if (!level) continue;
+      best = { x, z, h: h0 };
     }
     if (!best) {
       const cell = reach.open[0];
