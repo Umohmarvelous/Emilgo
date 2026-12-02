@@ -1466,7 +1466,10 @@ export class FfaMode implements GameMode {
     // v5: the score carries on while you wait to respawn (it stopped and restarted: part of "the music keeps skipping").
     // v9: out for good (no comeback in this match): the lament while you watch.
     const out = me.status !== "alive" && !m.settings.respawn.on;
-    this.worldSound.setMusic(this.over || m.phase !== "play" || this.inCar >= 0 ? "off" : out ? "out" : hp < 0.3 ? "low" : final ? "final" : fight ? "combat" : "explore");
+    // v11 (P3, the owner: "music must know when a player is on the game and start playing immediately"): from the
+    // walkout on (it waited for the play phase, then for its file: a silent drop-in), not only once play starts.
+    const on = !this.over && m.phase !== "ended" && this.inCar < 0;
+    this.worldSound.setMusic(!on ? "off" : m.phase !== "play" ? "explore" : out ? "out" : hp < 0.3 ? "low" : final ? "final" : fight ? "combat" : "explore");
   }
 
   /**

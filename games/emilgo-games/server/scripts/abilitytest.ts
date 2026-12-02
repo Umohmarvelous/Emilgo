@@ -1,5 +1,5 @@
 // 1 Dec 2026: the mythic abilities (src/game/modules/abilities.ts), refereed headless as the server runs them:
-// Leopard Step (6 m, two charges, recharging), Ancestral Ward (the ward for 3 s, then 25 s), Drums of War (rivals
+// Leopard Step (6 m, two charges, recharging), Ancestral Ward (the all-round dome for 4 s, then 25 s), Drums of War (rivals
 // within 15 m revealed), Ògún's Judgement (only when charged; the strike's damage, stagger and slowing circle),
 // Blood of the Leopard (the shell soaks 40), Ancestor's Mark (the killer revealed to all), the phone's copy.
 //
@@ -11,8 +11,8 @@ import type { Contestant } from "../../src/game/core/body";
 import { Match, settingsOf, type MatchSettings } from "../../src/game/core/match";
 import type { MatchEvent } from "../../src/game/core/module";
 import { Space } from "../../src/game/core/space";
-import { type GunsModule } from "../../src/game/modules/guns";
-import { WARD } from "../../src/content/items";
+import { type GunsModule, warded } from "../../src/game/modules/guns";
+import { DOME } from "../../src/content/items";
 import { ABILITY, type AbilitiesModule } from "../../src/game/modules/abilities";
 import type { GadgetsModule } from "../../src/game/modules/gadgets";
 import { matchWorldOf } from "../../src/maps/open/matchWorld";
@@ -124,11 +124,18 @@ console.log("Ancestral Ward and Drums of War:");
   const ev: MatchEvent[] = [];
   ab(m, a, ABILITY.ward.code);
   run(m, 0.2, ev);
-  check(m.effect(a, "ward") > 2.5, "the ward is up (3 s)");
-  run(m, WARD.s + 0.5);
+  check(m.effect(a, "dome") > DOME.s - 0.5, "the dome is up (4 s)");
+  // all round: shots from outside break on it whichever side they come from; inside (a squadmate by her) covered
+  const mate = put(m, "p3", YX + 1, YZ);
+  check(warded(m, a, { x: a.x + 10, z: a.z }) && warded(m, a, { x: a.x - 10, z: a.z }) && warded(m, a, { x: a.x, z: a.z + 10 }), "the dome stops rounds from every side");
+  check(warded(m, mate, { x: a.x - 10, z: a.z }), "…and covers whoever shelters inside it");
+  check(!warded(m, near, { x: a.x, z: a.z }) && !warded(m, a, { x: a.x + 1.5, z: a.z }), "she shoots out of it; a round fired inside it isn't stopped");
+  check(m.effect(a, "ward") === 0, "…and she can shoot (no Glyph Shield's raised arm)");
+  run(m, DOME.s + 0.5);
+  check(!warded(m, a, { x: a.x + 10, z: a.z }), "gone after 4 s");
   ab(m, a, ABILITY.ward.code);
   run(m, 0.2);
-  check(m.effect(a, "ward") === 0, "not again before 25 s");
+  check(m.effect(a, "dome") === 0, "not again before 25 s");
   ab(m, a, ABILITY.drum.code);
   run(m, 0.2, ev);
   const rev = ev.filter((e): e is Extract<MatchEvent, { type: "reveal" }> => e.type === "reveal" && e.id === a.id);
@@ -211,7 +218,7 @@ console.log("the phone's copy:");
   const pa = phone.module<AbilitiesModule>("abilities")!;
   const pc = phone.get("p0")!;
   pa.apply(phone, wire({ type: "abl", id: "p0", ab: "ward", x: 0, z: 0, h: 0 }));
-  check(phone.effect(pc, "ward") > 0 && pa.hud(phone, pc.index).ward > 20, "a ward: up on the phone, its button cooling");
+  check(phone.effect(pc, "dome") > 0 && pa.hud(phone, pc.index).ward > 20, "a ward: its dome up on the phone, its button cooling");
   pa.apply(phone, wire({ type: "abl", id: "p0", ab: "step", x: 0, z: 0, h: 0, dx: 1, dz: 0 }));
   check(pa.hud(phone, pc.index).step === 1, "a step: one charge left");
   pa.apply(phone, wire({ type: "dmg", tg: "p1", by: "p0", hp: 50, ar: 0, head: false, amt: 50 }));

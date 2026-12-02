@@ -23,7 +23,7 @@
 // (Match.mirror) applies the server's events and works out only the regen.
 
 import { GROWTH, GUN_KINDS, GUNS, POWER, VEHICLES, WEAK, type GunKind } from "../../config";
-import { WARD } from "../../content/items";
+import { DOME, WARD } from "../../content/items";
 import type { ItemsModule } from "./items";
 import type { AbilitiesModule } from "./abilities";
 import { SpotGrid } from "../core/spotgrid";
@@ -969,8 +969,15 @@ function box(ox: number, oy: number, oz: number, dx: number, dy: number, dz: num
   return t0;
 }
 
-/** v10 (row 3): does `tg`'s Glyph Shield stop a shot from `from`? Up, and `from` in front of where `tg` faces. */
+/**
+ * v10 (row 3): does `tg`'s Glyph Shield stop a shot from `from`? Up, and `from` in front of where `tg` faces.
+ * 2 Dec 2026: or an Ancestral Ward's dome with `tg` inside it and `from` outside it (any side; anyone sheltering).
+ */
 export function warded(m: Match, tg: Contestant, from: { x: number; z: number }): boolean {
+  for (const d of m.contestants) {
+    if (d.status !== "alive" || m.effect(d, "dome") <= 0) continue;
+    if (Math.hypot(tg.x - d.x, tg.z - d.z) <= DOME.r && Math.hypot(from.x - d.x, from.z - d.z) > DOME.r) return true;
+  }
   if (m.effect(tg, "ward") <= 0) return false;
   const dx = from.x - tg.x;
   const dz = from.z - tg.z;

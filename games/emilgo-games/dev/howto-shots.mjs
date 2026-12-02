@@ -56,15 +56,15 @@ for (const s of list) {
   ];
   if (s.at) {
     steps.push({
-      eval: `(()=>{const g=__game,m=g.gm.match,me=m.contestants[0];const t=${s.at.replace(/m\.byId\('(\w+)'\)/g, "m.modules.find(x=>x.id==='$1')")};const f=Math.atan2(t.x-me.x,t.z-me.z);const dx=Math.sin(f),dz=Math.cos(f);me.x=t.x-dx*${s.back}+dz*${s.side};me.z=t.z-dz*${s.back}-dx*${s.side};me.vx=me.vz=0;me.y=m.world.space.floorAt(me.x,me.z,0).h;me.h=me.y;me.heading=f;const yaw=Math.atan2(me.x-t.x,me.z-t.z);g.rig.yaw=g.rig.viewYaw=yaw;g.rig.pitch=g.rig.viewPitch=${s.pitch ?? 0.1};return JSON.stringify({x:me.x,z:me.z,t:{x:t.x,z:t.z}})})()`,
+      eval: `(()=>{const g=__game,m=g.gm.match,me=m.contestants[0];const t=${s.at.replace(/m\.byId\('(\w+)'\)/g, "m.modules.find(x=>x.id==='$1')")};const f=Math.atan2(t.x-me.x,t.z-me.z);const dx=Math.sin(f),dz=Math.cos(f);me.x=t.x-dx*${s.back}+dz*${s.side};me.z=t.z-dz*${s.back}-dx*${s.side};me.vx=me.vz=0;me.h=m.world.space.floorAt(me.x,me.z,0).h;me.y=0;me.vy=0;me.heading=f;const yaw=Math.atan2(me.x-t.x,me.z-t.z);g.rig.yaw=g.rig.viewYaw=yaw;g.rig.pitch=g.rig.viewPitch=${s.pitch ?? 0.1};return JSON.stringify({x:me.x,z:me.z,t:{x:t.x,z:t.z}})})()`,
       label: "stand",
     });
   }
-  steps.push({ wait: 3500 });
+  steps.push({ wait: Number(process.env.SETTLE ?? 3500) });
   if (!s.hud) steps.push({ eval: `(()=>{document.querySelector('#ui')?.style.setProperty('visibility','hidden');for(const e of document.querySelectorAll('[data-ui]'))e.style.visibility='hidden';return 1})()`, label: "hide" });
   steps.push(s.jpeg ? { wait: 400, shot: s.id, jpeg: s.jpeg } : { wait: 400, shot: s.id, webp: 58 });
   const f = join(mkdtempSync(join(tmpdir(), "shot-")), "s.json");
   writeFileSync(f, JSON.stringify(steps));
-  const out = execFileSync("node", ["dev/cdp.mjs", "http://localhost:5173/", s.dir ?? HOWTO, f], { encoding: "utf8", env: { ...process.env, GPU: "1", VIEW: s.view ?? "640x360" }, timeout: 300000 });
-  console.log(s.id, out.split("\n").filter((l) => /stand|FAIL|timeout|error:/i.test(l)).join(" | ").slice(0, 220));
+  const out = execFileSync("node", ["dev/cdp.mjs", process.env.URL ?? "http://localhost:5173/", s.dir ?? HOWTO, f], { encoding: "utf8", env: { ...process.env, GPU: "1", VIEW: s.view ?? "640x360" }, timeout: 300000 });
+  console.log(s.id, process.env.FULL ? out.slice(-1500) : out.split("\n").filter((l) => /stand|FAIL|timeout|error:/i.test(l)).join(" | ").slice(0, 220));
 }

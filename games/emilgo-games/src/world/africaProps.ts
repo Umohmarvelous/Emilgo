@@ -2,13 +2,17 @@
 //
 // Streamed by distance (the owner's rule: heavy assets come in as you near them and nothing loads that nobody's
 // near): the world is filed into 100 m squares; a model is fetched the first time a square holding it comes within
-// sight, and the square's draws are made once it's here. Each square draws each of its models as one instanced
-// mesh per material. Close up (NEAR) a square shows the tier's level of its models; further off, the low level.
+// sight. Close up (NEAR) a square shows the tier's level of its models; further off, the low level.
 // The mountains, cliffs and the arch are drawn whole, one mesh each, while any part of them is in sight.
 //
-// Nothing is allocated per frame once a square is built; building is spread (a couple of squares a frame).
+// v11 (P7, approved by the owner: "see how you can light the shadow draws so it can run up to 150 for phones"): one
+// draw per model part for everything in sight, not one per square per part (~260 draws → ~40). Each model keeps
+// one instance buffer; it's refilled (a copy, nothing allocated) when the squares in sight change (the camera turns
+// or walks into another square) or the player moves a few metres, with only the squares in front of the camera
+// (and the ones round it). Shadows: the props near the player sit first in the buffer, and the shadow pass draws
+// only those (onBeforeShadow), where it drew every square's every prop in sight (+200 draws a shadow frame).
 
-import { DoubleSide, type Group, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector3, type Object3D } from "three";
+import { DoubleSide, DynamicDrawUsage, type Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector3, type Object3D } from "three";
 import { AFRICA_MODELS } from "../content/africaModels";
 import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
 import type { Prop } from "../maps/open/naija";
@@ -18,8 +22,14 @@ import { MOUNTAIN_CUT } from "../maps/open/max";
 const CELL = 100;
 /** Inside this (m, to the square's edge): the tier's level; past it, the low one. */
 const NEAR = 35;
-/** Squares built per frame at most. */
-const BUILDS = 2;
+/** Props within this of the player cast shadows (m: the shadow map covers ±20 m round them). */
+const CAST_R = 26;
+/** The player moving this far (m) refills the buffers (which props cast shadows). */
+const REFILL_MOVE = 4;
+/** Squares nearer than this (m, to the edge) are drawn whichever way the camera looks. */
+const ALWAYS = 30;
+/** Half the angle round the camera's heading that's drawn (rad; a wide screen's view is ~50° each side). */
+const HALF_VIEW = (72 * Math.PI) / 180;
 const BIG = new Set(["mountain", "cliff", "arch"]);
 /**
  * v11 (the owner: "I cannot find the mountain assets you downloaded anywhere ... remove your makeup mountains"): a
@@ -88,12 +98,28 @@ const _up = new Vector3(0, 1, 0);
 interface Square {
   cx: number;
   cz: number;
-  /** model id → its props here. */
-  props: Map<string, Prop[]>;
-  near: Object3D[];
-  far: Object3D[];
-  /** Models drawn here already. */
-  done: Set<string>;
+  /** The models with props here. */
+  kinds: Kind[];
+}
+/** One model's props, all of them, in square order: their matrices, where they stand, which run is whose square. */
+interface Kind {
+  id: string;
+  mats: Float32Array;
+  xs: Float32Array;
+  zs: Float32Array;
+  runs: { sq: number; a: number; n: number }[];
+  /** [the tier's level, the low level] (the second null when they're the same). */
+  pools: [Pool | null, Pool | null];
+  asked: boolean;
+}
+/** One level of a model on screen: a mesh per part, all sharing one instance buffer. */
+interface Pool {
+  ims: InstancedMesh[];
+  attr: InstancedBufferAttribute;
+  cast: boolean;
+  /** Instances drawn; the first `shadowN` of them (near the player) cast shadows. */
+  n: number;
+  shadowN: number;
 }
 interface Big {
   p: Prop;
@@ -104,12 +130,23 @@ interface Big {
 
 export class PropField {
   private readonly squares: Square[] = [];
+  private readonly kinds: Kind[] = [];
   private readonly bigs: Big[] = [];
   private readonly n: number;
+  /** Each square now: 0 out of sight, 1 in sight (far), 2 in sight and close. */
+  private readonly state: Uint8Array;
   /** Loaded models by "id.level". */
   private readonly ready = new Map<string, AfricaMesh | null>();
   private readonly asked = new Set<string>();
   private dead = false;
+  /** Something arrived or changed: refill at the next update. */
+  private dirty = true;
+  private lastX = 1e9;
+  private lastZ = 1e9;
+  /** Which way the camera looks, level (towards what it follows). */
+  private fx = 0;
+  private fz = -1;
+  private drawn = 0;
 
   constructor(
     props: readonly Prop[],
@@ -120,9 +157,10 @@ export class PropField {
     /** v10 (row 7): the unlit scans' brightness (their light is baked in: at night it comes down with the moon). */
     private readonly unlitK = 1,
   ) {
-
     this.n = Math.ceil((half * 2) / CELL);
-    for (let i = 0; i < this.n * this.n; i++) this.squares.push({ cx: -half + ((i % this.n) + 0.5) * CELL, cz: -half + (Math.floor(i / this.n) + 0.5) * CELL, props: new Map(), near: [], far: [], done: new Set() });
+    for (let i = 0; i < this.n * this.n; i++) this.squares.push({ cx: -half + ((i % this.n) + 0.5) * CELL, cz: -half + (Math.floor(i / this.n) + 0.5) * CELL, kinds: [] });
+    this.state = new Uint8Array(this.n * this.n);
+    const byId = new Map<string, Prop[][]>();
     for (const p of props) {
       const m = AFRICA_MODELS[p.m];
       if (m && BIG.has(m.cat)) {
@@ -131,10 +169,29 @@ export class PropField {
       }
       const q = Math.min(this.n - 1, Math.max(0, Math.floor((p.x + half) / CELL)));
       const r = Math.min(this.n - 1, Math.max(0, Math.floor((p.z + half) / CELL)));
-      const sq = this.squares[r * this.n + q];
-      const list = sq.props.get(p.m) ?? [];
-      list.push(p);
-      sq.props.set(p.m, list);
+      let per = byId.get(p.m);
+      if (!per) byId.set(p.m, (per = []));
+      (per[r * this.n + q] ??= []).push(p);
+    }
+    for (const [id, per] of byId) {
+      let total = 0;
+      for (const l of per) if (l) total += l.length;
+      const k: Kind = { id, mats: new Float32Array(total * 16), xs: new Float32Array(total), zs: new Float32Array(total), runs: [], pools: [null, null], asked: false };
+      let j = 0;
+      per.forEach((list, sq) => {
+        if (!list) return;
+        k.runs.push({ sq, a: j, n: list.length });
+        this.squares[sq].kinds.push(k);
+        for (const p of list) {
+          _q.setFromAxisAngle(_up, p.rot);
+          _m.compose(_p.set(p.x, p.y, p.z), _q, _s.setScalar(p.s));
+          _m.toArray(k.mats, j * 16);
+          k.xs[j] = p.x;
+          k.zs[j] = p.z;
+          j++;
+        }
+      });
+      this.kinds.push(k);
     }
   }
 
@@ -150,58 +207,130 @@ export class PropField {
     if (!this.asked.has(key)) {
       this.asked.add(key);
       void africaMesh(id, level, this.spec.pbr).then((m) => {
-        if (!this.dead) this.ready.set(key, m);
+        if (this.dead) return;
+        this.ready.set(key, m);
+        this.dirty = true;
       });
     }
     return undefined;
   }
 
-  private instanced(mesh: AfricaMesh, list: readonly Prop[], cast: boolean): Object3D[] {
-    const out: Object3D[] = [];
+  /** A level of a model on screen: a mesh per part over one shared buffer, big enough for every prop of it. */
+  private pool(mesh: AfricaMesh, total: number, cast: boolean): Pool {
+    const attr = new InstancedBufferAttribute(new Float32Array(total * 16), 16);
+    attr.setUsage(DynamicDrawUsage);
+    const pool: Pool = { ims: [], attr, cast, n: 0, shadowN: 0 };
     for (const part of mesh.parts) {
-      const im = new InstancedMesh(part.geometry, part.material, list.length);
-      list.forEach((p, j) => {
-        _q.setFromAxisAngle(_up, p.rot);
-        im.setMatrixAt(j, _m.compose(_p.set(p.x, p.y, p.z), _q, _s.setScalar(p.s)));
-      });
-      im.computeBoundingSphere();
-      im.castShadow = cast;
+      const im = new InstancedMesh(part.geometry, part.material, 0);
+      im.instanceMatrix = attr;
+      im.count = 0;
+      im.visible = false;
       im.receiveShadow = this.spec.shadows;
       im.matrixAutoUpdate = false;
       im.updateMatrix();
+      // The shadow pass draws only the props near the player (the buffer's first shadowN).
+      im.onBeforeShadow = () => void (im.count = pool.shadowN);
+      im.onAfterShadow = () => void (im.count = pool.n);
       this.group.add(im);
-      out.push(im);
+      pool.ims.push(im);
     }
-    return out;
+    return pool;
   }
 
-  update(cam: Vector3): void {
+  /** Copy the props of the squares in `pick` into a pool's buffer, the ones near (fx, fz) first when it casts. */
+  private fill(k: Kind, pool: Pool, pick: (st: number) => boolean, x: number, z: number): void {
+    const arr = pool.attr.array as Float32Array;
+    const r2 = CAST_R * CAST_R;
+    let n = 0;
+    const copy = (j: number) => {
+      const o = n * 16;
+      const f = j * 16;
+      for (let q = 0; q < 16; q++) arr[o + q] = k.mats[f + q];
+      n++;
+    };
+    const castNow = pool.cast && this.spec.shadows;
+    if (castNow)
+      for (const r of k.runs) {
+        if (!pick(this.state[r.sq])) continue;
+        for (let j = r.a; j < r.a + r.n; j++) if ((k.xs[j] - x) ** 2 + (k.zs[j] - z) ** 2 < r2) copy(j);
+      }
+    pool.shadowN = n;
+    for (const r of k.runs) {
+      if (!pick(this.state[r.sq])) continue;
+      for (let j = r.a; j < r.a + r.n; j++) if (!castNow || (k.xs[j] - x) ** 2 + (k.zs[j] - z) ** 2 >= r2) copy(j);
+    }
+    pool.n = n;
+    pool.attr.clearUpdateRanges();
+    if (n) pool.attr.addUpdateRange(0, n * 16);
+    pool.attr.needsUpdate = true;
+    for (const im of pool.ims) {
+      im.count = n;
+      im.visible = n > 0;
+      im.castShadow = castNow && pool.shadowN > 0;
+      if (n) im.computeBoundingSphere();
+    }
+    if (n) this.drawn++;
+  }
+
+  /** `cam`: the camera; `focus`: what it follows (the player): which way it looks, and who casts shadows. */
+  update(cam: Vector3, focus: Vector3 = cam): void {
     const reach = this.view + 30;
-    let builds = 0;
-    for (const sq of this.squares) {
-      if (!sq.props.size) continue;
+    const hx = focus.x - cam.x;
+    const hz = focus.z - cam.z;
+    const hl = Math.hypot(hx, hz);
+    if (hl > 0.6) {
+      this.fx = hx / hl;
+      this.fz = hz / hl;
+    }
+    let changed = this.dirty;
+    if (Math.hypot(focus.x - this.lastX, focus.z - this.lastZ) > REFILL_MOVE) changed = true;
+    for (let i = 0; i < this.squares.length; i++) {
+      const sq = this.squares[i];
+      if (!sq.kinds.length) continue;
       const dx = Math.max(0, Math.abs(cam.x - sq.cx) - CELL / 2);
       const dz = Math.max(0, Math.abs(cam.z - sq.cz) - CELL / 2);
       const d = Math.hypot(dx, dz);
-      const seen = d < this.view;
-      const close = d < NEAR;
-      if (d < reach && sq.done.size < sq.props.size && builds < BUILDS) {
-        for (const [id, list] of sq.props) {
-          if (sq.done.has(id)) continue;
-          const [ln, lf] = this.levels(id);
-          const mn = this.want(id, ln);
-          const mf = ln === lf ? mn : this.want(id, lf);
+      // A model is fetched the first time a square holding it comes within reach.
+      if (d < reach)
+        for (const k of sq.kinds) {
+          if (k.asked) continue;
+          const [ln, lf] = this.levels(k.id);
+          const mn = this.want(k.id, ln);
+          const mf = ln === lf ? mn : this.want(k.id, lf);
           if (mn === undefined || mf === undefined) continue;
-          sq.done.add(id);
-          if (mn) sq.near.push(...this.instanced(mn, list, this.spec.shadows));
-          // (One level only: the near draws stand far too.)
-          if (mf && mf !== mn) sq.far.push(...this.instanced(mf, list, false));
-          builds++;
+          k.asked = true;
+          const total = k.xs.length;
+          k.pools = [mn ? this.pool(mn, total, true) : null, mf && mf !== mn ? this.pool(mf, total, false) : null];
+          changed = true;
         }
+      let st = 0;
+      if (d < this.view) {
+        let on = d < ALWAYS;
+        if (!on) {
+          const cx = sq.cx - cam.x;
+          const cz = sq.cz - cam.z;
+          const dc = Math.hypot(cx, cz) || 1;
+          const a = Math.min(Math.PI, HALF_VIEW + Math.atan2(CELL * 0.72, dc));
+          on = (cx * this.fx + cz * this.fz) / dc > Math.cos(a);
+        }
+        if (on) st = d < NEAR ? 2 : 1;
       }
-      const hasFar = sq.far.length > 0;
-      for (const o of sq.near) o.visible = seen && (close || !hasFar);
-      for (const o of sq.far) o.visible = seen && !close;
+      if (this.state[i] !== st) {
+        this.state[i] = st;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.dirty = false;
+      this.lastX = focus.x;
+      this.lastZ = focus.z;
+      this.drawn = 0;
+      for (const k of this.kinds) {
+        const [pn, pf] = k.pools;
+        // One level: every square in sight; two: the tier's level close, the low one further off.
+        if (pn) this.fill(k, pn, pf ? (st) => st === 2 : (st) => st > 0, focus.x, focus.z);
+        if (pf) this.fill(k, pf, (st) => st === 1, focus.x, focus.z);
+      }
     }
     for (const b of this.bigs) {
       const d = Math.hypot(cam.x - b.p.x, cam.z - b.p.z) - b.r;
@@ -228,15 +357,13 @@ export class PropField {
     }
   }
 
-  /** How many models are drawn (squares × kinds) and how many are still on their way. */
+  /** How many model levels are drawn now and how many models are still on their way. */
   stats(): { drawn: number; loading: number } {
-    let drawn = 0;
-    for (const sq of this.squares) drawn += sq.done.size;
-    return { drawn, loading: this.asked.size - this.ready.size };
+    return { drawn: this.drawn, loading: this.asked.size - this.ready.size };
   }
 
   dispose(): void {
     this.dead = true;
-    for (const sq of this.squares) for (const o of [...sq.near, ...sq.far]) (o as InstancedMesh).dispose?.();
+    for (const k of this.kinds) for (const p of k.pools) if (p) for (const im of p.ims) im.dispose();
   }
 }

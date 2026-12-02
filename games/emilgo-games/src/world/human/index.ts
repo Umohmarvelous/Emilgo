@@ -1166,6 +1166,35 @@ export class Human {
     this.skinDirty = true;
   }
 
+  /**
+   * 2 Dec 2026 (the ÀṢẸ doc, level 4: the Leopard Step's afterimages): a frozen copy of the body as it stands now,
+   * drawn in `mat`, placed in the world where the body is (put it straight into the scene: its matrix is set, not
+   * updated). The caller removes it and disposes its skeleton (the geometry is the body's own).
+   */
+  ghost(mat: Material): SkinnedMesh {
+    this.skinDirty = true;
+    this.updateSkin();
+    const src = this.mesh.skeleton;
+    const sk = new Skeleton(this.bones, src.boneInverses);
+    sk.boneMatrices = src.boneMatrices.slice();
+    sk.computeBoneTexture();
+    sk.update = () => {};
+    const g = new SkinnedMesh(this.mesh.geometry, mat);
+    g.bindMode = DetachedBindMode;
+    g.skeleton = sk;
+    this.mesh.updateWorldMatrix(true, false);
+    g.matrixAutoUpdate = false;
+    g.matrix.copy(this.mesh.matrixWorld);
+    g.matrixWorld.copy(this.mesh.matrixWorld);
+    g.frustumCulled = false;
+    return g;
+  }
+
+  /** The bone's world position (the footprints: where a foot came down). */
+  boneWorld(name: BoneName, out: Vector3): Vector3 {
+    return this.bone(name).getWorldPosition(out);
+  }
+
   /** A bone was turned by hand: the skin follows at the next render. */
   posed(): void {
     this.skinDirty = true;

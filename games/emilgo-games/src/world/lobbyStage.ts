@@ -40,6 +40,7 @@ import {
   HemisphereLight,
   PointLight,
   type Material,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -50,6 +51,7 @@ import {
   Scene,
   ShaderMaterial,
   ShadowMaterial,
+  type SkinnedMesh,
   SphereGeometry,
   SpotLight,
   type Texture,
@@ -61,6 +63,9 @@ import {
   SRGBColorSpace,
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+
+const _sm = new Matrix4();
+const _sm2 = new Matrix4();
 
 import type { TierSpec } from "../graphics/tiers";
 import { KIT_DEFAULT, type Worn } from "../shop/kit";
@@ -451,6 +456,14 @@ export class LobbyStage {
   private mvpT = -1;
   private mvpStep = -1;
   private mvpGlow = 0;
+  /**
+   * 2 Dec 2026 (the ÀṢẸ doc's MVP, "The Ancestors Rise"): five Agojie spirits rise behind her once she stands with
+   * her weapon: copies of her in her core's light, taller, in an arc behind the step, rising out of the ground and
+   * shimmering; they fade with the MVP's glow. Her only (the Black Spider has no ancestors' rite).
+   */
+  private spirits: SkinnedMesh[] = [];
+  private spiritT = -1;
+  private readonly spiritMat = new MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending });
   private readonly mvpLight = new PointLight(0x38b8ff, 0, 7, 1.6);
 
   /**
@@ -484,6 +497,7 @@ export class LobbyStage {
       if (this.mvpStep === 1) h.playClip(h.spider ? "hook" : "swordCombo");
       else if (this.mvpStep === 2) h.playClip(h.spider ? "foldArms" : "swordIdle", 7);
     }
+    this.spiritsUpdate(h, dt);
     const c = h?.clipNow;
     // The katana in the hand from the combo's start through the idle, back over the idle's last half second.
     if (h && this.mvpStep >= 1 && !h.spider) this.katanaFollow(h, dt, this.mvpStep === 1 || (this.mvpStep === 2 && !!c && c.len - c.t > 0.5));
@@ -500,6 +514,49 @@ export class LobbyStage {
     // The other two steps in the shade while the camera flies.
     const side = this.mvpT >= 0 ? 0.3 : 1;
     for (let i = 1; i < this.spots.length; i++) this.spots[i].intensity += (24 * side - this.spots[i].intensity) * Math.min(1, dt * 3);
+  }
+
+  private spiritsUpdate(h: Human | undefined, dt: number): void {
+    // taken once she stands with it (the idle's first moments), never for the Black Spider
+    if (h && this.spiritT < 0 && !this.spirits.length && this.mvpStep === 2 && h.mythicStage > 0 && (h.clipNow?.t ?? 0) > 0.5) {
+      this.spiritMat.color.set(MYTHIC_CORES[h.look.core ?? 0]?.hex ?? MYTHIC_CORES[0].hex);
+      h.mesh.updateWorldMatrix(true, false);
+      const yaw = h.mesh.rotation.y;
+      for (let k = 0; k < 5; k++) {
+        const g = h.ghost(this.spiritMat);
+        const a = yaw + Math.PI + (k - 2) * 0.42;
+        const r = 2.0 + Math.abs(k - 2) * 0.25;
+        g.userData.base = g.matrix.clone();
+        g.userData.off = new Vector3(Math.sin(a) * r, 0, Math.cos(a) * r);
+        g.userData.delay = Math.abs(k - 2) * 0.18;
+        this.scene.add(g);
+        this.spirits.push(g);
+      }
+      this.spiritT = 0;
+    }
+    if (this.spiritT < 0) return;
+    this.spiritT += dt;
+    for (const g of this.spirits) {
+      const u = Math.max(0, Math.min(1, (this.spiritT - (g.userData.delay as number)) / 1.6));
+      const rise = 1 - (1 - u) * (1 - u);
+      const off = g.userData.off as Vector3;
+      _sm.makeScale(1.22, 1.22, 1.22);
+      _sm2.makeTranslation(off.x, -2.3 * (1 - rise) + 0.12 * Math.sin(this.spiritT * 1.3 + off.x), off.z);
+      g.matrix.copy(_sm2).multiply(g.userData.base as Matrix4).multiply(_sm);
+      g.matrixWorld.copy(g.matrix);
+    }
+    this.spiritMat.opacity = 0.32 * this.mvpGlow * (0.85 + 0.15 * Math.sin(this.spiritT * 7));
+    // gone with the glow
+    if (this.mvpGlow < 0.02 && this.spiritT > 2) this.clearSpirits();
+  }
+
+  private clearSpirits(): void {
+    for (const g of this.spirits) {
+      g.removeFromParent();
+      g.skeleton.dispose();
+    }
+    this.spirits = [];
+    this.spiritT = -1;
   }
 
   /** The katana in the hand: held (the MVP), or while a sword clip plays, drawn over its first 0.45 s and back in over its last 0.5. */
@@ -587,6 +644,7 @@ export class LobbyStage {
     this.podiumMe = meAt;
     this.mvpT = -1;
     this.mvpStep = -1;
+    this.clearSpirits();
     for (const h of this.podium) h.dispose();
     this.podium = looks.slice(0, 3).map((l, i) => {
       const h = new Human(l, i === 0 ? this.spec.tier : (Math.max(0, this.spec.tier - 1) as 0 | 1), { featured: i === 0, seed: 11 + i, lit: this.spec.pbr ? "standard" : "lambert" });
@@ -1378,6 +1436,8 @@ export class LobbyStage {
   }
 
   dispose(): void {
+    this.clearSpirits();
+    this.spiritMat.dispose();
     this.canvas.removeEventListener("pointerdown", this.onDown);
     window.removeEventListener("pointermove", this.onMove);
     window.removeEventListener("pointerup", this.onUp);

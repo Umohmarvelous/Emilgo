@@ -11,9 +11,9 @@
 //           heartbeat outside the circle
 
 import { ZONE } from "../config";
-import { type Fog, Group, type Scene, type Vector3 } from "three";
+import { type Fog, Group, type MeshBasicMaterial, type Scene, Vector3 } from "three";
 
-import { ITEM_DEFS, WARD } from "../content/items";
+import { DOME, ITEM_DEFS, WARD } from "../content/items";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import type { AirfallModule } from "../game/modules/airfall";
@@ -76,6 +76,7 @@ function shieldAt(c: { x: number; z: number; h: number; y: number; heading: numb
   out.yaw = c.heading;
 }
 const _disc = { x: 0, y: 0, z: 0, yaw: 0 };
+const _foot = new Vector3();
 
 const _cloth = new Color();
 const near0 = (dx: number, dz: number) => Math.hypot(dx, dz);
@@ -86,6 +87,8 @@ export class MatchScene {
   readonly wall: ZoneWall;
   readonly items: ItemsView;
   readonly prints: Footprints;
+  /** Which half of your stride cycle you're in (her glyph footprints: one each time it changes). */
+  private stepHalf = -1;
   /** v6: the pickup light round whoever picks something up. */
   readonly pickFx: PickupFx;
   /** v10 (row 2): the glyph reveals and the guide arrows. */
@@ -212,8 +215,23 @@ export class MatchScene {
         case "abl": {
           // 1 Dec 2026: the mythic abilities (world/abilityFx.ts); the Ancestral Ward is the Glyph Shield's own disc.
           const c = m.get(e.id) ?? null;
-          if (e.ab === "ward") this.wardFx(m, c, near);
-          else this.abl.onEvent(e, c, near, (x, z, h) => this.groundY(x, z, h), (k) => c && this.o.crowd.human(c.index)?.act(k), this.o.sound ?? null, c === me);
+          // 2 Dec 2026: the Ward is the doc's all-round dome now (abilityFx.ts), not the Glyph Shield's disc.
+          if (e.ab === "ward") {
+            if (c && near(c.x, c.z, GLYPH_RANGE) > 0) {
+              this.o.crowd.human(c.index)?.act("powerup");
+              this.abl.dome((out) => {
+                if (c.status !== "alive" || m.effect(c, "dome") <= 0) return false;
+                out.set(c.x, this.groundY(c.x, c.z, c.h), c.z);
+                return true;
+              });
+              this.o.sound?.crack(c === me);
+            }
+          } else {
+            // (her level 4 and up: the Leopard Step leaves afterimages, frozen copies of her)
+            const hm = c ? this.o.crowd.human(c.index) : null;
+            const ghost = hm && hm.mythicStage >= 4 ? (mat: MeshBasicMaterial) => (hm.mesh.visible ? hm.ghost(mat) : null) : null;
+            this.abl.onEvent(e, c, near, (x, z, h) => this.groundY(x, z, h), (k) => c && this.o.crowd.human(c.index)?.act(k), this.o.sound ?? null, c === me, ghost);
+          }
           break;
         }
         case "spnest": {
@@ -258,8 +276,16 @@ export class MatchScene {
           // A shot stopped by a Glyph Shield: sparks off the disc, the crack of it.
           const c = m.get(e.tg);
           if (!c || near(c.x, c.z, GLYPH_RANGE) <= 0) break;
-          shieldAt(c, _disc);
-          this.glyphs.burst(_disc.x, _disc.y, _disc.z);
+          // (2 Dec 2026: on an Ancestral Ward's dome: where the round meets it, on the shooter's side)
+          const by = m.get(e.by);
+          const dome = by && m.effect(c, "ward") <= 0 ? m.contestants.find((d) => d.status === "alive" && m.effect(d, "dome") > 0 && Math.hypot(c.x - d.x, c.z - d.z) <= DOME.r) : undefined;
+          if (dome && by) {
+            const dx = by.x - dome.x, dz = by.z - dome.z, l = Math.hypot(dx, dz) || 1;
+            this.glyphs.burst(dome.x + (dx / l) * DOME.r * 0.92, this.groundY(dome.x, dome.z, dome.h) + 1.0, dome.z + (dz / l) * DOME.r * 0.92);
+          } else {
+            shieldAt(c, _disc);
+            this.glyphs.burst(_disc.x, _disc.y, _disc.z);
+          }
           this.o.sound?.crack(near(c.x, c.z, 60) > 0.5);
           break;
         }
@@ -378,6 +404,17 @@ export class MatchScene {
     }
     this.glyphs.update(dt);
     this.abl.update(dt, cam);
+    // 2 Dec 2026 (the ÀṢẸ doc, level 4): her glyph footprints, on your own operator only (no footprints that trace a
+    // player for anyone else: the owner's v5 rule). A loop lands the left heel at phase 0, the right at ½.
+    const hm = alive ? this.o.crowd.human(i) : null;
+    if (hm && hm.mythicStage >= 4 && me.y < 0.05 && Math.hypot(me.vx, me.vz) > 1.2) {
+      const half = Math.floor(hm.anim.mPhase * 2);
+      if (half !== this.stepHalf) {
+        this.stepHalf = half;
+        hm.boneWorld(half === 0 ? "footL" : "footR", _foot);
+        this.abl.print(_foot.x, this.groundY(_foot.x, _foot.z, me.h), _foot.z, me.heading);
+      }
+    }
     this.snapStep(dt, m, cam);
 
     // ── The zone on the HUD ──

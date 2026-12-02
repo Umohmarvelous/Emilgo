@@ -206,6 +206,8 @@ export class Controls {
   /** The stick's radius in px (Settings: small, medium, large). */
   private radius = 60;
   private sprintMode: "toggle" | "hold" | "auto" = "toggle";
+  /** v11: sprint turned on standing still: it holds until the next run starts (then a stop ends it as before). */
+  private sprintArmed = false;
   private autoSprint = false;
   private readonly keys = new Set<string>();
   private readonly sticks: { move: StickState; look: StickState };
@@ -384,6 +386,10 @@ export class Controls {
           this.slideFromSprint();
         } else if (this.sprintMode === "hold") this.setSprint(true);
         else this.setSprint(!this.sprint);
+        // v11 (P2, the owner: "sprint is not working"): the button sits above the move stick, so the thumb that
+        // presses it has just left the stick, and the stop below ended the sprint the next frame: it never stayed on.
+        // A sprint turned on standing still waits (lit) for the next run.
+        this.sprintArmed = this.sprint && !this.move.x && !this.move.y;
       },
       () => this.sprintMode === "hold" && this.setSprint(false),
     );
@@ -551,7 +557,7 @@ export class Controls {
     const roots = [this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots];
     for (const r of roots) this.spots = applySpots(r, this.ctlLayout, this.lefty);
     // v8 (B7): the side clusters, round where FIRE and aim really are (once laid out).
-    requestAnimationFrame(() => placeClusters(roots, this.ctlLayout));
+    requestAnimationFrame(() => placeClusters(roots, this.ctlLayout, this.lefty));
   }
 
   /** The touch look's feel (Settings): sensitivity × each axis, acceleration, dead zone px, the touch point, aim from FIRE. */
@@ -686,7 +692,7 @@ export class Controls {
     if (!on) this.setNear(false, false);
     this.placeMoveHome();
     // v8 (B7): shown, the side clusters can measure where FIRE is.
-    if (on && !was) requestAnimationFrame(() => placeClusters([this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots], this.ctlLayout));
+    if (on && !was) requestAnimationFrame(() => placeClusters([this.actions, this.moveSide, this.vitals, this.gunpad, ...this.extraRoots], this.ctlLayout, this.lefty));
   }
   private actionsOn = false;
 
@@ -779,6 +785,7 @@ export class Controls {
 
   setSprint(on: boolean): void {
     this.sprint = on;
+    if (!on) this.sprintArmed = false;
     if (!on) this.tac = false;
     this.sprintBtn.classList.toggle("on", on);
     this.sprintBtn.classList.toggle("tac", on && this.tac);
@@ -889,11 +896,12 @@ export class Controls {
         this.fullAt = t;
       }
       this.wasFull = full;
-      if (full !== this.sprint && !this.shiftSprint) this.setSprint(full);
+      if (full !== this.sprint && !this.shiftSprint && !this.sprintArmed) this.setSprint(full);
       else if (full && this.tac) this.setSprint(true);
     }
-    // A stop ends a sprint: the next run starts as a run.
-    if (!mx && !my && this.sprint && !this.shiftSprint) this.setSprint(false);
+    // A stop ends a sprint: the next run starts as a run (v11: not one armed standing still, until it has run).
+    if ((mx || my) && this.sprintArmed && Math.hypot(mx, my) > 0.3) this.sprintArmed = false;
+    if (!mx && !my && this.sprint && !this.shiftSprint && !this.sprintArmed) this.setSprint(false);
     m.el.classList.toggle("sprint", this.sprint && m.id !== null);
 
     // Q and E turn the camera in Red Light, Green Light; Free For All gives them to grab and interact.

@@ -1,7 +1,12 @@
 // The mythic abilities on screen (game/modules/abilities.ts; the ÀṢẸ doc's kit), heard from the match's "abl" events:
 //
-//   Leopard Step       the lunge, Ancestral sparks where it starts (a tactical sprint's whoosh)
-//   Ancestral Ward     the Glyph Shield's own: the block pose and the Mandala disc before the raised arm (matchScene)
+//   Leopard Step       the lunge, Ancestral sparks where it starts (a tactical sprint's whoosh); from her level 4,
+//                      three gold afterimages of her left along the dash, fading (2 Dec 2026)
+//   (level 4)          her glyph footprints: a small Ancestral glyph flashing where each foot lands, on your own
+//                      operator only (the owner's v5 rule: no footprints that trace a player for anyone else)
+//   Ancestral Ward     the dome (2 Dec 2026): a gold glyph dome round her, 2.4 m, for 4 s: it burns in from the
+//                      crown down, its Mandala linework turning and electricity crawling it; it fades out the last
+//                      half second; rounds breaking on it spark where they hit (matchScene "warded")
 //   Drums of War       the talking drum, an Ancestral glyph rippling out round them
 //   Ògún's Judgement   the throw; the spear arcs to where it lands; there a bolt of lightning strikes it, a burst of
 //                      sparks, an Ancestral glyph burning on the ground for the 3 s it slows (and the thunder)
@@ -10,7 +15,9 @@
 // Two draws at most beside the glyphs' own (the spears, the bolts), both only while something flies or strikes; no
 // lights; nothing allocated per frame.
 
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, ShaderMaterial, Vector3 } from "three";
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, type SkinnedMesh, SphereGeometry, Vector3 } from "three";
+
+import { DOME } from "../content/items";
 
 import type { MatchEvent } from "../game/core/module";
 import { ABILITY } from "../game/modules/abilities";
@@ -31,6 +38,72 @@ const BOLT_VERT = /* glsl */ `
 attribute float side; varying float vU; varying float vSide;
 void main(){ vSide = side; vU = position.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.0); }`;
 
+const DOMES = 4;
+const DOME_VERT = /* glsl */ `
+varying vec3 vP; varying vec3 vN; varying vec3 vV; varying float vIn;
+uniform float uR;
+void main(){
+  vP = position;
+  // the camera inside the dome (it follows its own operator close): seen from inside, it keeps out of the way
+  vIn = step(length(cameraPosition - (modelMatrix*vec4(0.0, 0.0, 0.0, 1.0)).xyz), uR*1.05);
+  vec4 w = modelMatrix*vec4(position, 1.0);
+  vN = normalize(mat3(modelMatrix)*normal);
+  vV = normalize(cameraPosition - w.xyz);
+  gl_Position = projectionMatrix*viewMatrix*w;
+}`;
+// The Mandala's linework on a dome: rings of latitude, meridians that turn, a crawl of electricity; the rim bright
+// where you see it edge-on; burnt in from the crown down (uIn), faded out (uA).
+const DOME_FRAG = /* glsl */ `
+uniform float uT; uniform float uIn; uniform float uA; uniform float uR; uniform vec3 uC;
+varying vec3 vP; varying vec3 vN; varying vec3 vV; varying float vIn;
+float line(float x, float w){ float d = abs(fract(x) - 0.5); return smoothstep(w, 0.0, 0.5 - d); }
+void main(){
+  float lat = asin(clamp(vP.y/uR, 0.0, 1.0));          // 0 at the foot, π/2 at the crown
+  float lon = atan(vP.z, vP.x);
+  float u = lat/1.5708;
+  // burnt in from the crown down: a white-hot front
+  float front = 1.0 - uIn;
+  if (u < front - 0.02) discard;
+  float edge = smoothstep(0.08, 0.0, abs(u - front))*step(0.001, uIn)*(1.0 - step(0.999, uIn));
+  float rings = line(u*6.0, 0.025) + line(u*18.0 + 0.5, 0.012)*0.4;
+  float mer = line(lon*12.0/6.2832 + uT*0.25, 0.018) + line(lon*24.0/6.2832 - uT*0.4, 0.01)*0.5;
+  // the crawl: a thin broken thread wandering the dome
+  float cr = sin(lon*7.0 + uT*9.0 + sin(u*20.0 - uT*6.0)*2.0);
+  float crawl = smoothstep(0.992, 1.0, cr)*step(0.5, fract(sin(floor(uT*14.0) + lon)*43.1));
+  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
+  float foot = smoothstep(0.06, 0.0, u);
+  float g = 0.012 + rings*0.3 + mer*0.22 + crawl*0.7 + rim*0.35 + foot*0.6;
+  vec3 c = mix(uC, vec3(1.0, 0.97, 0.88), clamp(crawl + edge, 0.0, 1.0));
+  gl_FragColor = vec4(c*(g + edge*1.5)*uA*mix(1.0, 0.35, vIn), 1.0);
+}`;
+
+// Her glyph footprints: a small Ancestral glyph (a ring, a cross, four dots) burning out on the ground.
+const PRINTS = 10;
+const PRINT_LIFE = 0.9;
+const PRINT_VERT = /* glsl */ `
+attribute float aAge; varying vec2 vU; varying float vAge;
+void main(){ vU = uv*2.0 - 1.0; vAge = aAge; gl_Position = projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(position, 1.0); }`;
+const PRINT_FRAG = /* glsl */ `
+uniform vec3 uC; varying vec2 vU; varying float vAge;
+void main(){
+  if (vAge >= 1.0) discard;
+  float r = length(vU);
+  float ring = smoothstep(0.08, 0.0, abs(r - 0.78)) + smoothstep(0.05, 0.0, abs(r - 0.5))*0.7;
+  float cross = smoothstep(0.06, 0.0, min(abs(vU.x), abs(vU.y)))*step(r, 0.5);
+  vec2 d = abs(vU) - vec2(0.55);
+  float dots = smoothstep(0.12, 0.05, length(d));
+  float g = (ring + cross + dots)*step(r, 0.95);
+  float hot = 1.0 - smoothstep(0.0, 0.25, vAge);
+  vec3 c = mix(uC, vec3(1.0, 0.95, 0.85), hot);
+  gl_FragColor = vec4(c*g*(1.0 - vAge)*1.4, 1.0);
+}`;
+const GHOSTS = 6;
+const GHOST_LIFE = 0.45;
+
+interface Ghost { mesh: SkinnedMesh | null; mat: MeshBasicMaterial; t: number }
+
+interface Dome { mesh: Mesh; mat: ShaderMaterial; t: number; follow: ((out: Vector3) => boolean) | null }
+
 interface Bolt { mesh: Mesh; mat: ShaderMaterial; pos: Float32Array; t: number; x: number; y: number; z: number; seed: number }
 interface Spear { mesh: Mesh; from: Vector3; to: Vector3; t: number; len: number }
 
@@ -38,6 +111,14 @@ export class AbilityFx {
   readonly group = new Group();
   private readonly bolts: Bolt[] = [];
   private readonly spears: Spear[] = [];
+  private readonly domes: Dome[] = [];
+  private readonly ghosts: Ghost[] = [];
+  /** Afterimages still to take: when, and from whom. */
+  private readonly toTake: { at: number; take: (mat: MeshBasicMaterial) => SkinnedMesh | null }[] = [];
+  private readonly prints: InstancedMesh;
+  private readonly printAge: InstancedBufferAttribute;
+  private printNext = 0;
+  private readonly _m = new Matrix4();
   private readonly _v = new Vector3();
   private readonly _w = new Vector3();
 
@@ -62,6 +143,37 @@ export class AbilityFx {
       this.group.add(mesh);
       this.bolts.push({ mesh, mat, pos, t: 9, x: 0, y: 0, z: 0, seed: i * 17 + 3 });
     }
+    // the Ward's domes (one geometry, a material each: their own clocks)
+    const dg = new SphereGeometry(DOME.r, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+    for (let i = 0; i < DOMES; i++) {
+      const mat = new ShaderMaterial({
+        vertexShader: DOME_VERT,
+        fragmentShader: DOME_FRAG,
+        uniforms: { uT: { value: 0 }, uIn: { value: 0 }, uA: { value: 0 }, uR: { value: DOME.r }, uC: { value: new Color(1.0, 0.62, 0.16) } },
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        side: DoubleSide,
+      });
+      const mesh = new Mesh(dg, mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.domes.push({ mesh, mat, t: 9, follow: null });
+    }
+    // the afterimages' materials (a pool: each ghost fades on its own)
+    for (let i = 0; i < GHOSTS; i++) {
+      this.ghosts.push({ mesh: null, mat: new MeshBasicMaterial({ color: new Color(1.0, 0.6, 0.15), transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }), t: 9 });
+    }
+    // the footprints: one instanced draw
+    const pg = new PlaneGeometry(0.34, 0.34).rotateX(-Math.PI / 2);
+    this.printAge = new InstancedBufferAttribute(new Float32Array(PRINTS).fill(1), 1);
+    this.printAge.setUsage(DynamicDrawUsage);
+    pg.setAttribute("aAge", this.printAge);
+    this.prints = new InstancedMesh(pg, new ShaderMaterial({ vertexShader: PRINT_VERT, fragmentShader: PRINT_FRAG, uniforms: { uC: { value: new Color(1.0, 0.62, 0.16) } }, transparent: true, depthWrite: false, blending: AdditiveBlending }), PRINTS);
+    this.prints.frustumCulled = false;
+    this.prints.visible = false;
+    this.group.add(this.prints);
     // the spear: a leaf blade and a shaft, lit gold (it flies for 0.7 s)
     const sg = new BufferGeometry();
     const P = [
@@ -96,11 +208,14 @@ export class AbilityFx {
     act: (kind: "lunge" | "push") => void,
     sound: { drum?(near: boolean): void; thunder?(dist: number): void; tacSprint?(): void; eyeFlash?(near: boolean): void; explosion?(near: number): void } | null,
     mine: boolean,
+    ghost: ((mat: MeshBasicMaterial) => SkinnedMesh | null) | null = null,
   ): void {
     switch (e.ab) {
       case "step":
         if (near(e.x, e.z, 60) <= 0) return;
         act("lunge");
+        // (level 4: three afterimages left along the dash)
+        if (ghost) for (const at of [0.05, 0.13, 0.21]) this.toTake.push({ at, take: ghost });
         this.glyphs.burst(e.x, e.h + 0.3, e.z, 3);
         if (mine) sound?.tacSprint?.();
         return;
@@ -150,8 +265,86 @@ export class AbilityFx {
     }
   }
 
+  /**
+   * The Ancestral Ward's dome round a body: `follow` puts its foot where the body stands (false: the ward is over,
+   * or the body gone: it fades out at once).
+   */
+  dome(follow: (out: Vector3) => boolean): void {
+    const d = this.domes.find((q) => !q.follow) ?? this.domes.reduce((a, b) => (a.t > b.t ? a : b));
+    d.t = 0;
+    d.follow = follow;
+    d.mesh.visible = true;
+  }
+
+  /** A glyph footprint where a foot came down (x, ground y, z; the way the body faces). */
+  print(x: number, y: number, z: number, yaw: number): void {
+    const k = this.printNext;
+    this.printNext = (k + 1) % PRINTS;
+    this._m.makeRotationY(yaw).setPosition(x, y + 0.03, z);
+    this.prints.setMatrixAt(k, this._m);
+    this.prints.instanceMatrix.needsUpdate = true;
+    (this.printAge.array as Float32Array)[k] = 0;
+    this.prints.visible = true;
+  }
+
   /** The spears' flight and the bolts' flicker; `cam` keeps each bolt's ribbon facing you. */
   update(dt: number, cam: Vector3): void {
+    // the afterimages: taken on time, fading
+    for (let k = this.toTake.length - 1; k >= 0; k--) {
+      const q = this.toTake[k];
+      q.at -= dt;
+      if (q.at > 0) continue;
+      this.toTake.splice(k, 1);
+      const g = this.ghosts.find((x) => !x.mesh) ?? this.ghosts.reduce((a, b) => (a.t > b.t ? a : b));
+      if (g.mesh) {
+        g.mesh.removeFromParent();
+        g.mesh.skeleton.dispose();
+      }
+      const mesh = q.take(g.mat);
+      if (mesh) {
+        g.mesh = mesh;
+        g.t = 0;
+        this.group.add(mesh);
+      } else g.mesh = null;
+    }
+    for (const g of this.ghosts) {
+      if (!g.mesh) continue;
+      g.t += dt;
+      if (g.t >= GHOST_LIFE) {
+        g.mesh.removeFromParent();
+        g.mesh.skeleton.dispose();
+        g.mesh = null;
+        continue;
+      }
+      g.mat.opacity = 0.55 * (1 - g.t / GHOST_LIFE);
+    }
+    // the footprints burning out
+    if (this.prints.visible) {
+      const a = this.printAge.array as Float32Array;
+      let any = false;
+      for (let k = 0; k < PRINTS; k++) {
+        if (a[k] >= 1) continue;
+        a[k] = Math.min(1, a[k] + dt / PRINT_LIFE);
+        any = true;
+      }
+      this.printAge.needsUpdate = true;
+      this.prints.visible = any;
+    }
+    for (const d of this.domes) {
+      if (!d.follow) continue;
+      d.t += dt;
+      const on = d.t < DOME.s && d.follow(this._v);
+      if (!on) {
+        d.follow = null;
+        d.mesh.visible = false;
+        continue;
+      }
+      d.mesh.position.copy(this._v);
+      const u = d.mat.uniforms;
+      u.uT.value = d.t;
+      u.uIn.value = Math.min(1, d.t / 0.35);
+      u.uA.value = Math.min(1, (DOME.s - d.t) / 0.5) * (0.85 + 0.15 * Math.sin(d.t * 23));
+    }
     for (const s of this.spears) {
       if (s.t >= s.len) continue;
       s.t += dt;
@@ -204,6 +397,17 @@ export class AbilityFx {
   }
 
   dispose(): void {
+    for (const g of this.ghosts) {
+      if (g.mesh) {
+        g.mesh.removeFromParent();
+        g.mesh.skeleton.dispose();
+      }
+      g.mat.dispose();
+    }
+    this.prints.geometry.dispose();
+    (this.prints.material as ShaderMaterial).dispose();
+    this.domes[0]?.mesh.geometry.dispose();
+    for (const d of this.domes) d.mat.dispose();
     for (const b of this.bolts) {
       b.mesh.geometry.dispose();
       b.mat.dispose();

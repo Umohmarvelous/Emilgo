@@ -392,10 +392,25 @@ for (const [kind, files] of Object.entries(impacts)) {
 // hit marker's tick, a confirm and a back; and the pickup of a gun: the rifle reload's first rattle.
 const KI = (f) => P(`kenney_interfaceSounds/Audio/${f}`);
 // (Kenney's "click" files are 10 ms ticks; the toggles, a firm physical press, are fuller.)
-for (const [name, f] of [["ui-tap", "toggle_001.ogg"], ["ui-select", "select_003.ogg"], ["ui-confirm", "confirmation_001.ogg"], ["ui-back", "back_003.ogg"], ["ui-tick", "tick_004.ogg"]]) {
+for (const [name, f] of [["ui-select", "select_003.ogg"], ["ui-confirm", "confirmation_001.ogg"], ["ui-back", "back_003.ogg"], ["ui-tick", "tick_004.ogg"]]) {
   // (Short as they are, the silence round them is trimmed, not cut at a transient: a click is all transient.)
   const a = trimVoice(await L(KI(f)));
   put(name, cut(a, 0, Math.min(0.6, a.d.length / a.rate), 0.25), SRC.ui[2], 64);
+}
+// v11 (the owner: "beep sound when i click a button should be changed to a mouse click sound"): the toggle (a 90 ms
+// tone at 1.5 kHz) read as a beep. A mouse click instead: Kenney's switch_001 is a real switch's press and release
+// (two bright clicks 105 ms apart, each gone in 12 ms); the release comes closer and softer, as a mouse button's does.
+{
+  const sw = await L(KI("switch_001.ogg"));
+  const R = sw.rate;
+  const press = sw.d.slice(0, Math.round(0.05 * R));
+  const rel = sw.d.slice(Math.round(0.1 * R), Math.round(0.16 * R));
+  const at = Math.round(0.062 * R);
+  const d = new Float32Array(at + rel.length);
+  d.set(press);
+  for (let i = 0; i < rel.length; i++) d[at + i] += rel[i] * 0.5;
+  const a = trimVoice({ rate: R, d });
+  put("ui-tap", cut(a, 0, a.d.length / R, 0.2), SRC.ui[2], 64);
 }
 // The world's loops.
 const birds = await L(P("birds-isaiah658_0.ogg"));

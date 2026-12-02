@@ -3,8 +3,9 @@
 // every operator; sell only looks"): ÀṢẸ's purchase changes how they look (her evolution), never what they do.
 //
 //   Leopard Step (tactical)     a 6 m burst the way you're going, spear first. 2 charges, 12 s each.
-//   Ancestral Ward (defence)    the glyph disc raised before you for 3 s: rounds from the front break on it (the
-//                               Glyph Shield's own rules: you can't shoot while it's up). 25 s.
+//   Ancestral Ward (defence)    a glyph dome round you for 4 s (content/items.ts DOME): rounds fired from outside
+//                               it break on it from every side; you shoot out of it. 25 s. (Built 2 Dec 2026 as the
+//                               doc designs it; until then it was the Glyph Shield's front disc.)
 //   Drums of War (recon)        the talking drum: every rival within 15 m on your map for 2 s. 30 s.
 //   Ògún's Judgement (ultimate) charged by damage you deal and kills (a little with time); thrown where you aim (up
 //                               to 22 m, short of a wall): 0.7 s later lightning strikes the spear: 70 damage at the
@@ -19,7 +20,7 @@
 // the events (for its buttons' cooldowns and the visuals: world/abilityFx.ts).
 
 import { MOVE } from "../../config";
-import { WARD } from "../../content/items";
+import { DOME } from "../../content/items";
 import type { Contestant } from "../core/body";
 import type { Match } from "../core/match";
 import type { MatchEvent, RuleModule } from "../core/module";
@@ -145,9 +146,9 @@ export class AbilitiesModule implements RuleModule {
       c.stun = Math.max(c.stun, v0 / MOVE.decel);
       m.emit({ type: "abl", id: c.id, ab: "step", x: c.x, z: c.z, h: c.h, dx, dz });
     } else if (code === ABILITY.ward.code) {
-      if (t < this.wardAt[i] || m.effect(c, "ward") > 0) return;
+      if (t < this.wardAt[i] || m.effect(c, "dome") > 0) return;
       this.wardAt[i] = t + ABILITY.ward.cool;
-      m.setEffect(c, "ward", WARD.s);
+      m.setEffect(c, "dome", DOME.s);
       m.emit({ type: "abl", id: c.id, ab: "ward", x: c.x, z: c.z, h: c.h });
     } else if (code === ABILITY.drum.code) {
       if (t < this.drumAt[i]) return;
@@ -271,7 +272,7 @@ export class AbilitiesModule implements RuleModule {
     }
   }
 
-  /** The online phone's copy: the cooldowns, the ultimate's charge, the ward (its disc follows the effect). */
+  /** The online phone's copy: the cooldowns, the ultimate's charge, the ward (its dome follows the effect). */
   apply(m: Match, e: MatchEvent): void {
     this.charge(m, e);
     if (e.type !== "abl") return;
@@ -281,7 +282,7 @@ export class AbilitiesModule implements RuleModule {
     if (e.ab === "step") this.charges[i] = Math.max(0, this.charges[i] - 1);
     else if (e.ab === "ward") {
       this.wardAt[i] = t + ABILITY.ward.cool;
-      m.setEffect(c, "ward", WARD.s);
+      m.setEffect(c, "dome", DOME.s);
     } else if (e.ab === "drum") this.drumAt[i] = t + ABILITY.drum.cool;
     else if (e.ab === "ult") this.ult[i] = 0;
   }

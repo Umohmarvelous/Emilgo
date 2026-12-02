@@ -6,7 +6,8 @@
 //           the assets still coming ("Loading assets · 7 of 12"); it stays at least MIN_MS and until nothing is left
 //           in flight, so it never blinks. Shown BEFORE the heavy work starts (two frames: it's on screen first).
 //   chip    while assets stream in on their own (the world's models as you near them, a scan's finer level), a small
-//           chip at the top of the screen, after CHIP_AFTER ms of it (short loads show nothing).
+//           chip under the compass and objective (v11: it sat on the objective line), after CHIP_AFTER ms of it
+//           (short loads show nothing).
 //
 // What counts as loading: the game's own fetches of assets (models, textures, atlases, sounds), counted by wrapping
 // fetch once; a wave's numbers start again once nothing is in flight.
@@ -45,7 +46,7 @@ function css(): void {
 .busy.big .ring { width: 30px; height: 30px; }
 .busy.big .t { font-size: 13px; }
 .busy.big .s { font-size: 11px; margin-top: 3px; }
-.busy.small { top: calc(env(safe-area-inset-top, 0px) + 44px); }
+.busy.small { top: calc(env(safe-area-inset-top, 0px) + 88px); }
 .busy.small .bx { padding: 5px 10px 5px 8px; gap: 8px; }
 .busy.small .ring { width: 12px; height: 12px; border-width: 2px; }
 .busy.small .t { font-size: 10px; }
@@ -119,7 +120,36 @@ export function watchLoads(): void {
           const read = r[k].bind(r) as () => Promise<unknown>;
           (r as unknown as Record<string, () => Promise<unknown>>)[k] = () => read().finally(done);
         }
-        setTimeout(done, 20000);
+        // v11 (P4: the chip stayed on): three.js reads a model's body as a stream (for its progress), never through
+        // the calls above, so each model counted as loading for the whole wait below: done at the stream's end too.
+        const body = r.body;
+        if (body && typeof body.getReader === "function") {
+          const get = body.getReader.bind(body) as () => ReadableStreamDefaultReader<Uint8Array>;
+          try {
+            Object.defineProperty(body, "getReader", {
+              configurable: true,
+              value: () => {
+                const rd = get();
+                const read = rd.read.bind(rd);
+                rd.read = () =>
+                  read().then(
+                    (x) => {
+                      if (x.done) done();
+                      return x;
+                    },
+                    (e: unknown) => {
+                      done();
+                      throw e;
+                    },
+                  );
+                return rd;
+              },
+            });
+          } catch {
+            // (a browser that won't let it be wrapped: the wait below still ends it)
+          }
+        }
+        setTimeout(done, 12000);
         return r;
       },
       (err) => {

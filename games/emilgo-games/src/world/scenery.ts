@@ -14,7 +14,6 @@ import {
   CanvasTexture,
   type Camera,
   Color,
-  CylinderGeometry,
   DoubleSide,
   DynamicDrawUsage,
   Euler,
@@ -27,12 +26,11 @@ import {
   PlaneGeometry,
   Quaternion,
   ShaderMaterial,
-  SRGBColorSpace,
   Vector3,
 } from "three";
 
 import type { Emitter } from "../audio/world";
-import { WIND_DIR, WIND_GLSL, WIND_U } from "../maps/open/grass";
+import { WIND_DIR, WIND_U } from "../maps/open/grass";
 import type { OpenLayout } from "../maps/open/naija";
 import { AFRICA_MODELS } from "../content/africaModels";
 import { coastDistance } from "../maps/open/africa";
@@ -42,7 +40,6 @@ const _m = new Matrix4();
 const _q = new Quaternion();
 const _p = new Vector3();
 const _s = new Vector3(1, 1, 1);
-const _y = new Vector3(0, 1, 0);
 const _e = new Euler();
 
 /** A plume's kind: puffs, seconds a puff lives, rise (m/s), size at birth and at death (m), darkness. */
@@ -52,31 +49,6 @@ const PLUMES = {
   cook: { n: 12, life: 7, rise: 1.2, s0: 0.6, s1: 4, c: [0.75, 0.75, 0.73], a: 0.55 },
 } as const;
 type PlumeKind = keyof typeof PLUMES;
-
-/** The Nigerian flag (green, white, green) and three place banners, on one strip of four. */
-function flagTexture(): CanvasTexture {
-  const t = canvasTexture("flags-v9", 256, (g, s) => {
-    const w = s / 4;
-    const paint = (k: number, cols: string[]) => cols.forEach((c, i) => {
-      g.fillStyle = c;
-      g.fillRect(k * w + (i * w) / cols.length, 0, w / cols.length + 1, s);
-    });
-    paint(0, ["#008751", "#ffffff", "#008751"]);
-    paint(1, ["#c8102e"]);
-    paint(2, ["#f2b705"]);
-    paint(3, ["#1d4e89"]);
-    // A worn edge: the fly end frayed darker.
-    for (let k = 0; k < 4; k++) {
-      const gr = g.createLinearGradient(k * w + w * 0.75, 0, (k + 1) * w, 0);
-      gr.addColorStop(0, "rgba(0,0,0,0)");
-      gr.addColorStop(1, "rgba(0,0,0,0.22)");
-      g.fillStyle = gr;
-      g.fillRect(k * w, 0, w, s);
-    }
-  }, false);
-  t.colorSpace = SRGBColorSpace;
-  return t;
-}
 
 /** Paper, plastic and leaves: four little pictures in a strip. */
 function litterTexture(): CanvasTexture {
@@ -142,8 +114,6 @@ export class Scenery {
   private time = 0;
   private readonly smoke: InstancedMesh | null;
   private readonly smokeMat: ShaderMaterial | null;
-  private readonly flags: InstancedMesh | null;
-  private readonly flagTime = { value: 0 };
   private readonly litter: InstancedMesh;
   private readonly bits: Litter[] = [];
   /** How far round you the litter lies (a piece further off is laid down again near you). */
@@ -246,58 +216,8 @@ export class Scenery {
       this.smokeMat = null;
     }
 
-    // ── Flags: three by each place's heart, round the city's squares ──
-    const spots: [number, number, number][] = [];
-    for (const a of layout.areas) {
-      for (let j = 0; j < 3; j++) {
-        const ang = (j / 3) * Math.PI * 2 + a.x * 0.01;
-        const r = Math.min(26, a.r * 0.18);
-        spots.push([a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r, j]);
-      }
-    }
-    if (spots.length) {
-      const flagGeo = new PlaneGeometry(1.8, 1.1, 10, 4);
-      flagGeo.translate(0.9, 0, 0);
-      const mat = new MeshLambertMaterial({ map: flagTexture(), side: DoubleSide });
-      mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uTime = this.flagTime;
-        Object.assign(sh.uniforms, WIND_U);
-        sh.vertexShader = sh.vertexShader
-          .replace("#include <common>", `#include <common>\nuniform float uTime;\nattribute float aStrip;\n${WIND_GLSL}`)
-          .replace(
-            "#include <uv_vertex>",
-            "#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = vec2((uv.x + aStrip) / 4.0, uv.y);\n#endif",
-          )
-          .replace(
-            "#include <begin_vertex>",
-            `#include <begin_vertex>
-            {
-              // A ripple running out to the fly end, stronger in the gusts.
-              vec2 org = instanceMatrix[3].xz;
-              float g = length(windBend(org, uTime)) * 3.0;
-              float u = position.x / 1.8;
-              transformed.z += sin(position.x * 3.2 - uTime * (6.0 + g * 4.0) + org.x) * 0.16 * u * (0.6 + g);
-              transformed.y -= u * u * 0.12 * (1.2 - g);
-            }`,
-          );
-      };
-      mat.customProgramCacheKey = () => "flag-v9";
-      this.flags = new InstancedMesh(flagGeo, mat, spots.length);
-      const strip = new Float32Array(spots.length);
-      const poles = new InstancedMesh(new CylinderGeometry(0.05, 0.07, 8, 6), new MeshLambertMaterial({ color: 0xb8bcc0 }), spots.length);
-      spots.forEach(([x, z, j], i) => {
-        const y = this.ground(x, z);
-        // The flags stand out down the wind.
-        _q.setFromAxisAngle(_y, Math.atan2(-WIND_DIR[1], WIND_DIR[0]));
-        this.flags!.setMatrixAt(i, _m.compose(_p.set(x, y + 7.2, z), _q, _s.set(1, 1, 1)));
-        poles.setMatrixAt(i, _m.compose(_p.set(x, y + 4, z), _q.identity(), _s.set(1, 1, 1)));
-        strip[i] = j === 0 ? 0 : (i % 3) + 1;
-      });
-      flagGeo.setAttribute("aStrip", new InstancedBufferAttribute(strip, 1));
-      this.flags.frustumCulled = false;
-      poles.frustumCulled = false;
-      this.group.add(this.flags, poles);
-    } else this.flags = null;
+    // v11 (P5, the owner: "Remove the fucking flags totally. I hate seeing any of them"): no flags or poles (the three
+    // by each place's heart went, the country's flag among them).
 
     // ── Litter on the wind round you ──
     // v10 (row 7): the Africa world's are dry leaves, more of them (the city keeps its paper and bags).
@@ -331,7 +251,6 @@ export class Scenery {
   /** `fog`: the day's air (the mountains and the smoke fade into it); `far`: how far the world is drawn. */
   update(dt: number, cam?: Camera, fog?: Color, far = 220): void {
     this.time += dt;
-    this.flagTime.value = this.time;
     if (this.smokeMat) {
       this.smokeMat.uniforms.uTime.value = this.time;
       if (fog) (this.smokeMat.uniforms.uFogColor.value as Color).copy(fog);

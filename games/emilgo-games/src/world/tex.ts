@@ -383,14 +383,6 @@ export const shaft: Painter = (g, s) => {
   g.globalCompositeOperation = "source-over";
 };
 
-/** The Nigerian flag: green, white, green. */
-export const flagNg: Painter = (g, s) => {
-  g.fillStyle = "#008751";
-  g.fillRect(0, 0, s, s);
-  g.fillStyle = "#ffffff";
-  g.fillRect(s / 3, 0, s / 3, s);
-};
-
 // ── Surfaces for the 24 maps ─────────────────────────────────────────────────
 
 /** Red-brown brick, offset courses, mortar lines. Tint with the material colour. */

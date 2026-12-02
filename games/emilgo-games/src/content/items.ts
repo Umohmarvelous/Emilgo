@@ -64,6 +64,12 @@ export type ItemEffect =
  * front (within `cone` of where you face) for `s` seconds. While it's up you can't fire or sprint.
  */
 export const WARD = { s: 3, max: 5, cone: Math.cos((70 * Math.PI) / 180), gesture: 0.35 } as const;
+/**
+ * 2 Dec 2026 (the ÀṢẸ doc's Ancestral Ward, built as designed): an all-round glyph dome round the operator for `s`
+ * seconds, `r` m across its foot: rounds fired from outside it break on it from any side; from inside (she, a
+ * squadmate by her) they go out. Unlike the Glyph Shield, she can shoot while it's up.
+ */
+export const DOME = { s: 4, r: 2.4 } as const;
 /** The backpack action that means "use a Glyph Shield" (a slot no backpack has). */
 export const WARD_SLOT = 15;
 

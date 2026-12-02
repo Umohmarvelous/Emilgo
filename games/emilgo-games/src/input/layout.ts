@@ -26,7 +26,7 @@
 // both orientations. The stick, the interact prompt and the weapon panel
 // always show (they're how you move and what you're holding).
 
-import { gameSize } from "../ui/rotate";
+import { gameSize, toGame } from "../ui/rotate";
 import { icon } from "../ui/icons";
 
 export type CtlId =
@@ -67,12 +67,12 @@ const TILE = 52;
 
 export const CTLS: readonly CtlDef[] = [
   { id: "move", name: "Move stick", icon: "", round: true, w: 120, h: 120 },
-  { id: "fire", name: "Fire", icon: "c-fire", round: true, w: 74, h: 74 },
-  { id: "fireL", name: "Fire (left)", icon: "c-fire", round: true, w: 52, h: 52 },
-  { id: "ads", name: "Aim down the sights", icon: "c-ads", round: true, w: 50, h: 50 },
-  { id: "sprint", name: "Sprint", icon: "c-sprint", round: false, w: BW, h: BH },
-  { id: "crouch", name: "Crouch", icon: "c-crouch", round: true, w: 54, h: 54 },
-  { id: "jump", name: "Jump", icon: "c-jump", round: true, w: 54, h: 54 },
+  { id: "fire", name: "Fire", icon: "c-fire", round: true, w: 76, h: 76 },
+  { id: "fireL", name: "Fire (left)", icon: "c-fire", round: true, w: 54, h: 54 },
+  { id: "ads", name: "Aim down the sights", icon: "c-ads", round: true, w: 52, h: 52 },
+  { id: "sprint", name: "Sprint", icon: "c-sprint", round: false, w: 50, h: 50 },
+  { id: "crouch", name: "Crouch", icon: "c-crouch", round: true, w: 56, h: 56 },
+  { id: "jump", name: "Jump", icon: "c-jump", round: true, w: 56, h: 56 },
   { id: "reload", name: "Reload", icon: "c-reload", round: false, w: BW, h: BH },
   { id: "pack", name: "Backpack", icon: "c-pack", round: false, w: TILE, h: TILE },
   { id: "ward", name: "Glyph Shield", icon: "glyph", round: false, w: TILE, h: TILE },
@@ -92,22 +92,14 @@ export const CTLS: readonly CtlDef[] = [
   { id: "emote", name: "Emotes", icon: "c-emote", round: false, w: BW, h: BH },
   { id: "quick", name: "Quick chat", icon: "c-ping", round: false, w: BW, h: BH },
   { id: "chat", name: "Chat", icon: "c-chat", round: false, w: BW, h: BH },
-  { id: "interact", name: "Interact", icon: "hand", round: false, w: 150, h: 38 },
-  { id: "weapon", name: "Weapon (tap: swap)", icon: "c-fire", round: false, w: 150, h: 54 },
+  { id: "interact", name: "Interact", icon: "hand", round: true, w: 56, h: 56 },
+  { id: "weapon", name: "Weapon (tap: swap)", icon: "c-fire", round: false, w: 136, h: 50 },
 ];
 export const CTL = Object.fromEntries(CTLS.map((c) => [c.id, c])) as Record<CtlId, CtlDef>;
 
-/**
- * The bottom-centre row. v10 (row 8, the owner's pick U2, CODM's layout): the item bar: Glyph Shield, two quick
- * slots (best heal, best boost), the backpack (the radio in a car). Jump and crouch went round FIRE, sprint above
- * the move stick (placeClusters).
- */
-const LOWER: CtlId[] = ["ward", "portal", "quick1", "quick2", "pack", "radio"];
 /** v10 (row 8): the item bar's places, left to right (fixed: a slot that's empty keeps its place). */
 const BAR: CtlId[] = ["ward", "portal", "quick1", "quick2", "pack"];
-/** v8 (B7): the right-hand cluster, COD-style: two arcs round FIRE (inner first, from its left going up). */
-const RIGHT_ARC: CtlId[] = ["reload", "grab", "fist", "brace", "slap", "push"];
-/** v8 (B7): the left-hand cluster: a column up the left edge above the stick. */
+/** v8 (B7): emotes and chat (v11: in a row under the profile). */
 const LEFT_COL: CtlId[] = ["emote", "quick", "chat"];
 
 /** v6: hidden until the player adds them in Arrange buttons. */
@@ -122,90 +114,218 @@ export function ctlOn(json: string, id: CtlId): boolean {
   return v === undefined ? !DEFAULT_OFF.has(id) : v;
 }
 
-/** The defaults for a game area of w × h (px), right-handed; `on`: which controls show (the rows close up round them). */
-function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DEFAULT_OFF.has(id)): Record<CtlId, CtlSpot> {
+/**
+ * v11 (P4, the owner: "Why is button on the game screen all scattered? ... responsiveness on all device screen.
+ * Rearrange the entire control buttons to not enter each other"): one layout for every screen, worked out here (the
+ * places in styles.css no longer count: the last rule there puts every control at --cx/--cy).
+ *
+ *   scale    1 on a phone held sideways at 844 × 390 (upright: 390 × 844); smaller phones down to 0.82, tablets up to
+ *            1.3, so the clusters keep their shape on every screen.
+ *   right    CODM's thumb cluster in the bottom-right corner (inside the safe area): crouch in the corner, jump above
+ *            it, FIRE beside them, aim above FIRE, the ultimate above jump, the other abilities in an arc left of aim,
+ *            reload left of FIRE; the weapon panel along the bottom between the health bar and FIRE (upright: under
+ *            the profile).
+ *   left     the move stick in the bottom-left corner, sprint above it, the left FIRE beside; emotes and chat in a row
+ *            under the profile.
+ *   centre   the item bar over the health bar; the interact prompt above it (upright: under the crosshair).
+ *   clear    nothing may cover the HUD (the profile, the compass and objective, the minimap, the crosshair and its
+ *            ammo count, the health bar) or another control: a last pass pushes apart whatever still touches
+ *            (a narrow screen, a big stick, a player's own spot, which never moves).
+ */
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+type Ins = { l: number; r: number; t: number; b: number };
+type Px = { x: number; y: number; s: number };
+
+const NO_INS: Ins = { l: 0, r: 0, t: 0, b: 0 };
+/** The move stick's size at the default setting (px: the stick isn't scaled with the rest). */
+const STICK = 120;
+
+/** The scale of the controls on a w × h game area. */
+export function ctlScale(w: number, h: number): number {
+  const k = h > w ? Math.min(w / 390, h / 844) : Math.min(w / 844, h / 390);
+  return Math.min(1.3, Math.max(0.82, k));
+}
+
+/** Where the HUD draws its own parts (estimated, for a screen not up yet): the controls keep clear of them. */
+function hudBoxes(w: number, h: number, ins: Ins): Box[] {
+  const vw = Math.min(340, w * 0.6);
+  return [
+    // the profile plate, the clock and the kit plates, top left
+    { x0: ins.l + 8, y0: ins.t + 4, x1: ins.l + 284, y1: ins.t + 120 },
+    // the compass and the objective line, top centre
+    { x0: w / 2 - 142, y0: ins.t + 2, x1: w / 2 + 142, y1: ins.t + 82 },
+    // the minimap with ALIVE · KILLS, top right
+    { x0: w - ins.r - 138, y0: ins.t + 8, x1: w - ins.r - 8, y1: ins.t + 166 },
+    // the crosshair ring and its ammo count
+    { x0: w / 2 - 52, y0: h / 2 - 52, x1: w / 2 + 106, y1: h / 2 + 52 },
+    // the health bar
+    { x0: w / 2 - vw / 2 - 4, y0: h - ins.b - 46, x1: w / 2 + vw / 2 + 4, y1: h - ins.b - 8 },
+  ];
+}
+
+/**
+ * Every control's centre (px, right-handed) and scale on a w × h game area. `keep`: the HUD's boxes (right-handed);
+ * `hpTop`: the health bar's top edge; `mine`: the player's own spots (shares), which stay where they are.
+ */
+function layoutPx(
+  w: number,
+  h: number,
+  on: (id: CtlId) => boolean,
+  ins: Ins = NO_INS,
+  keep: Box[] = hudBoxes(w, h, ins),
+  hpTop = h - ins.b - 43,
+  mine: Partial<Record<CtlId, CtlSpot>> = {},
+): Record<CtlId, Px> {
+  const k = ctlScale(w, h);
   const portrait = h > w;
-  const out = {} as Record<CtlId, CtlSpot>;
-  const at = (id: CtlId, px: number, py: number) => (out[id] = { x: px / w, y: py / h, s: 1 });
-  // v8 (A11, the owner: "every in-match control pushed to the far edges and corners, portrait most of all"): the two
-  // rows of boxes hug the bottom edge; the stick sits in the bottom-left corner; FIRE, aim and the weapon panel stack
-  // up the right edge. A player's own arrangement still wins (spotsFor).
-  const E = portrait ? 8 : 10;
-  const rowY = [h - E - BH / 2, h - E - BH - GAP - BH / 2];
-  // A row narrower than the screen: the boxes shrink to fit (a portrait phone).
-  const row = (ids: CtlId[], y: number) => {
-    const step = Math.min(BW + GAP, (w - 12) / ids.length);
-    ids.forEach((id, i) => {
-      at(id, w / 2 + (i - (ids.length - 1) / 2) * step, y);
-      out[id].s = Math.min(1, step / (BW + GAP));
-    });
-  };
-  // v6: the shown boxes close up into the row; hidden ones keep a spot for when they're added. v8 (B7): one row now
-  // (the movement boxes); the rest went to the side clusters below.
-  const lower = LOWER.filter(on);
-  row([...lower, ...LOWER.filter((id) => !on(id))], rowY[0]);
-  // v10 (row 8): sprint above the stick; jump and crouch round FIRE (placeClusters puts them where FIRE really is).
-  at("sprint", E + 60, h - E - 120 - 16 - BH / 2);
+  const out = {} as Record<CtlId, Px>;
+  const at = (id: CtlId, x: number, y: number) => (out[id] = { x, y, s: k });
+  // The item bar over the health bar (a slot keeps its place when empty), the radio after it (in a car).
+  const tile = TILE * k;
+  const step = (TILE + 8) * k;
+  const barY = hpTop - 6 - tile / 2;
+  const barTop = barY - tile / 2;
+  BAR.forEach((id, i) => at(id, w / 2 + (i - (BAR.length - 1) / 2) * step, barY));
+  at("radio", w / 2 + ((BAR.length + 1) / 2) * step, barY);
+  const barRight = w / 2 + ((BAR.length - 1) / 2) * step + tile / 2;
+  // The move stick in the bottom-left corner (upright: above the item bar), sprint above it, the left FIRE beside.
+  const sx = ins.l + 14 + STICK / 2;
+  const sy = portrait ? barTop - 14 - STICK / 2 : h - ins.b - 10 - STICK / 2;
+  at("move", sx, sy);
+  out.move.s = 1;
+  at("sprint", sx, sy - STICK / 2 - 12 - 25 * k);
+  at("fireL", sx + 100 * k, sy - 95 * k);
+  // The right-hand cluster, from the corner (upright: from above the item bar).
+  const X = w - ins.r - 10;
+  const Y = portrait ? barTop - 10 : h - ins.b - 8;
+  const R = (id: CtlId, dx: number, dy: number) => at(id, X - dx * k, Y - dy * k);
+  R("crouch", 32, 34);
+  R("jump", 32, 102);
+  R("fire", 112, 90);
+  R("ads", 150, 161);
+  R("ult", 40, 182);
+  R("reload", 210, 73);
   if (portrait) {
-    const top = rowY[1] - BH / 2;
-    const weaponY = top - E - 27;
-    const fireY = weaponY - 27 - 14 - 37;
-    at("weapon", w - E - 75, weaponY);
-    at("fire", w - E - 37, fireY);
-    at("ads", w - E - 25, fireY - 37 - 14 - 25);
-    at("move", E + 60, top - 14 - 60);
-    at("fireL", E + 26, top - 14 - 120 - 16 - 26);
-    at("interact", w / 2, top - 150);
-    at("jump", w - E - 37 - 10, fireY - 37 - 14 - 27);
-    at("crouch", w - E - 27, fireY + 37 + 14);
+    R("award", 112, 236);
+    R("drum", 190, 226);
+    R("step", 222, 156);
   } else {
-    const fireY = h - E - 54 - 14 - 37;
-    at("weapon", w - E - 75, h - E - 27);
-    at("fire", w - E - 37, fireY);
-    at("ads", w - E - 25, fireY - 37 - 14 - 25);
-    at("move", E + 60, h - E - 60);
-    at("fireL", E + 26, h - E - 120 - 16 - 26);
-    at("interact", w / 2, rowY[1] - BH / 2 - 34);
-    at("jump", w - E - 37 - 10, fireY - 37 - 14 - 27);
-    at("crouch", w - E - 37 - 37 - 14 - 27, fireY + 18);
+    R("award", 175, 226);
+    R("drum", 227, 186);
+    R("step", 262, 128);
   }
-  // 1 Dec 2026: the abilities, near FIRE until placeClusters finds their places round it.
+  // The contact moves (fist, slap, push, grab, brace: by default off) on a ring outside, left of FIRE and going up.
+  const F = out.fire;
+  ["grab", "fist", "brace", "slap", "push"].forEach((id, i) => {
+    const a = ((portrait ? 150 + i * 18 : 128 + i * 17) * Math.PI) / 180;
+    const r = (portrait ? 175 : 225) * k;
+    at(id as CtlId, F.x + Math.cos(a) * r, F.y - Math.sin(a) * r);
+  });
+  // The weapon panel: along the bottom between the health bar and FIRE (upright: under the profile, on the left).
+  const wpW = CTL.weapon.w * k;
+  const wpH = CTL.weapon.h * k;
+  const hpRight = w / 2 + Math.min(340, w * 0.6) / 2;
+  if (portrait) at("weapon", ins.l + 12 + wpW / 2, ins.t + 128 + wpH / 2);
+  else at("weapon", Math.min(Math.max(barRight, hpRight) + 10 + wpW / 2, X - 66 * k - wpW / 2), Y - wpH / 2 + 2 * k);
+  // The interact prompt above the item bar (upright: under the crosshair, the bottom being full).
+  at("interact", w / 2, portrait ? h / 2 + 84 * k : barTop - 10 - (CTL.interact.h * k) / 2);
+  // Emotes, quick chat and chat in a row under the profile (upright: under the weapon panel).
   {
-    const fx = out.fire.x * w, fy = out.fire.y * h;
-    at("ult", fx - 100, fy - 70);
-    at("step", fx - 150, fy - 10);
-    at("drum", fx - 160, fy - 70);
-    at("award", fx - 130, fy - 125);
+    const y = portrait ? ins.t + 128 + wpH + 10 + (BH * k) / 2 : ins.t + 128 + (BH * k) / 2;
+    LEFT_COL.forEach((id, i) => at(id, ins.l + 12 + (BW * k) / 2 + i * (BW + GAP) * k, y));
   }
-  // v8 (B7, the owner: "place new control elements neatly on the sides of the screen without cluttering the view",
-  // COD Mobile's): the action boxes in two arcs round FIRE, from its left going up (aim sits above it, so the arcs
-  // stop short of it); the shown ones take the inner places first.
-  {
-    const f = out.fire;
-    const fx = f.x * w;
-    const fy = f.y * h;
-    const ids = [...RIGHT_ARC.filter(on), ...RIGHT_ARC.filter((id) => !on(id))];
-    const places: [number, number][] = [
-      [86, 180], [86, 153], [86, 128],
-      [140, 172], [140, 151], [140, 131],
-    ];
-    ids.forEach((id, i) => {
-      const [r, deg] = places[i];
-      const a = (deg * Math.PI) / 180;
-      at(id, Math.max(BW / 2 + E, fx + Math.cos(a) * r), Math.max(BH / 2 + E, fy - Math.sin(a) * r));
+
+  // A player's own spots stay put (and everything else keeps clear of them).
+  for (const id of Object.keys(mine) as CtlId[]) {
+    const s = mine[id]!;
+    out[id] = { x: s.x * w, y: s.y * h, s: s.s };
+  }
+
+  // The last pass: push apart whatever still touches (the HUD, the stick, the item bar and own spots never move).
+  type It = { id: CtlId | ""; x: number; y: number; w: number; h: number; fixed: boolean };
+  const G = 5 * k;
+  const items: It[] = [];
+  for (const d of CTLS) {
+    const p = out[d.id];
+    if (!p || (!on(d.id) && !ALWAYS_ON.has(d.id))) continue;
+    const big = d.id === "move" ? STICK : 0;
+    items.push({
+      id: d.id,
+      x: p.x,
+      y: p.y,
+      w: big || d.w * p.s,
+      h: big || d.h * p.s,
+      fixed: d.id === "move" || BAR.includes(d.id) || d.id === "radio" || !!mine[d.id],
     });
-    // The left: emotes and chat in a column up the edge, above the stick (and the left FIRE when it shows).
-    const m = out.move;
-    let y = m.y * h - 60 - 16 - BH / 2 - (on("fireL") ? 52 + 16 : 0);
-    for (const id of [...LEFT_COL.filter(on), ...LEFT_COL.filter((x) => !on(x))]) {
-      at(id, E + BW / 2 + 4, y);
-      y -= BH + GAP;
-    }
   }
+  const walls: It[] = keep.map((b) => ({ id: "", x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, w: b.x1 - b.x0, h: b.y1 - b.y0, fixed: true }));
+  const all = [...items, ...walls];
+  const clamp = (a: It) => {
+    a.x = Math.min(w - ins.r - 6 - a.w / 2, Math.max(ins.l + 6 + a.w / 2, a.x));
+    a.y = Math.min(h - ins.b - 4 - a.h / 2, Math.max(ins.t + 6 + a.h / 2, a.y));
+  };
+  for (let it = 0; it < 80; it++) {
+    let moved = false;
+    for (const a of items) {
+      if (a.fixed) continue;
+      for (const b of all) {
+        if (b === a) continue;
+        const ox = (a.w + b.w) / 2 + G - Math.abs(a.x - b.x);
+        const oy = (a.h + b.h) / 2 + G - Math.abs(a.y - b.y);
+        if (ox <= 0.5 || oy <= 0.5) continue;
+        const share = b.fixed ? 1 : 0.5;
+        // Out along the shorter way; a tie goes up (towards the open middle of the screen) or away from the edge.
+        if (ox < oy) {
+          const d = ox * share * (a.x < b.x || (a.x === b.x && a.x > w / 2) ? -1 : 1);
+          a.x += d;
+          if (!b.fixed) b.x -= d;
+        } else {
+          const d = oy * share * (a.y <= b.y ? -1 : 1);
+          a.y += d;
+          if (!b.fixed) b.y -= d;
+        }
+        moved = true;
+      }
+      clamp(a);
+    }
+    if (!moved) break;
+  }
+  for (const a of items) if (a.id) out[a.id] = { x: a.x, y: a.y, s: out[a.id].s };
   return out;
 }
 
-type Saved = { land?: Partial<Record<CtlId, CtlSpot>>; port?: Partial<Record<CtlId, CtlSpot>>; vis?: Partial<Record<CtlId, boolean>> };
+/** The defaults for a game area of w × h (px), right-handed, as shares; `on`: which controls show. */
+function defaults(w: number, h: number, on: (id: CtlId) => boolean = (id) => !DEFAULT_OFF.has(id)): Record<CtlId, CtlSpot> {
+  const px = layoutPx(w, h, on, insets());
+  const out = {} as Record<CtlId, CtlSpot>;
+  for (const id of Object.keys(px) as CtlId[]) out[id] = { x: px[id].x / w, y: px[id].y / h, s: px[id].s };
+  return out;
+}
+
+/** The screen's safe-area insets (px: the notch, the home bar). */
+function insets(): Ins {
+  if (typeof document === "undefined" || !document.body) return NO_INS;
+  const p = document.createElement("div");
+  p.style.cssText =
+    "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+    "padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+  document.body.append(p);
+  const cs = getComputedStyle(p);
+  const ins = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+  p.remove();
+  // The game turned on its side (rotate.ts): its edges are the screen's turned a quarter.
+  const g = gameSize();
+  return g.w !== (window.innerWidth || g.w) ? { t: ins.l, r: ins.t, b: ins.r, l: ins.b } : ins;
+}
+
+type Saved = { v?: number; land?: Partial<Record<CtlId, CtlSpot>>; port?: Partial<Record<CtlId, CtlSpot>>; vis?: Partial<Record<CtlId, boolean>> };
+
+/**
+ * v11 (P4): the layout's version. A player's spots saved before it are dropped once (the owner had every control
+ * rearranged: spots kept from the old layout would sit on the new one); which controls show is kept.
+ */
+const LAYOUT_V = 11;
 
 function parse(json: string): Saved {
   try {
@@ -224,7 +344,7 @@ function parse(json: string): Saved {
     };
     const vis: Partial<Record<CtlId, boolean>> = {};
     if (o.vis && typeof o.vis === "object") for (const [k, v] of Object.entries(o.vis)) if (k in CTL && typeof v === "boolean" && !ALWAYS_ON.has(k as CtlId)) vis[k as CtlId] = v;
-    return { land: clean(o.land), port: clean(o.port), vis };
+    return o.v === LAYOUT_V ? { v: LAYOUT_V, land: clean(o.land), port: clean(o.port), vis } : { v: LAYOUT_V, vis };
   } catch {
     return {};
   }
@@ -241,6 +361,7 @@ export function spotsFor(json: string, w: number, h: number): Record<CtlId, CtlS
 /** Save one orientation's arrangement (null: back to the defaults), and which controls show (null: the defaults). */
 export function saveSpots(json: string, portrait: boolean, spots: Partial<Record<CtlId, CtlSpot>> | null, vis?: Partial<Record<CtlId, boolean>> | null): string {
   const o = parse(json);
+  o.v = LAYOUT_V;
   if (spots) o[portrait ? "port" : "land"] = spots;
   else delete o[portrait ? "port" : "land"];
   if (vis === null) delete o.vis;
@@ -269,150 +390,54 @@ export function applySpots(root: ParentNode, json: string, lefty: boolean): Reco
   return spots;
 }
 
+/** The HUD parts the controls keep clear of, as drawn now (the profile, compass, objective, minimap, crosshair, ammo). */
+const HUD_SEL = [".hud .tl", ".hud .tc", ".hud .tr", ".fk-pro", ".fk-rig", ".playhud .pobj", ".combat .c-ring", ".combat .c-small"];
+
+/** An element's box in the game's coordinates (rotate.ts may turn the game on its side). */
+function gameBox(e: Element): Box | null {
+  const r = e.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  const a = toGame(r.left, r.top);
+  const b = toGame(r.right, r.bottom);
+  return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+}
+
 /**
- * v8 (B7): the side clusters, round where FIRE, aim and the bottom row really are on screen (their CSS places them,
- * 6e4da2d): the action boxes in two arcs off FIRE towards the middle and up, stepping round aim; emotes and chat in
- * a column up an edge (landscape: the side away from FIRE, above the stick; portrait: FIRE's side, above aim). A
- * control the player arranged keeps their spot. Run once the controls are on screen (hidden ones measure nothing).
+ * v11 (P4): place every control (layoutPx) round the HUD as it's drawn now; `lefty` mirrors the layout. A control the
+ * player arranged keeps their spot. Run once the controls and the HUD are on screen.
  */
-export function placeClusters(roots: readonly ParentNode[], json: string): void {
+export function placeClusters(roots: readonly ParentNode[], json: string, lefty = false): void {
   const g = gameSize();
   const portrait = g.h > g.w;
   const mine = parse(json)[portrait ? "port" : "land"] ?? {};
-  const find = (id: CtlId): HTMLElement | null => {
+  const ins = insets();
+  const flip = (b: Box): Box => (lefty ? { x0: g.w - b.x1, y0: b.y0, x1: g.w - b.x0, y1: b.y1 } : b);
+  // The HUD where it's drawn (else where it will be), turned into the right-handed layout's side.
+  const keep = hudBoxes(g.w, g.h, ins).map(flip);
+  for (const sel of HUD_SEL) for (const e of document.querySelectorAll(sel)) {
+    const b = gameBox(e);
+    if (b && b.x1 - b.x0 < g.w * 0.9 && b.y1 - b.y0 < g.h * 0.6) keep.push(flip(b));
+  }
+  // The item bar sits on the health bar, as drawn (combat.ts's .vitals, not the controls' container).
+  let hpTop = g.h - ins.b - 43;
+  const hp = document.querySelector(".vitals:not(.arranged)");
+  const hb = hp ? gameBox(hp) : null;
+  if (hb && hb.y0 > g.h * 0.6) {
+    hpTop = hb.y0;
+    keep.push(flip(hb));
+  }
+  const px = layoutPx(g.w, g.h, (id) => ctlOn(json, id), ins, keep, hpTop, mine);
+  for (const id of Object.keys(px) as CtlId[]) {
+    if (id === "move" || mine[id]) continue;
     for (const r of roots) {
       const e = r.querySelector<HTMLElement>(`[data-ctl="${id}"]`);
-      if (e) return e;
+      if (!e) continue;
+      const p = px[id];
+      e.style.setProperty("--cx", `${(lefty ? g.w - p.x : p.x).toFixed(1)}px`);
+      e.style.setProperty("--cy", `${p.y.toFixed(1)}px`);
+      e.style.setProperty("--cs", p.s.toFixed(3));
+      break;
     }
-    return null;
-  };
-  const box = (e: HTMLElement | null) => {
-    if (!e || e.classList.contains("ctl-off")) return null;
-    const r = e.getBoundingClientRect();
-    return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
-  };
-  const fire = box(find("fire"));
-  if (!fire) return;
-  const ads = box(find("ads"));
-  const E = 10;
-  // v10 (row 8): the item bar along the bottom centre, a fixed place a slot (an empty one keeps its place, hidden).
-  // (Above the health bar when it's along the bottom: combat.ts's .vitals.)
-  const hp = document.querySelector<HTMLElement>(".vitals:not(.arranged)")?.getBoundingClientRect();
-  const barY = hp && hp.width > 0 && hp.top > g.h * 0.6 ? hp.top - 6 - TILE / 2 : g.h - E - TILE / 2;
-  const rowTop = barY - TILE / 2;
-  const set = (id: CtlId, x: number, y: number) => {
-    if (mine[id]) return;
-    const e = find(id);
-    if (!e) return;
-    e.style.setProperty("--cx", `${x.toFixed(1)}px`);
-    e.style.setProperty("--cy", `${y.toFixed(1)}px`);
-  };
-  BAR.forEach((id, i) => set(id, g.w / 2 + (i - (BAR.length - 1) / 2) * (TILE + 8), barY));
-  set("radio", g.w / 2 + ((BAR.length + 1) / 2) * (TILE + 8), barY);
-  // Jump and crouch round FIRE (CODM's thumb arc): on a ring round it, from straight up sweeping over towards the
-  // screen's edge and down; jump takes the first place clear of aim, crouch the next clear of both.
-  const sx0 = fire.x > g.w / 2 ? -1 : 1;
-  const fr0 = fire.w / 2;
-  const R0 = fr0 + 10 + 27;
-  const ring: { x: number; y: number }[] = [];
-  for (let deg = 90; deg >= -60; deg -= 8) {
-    const a = (deg * Math.PI) / 180;
-    ring.push({ x: fire.x - sx0 * Math.cos(a) * R0, y: fire.y - Math.sin(a) * R0 });
-  }
-  // (No room towards the edge (portrait: FIRE against it): the inner side too, from up towards the middle.)
-  for (let deg = 98; deg <= 200; deg += 8) {
-    const a = (deg * Math.PI) / 180;
-    ring.push({ x: fire.x - sx0 * Math.cos(a) * R0, y: fire.y - Math.sin(a) * R0 });
-  }
-  const clear = (p: { x: number; y: number }, others: { x: number; y: number }[]) =>
-    p.x - 27 - E >= 0 && p.x + 27 + E <= g.w && p.y - 27 >= E + 40 && p.y + 27 <= rowTop - GAP &&
-    (!ads || Math.hypot(p.x - ads.x, p.y - ads.y) > ads.w / 2 + 27 + 6) && others.every((o) => Math.hypot(p.x - o.x, p.y - o.y) > 54 + 6);
-  const jump = ring.find((p) => clear(p, [])) ?? { x: fire.x, y: fire.y - R0 };
-  const crouch = ring.find((p) => clear(p, [jump])) ?? { x: fire.x - sx0 * R0, y: fire.y };
-  set("jump", jump.x, jump.y);
-  set("crouch", crouch.x, crouch.y);
-  // 1 Dec 2026: the abilities (CODM's operator skill by FIRE): the ultimate on the same ring, the next place clear of
-  // jump and crouch; Leopard Step, Drums of War and the Ward on a ring outside it, from up over towards the middle.
-  const abl: { x: number; y: number }[] = [jump, crouch];
-  {
-    const free = (p: { x: number; y: number }, r: number) =>
-      p.x - r - E >= 0 && p.x + r + E <= g.w && p.y - r >= E + 40 && p.y + r <= rowTop - GAP &&
-      (!ads || Math.hypot(p.x - ads.x, p.y - ads.y) > ads.w / 2 + r + 6) &&
-      Math.hypot(p.x - fire.x, p.y - fire.y) > fr0 + r + 6 &&
-      !(Math.abs(p.x - g.w / 2) < 112 + r && Math.abs(p.y - g.h / 2) < 46 + r) &&
-      abl.every((o) => Math.hypot(p.x - o.x, p.y - o.y) > 27 + r + 6);
-    const ult = ring.find((p) => free(p, 31)) ?? null;
-    if (ult) {
-      set("ult", ult.x, ult.y);
-      abl.push(ult);
-    }
-    const R1 = R0 + 62;
-    const outer: { x: number; y: number }[] = [];
-    for (let deg = 100; deg <= 220; deg += 6) {
-      const a = (deg * Math.PI) / 180;
-      outer.push({ x: fire.x - sx0 * Math.cos(a) * R1, y: fire.y - Math.sin(a) * R1 });
-    }
-    for (const id of ["step", "drum", "award"] as const) {
-      const p = outer.find((q) => free(q, 24));
-      if (!p) break;
-      set(id, p.x, p.y);
-      abl.push(p);
-    }
-  }
-  // Sprint: above the move stick (its home: the stick's own box if it's drawn, else the corner).
-  {
-    const se = document.querySelector<HTMLElement>(".stick:not(.pad)");
-    const st = se && se.getBoundingClientRect().width > 0 ? (() => { const r = se.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; })() : null;
-    const mx = st ? st.x : sx0 > 0 ? g.w - E - 60 : E + 60;
-    const my = st ? st.y - st.h / 2 - 16 - BH / 2 : g.h - E - 120 - 16 - BH / 2;
-    set("sprint", mx, my);
-  }
-  const put = (id: CtlId, x: number, y: number) => {
-    if (mine[id]) return;
-    const e = find(id);
-    if (!e) return;
-    e.style.setProperty("--cx", `${Math.min(g.w - BW / 2 - E, Math.max(BW / 2 + E, x)).toFixed(1)}px`);
-    e.style.setProperty("--cy", `${Math.min(rowTop - BH / 2 - GAP, Math.max(BH / 2 + E + 40, y)).toFixed(1)}px`);
-  };
-  // The arcs: towards the middle of the screen from FIRE, from level going up; a place too close to aim steps on.
-  const sx = fire.x > g.w / 2 ? -1 : 1;
-  const fr = fire.w / 2;
-  const ids = [...RIGHT_ARC.filter((id) => !find(id)?.classList.contains("ctl-off")), ...RIGHT_ARC.filter((id) => find(id)?.classList.contains("ctl-off"))];
-  // Every place on two rings, level first, going up and over FIRE; each control takes the first one clear of aim,
-  // of the others, of the bottom row and of the screen's edges (so the crosshair's ammo count stays clear).
-  const cands: [number, number][] = [];
-  for (const R of [fr + 44, fr + 94]) for (let deg = 0; deg <= 150; deg += 6) {
-    const a = (deg * Math.PI) / 180;
-    cands.push([fire.x + sx * Math.cos(a) * R, fire.y - Math.sin(a) * R]);
-  }
-  const taken: { x: number; y: number }[] = [...abl];
-  const ok = (x: number, y: number) =>
-    x - BW / 2 >= E && x + BW / 2 <= g.w - E && y - BH / 2 >= E + 40 && y + BH / 2 <= rowTop - GAP &&
-    (!ads || Math.hypot(x - ads.x, y - ads.y) > ads.w / 2 + 32) &&
-    Math.hypot(x - fire.x, y - fire.y) > fire.w / 2 + 26 &&
-    // the crosshair and its ammo count, mid-screen
-    !(Math.abs(x - g.w / 2) < 112 + BW / 2 && Math.abs(y - g.h / 2) < 46 + BH / 2) &&
-    taken.every((t) => Math.abs(x - t.x) > BW + 2 || Math.abs(y - t.y) > BH + 4);
-  for (const id of ids) {
-    const c = cands.find(([x, y]) => ok(x, y));
-    if (!c) break;
-    taken.push({ x: c[0], y: c[1] });
-    put(id, c[0], c[1]);
-  }
-  // The column.
-  let cx: number;
-  let y: number;
-  if (portrait) {
-    cx = sx > 0 ? E + BW / 2 + 4 : g.w - E - BW / 2 - 4;
-    const top = Math.min(fire.y - fire.h / 2, ads ? ads.y - ads.h / 2 : Infinity);
-    y = top - 16 - BH / 2;
-  } else {
-    cx = sx < 0 ? E + BW / 2 + 4 : g.w - E - BW / 2 - 4;
-    y = g.h - E - 120 - 16 - BH / 2;
-  }
-  for (const id of [...LEFT_COL.filter((x) => !find(x)?.classList.contains("ctl-off")), ...LEFT_COL.filter((x) => find(x)?.classList.contains("ctl-off"))]) {
-    put(id, cx, y);
-    y -= BH + GAP;
   }
 }
 
@@ -526,7 +551,15 @@ export function editSpots(host: HTMLElement, json: string, lefty: boolean): Prom
         // Only what differs from the defaults is kept, so a later change to the defaults still reaches this player.
         const diff: Partial<Record<CtlId, boolean>> = {};
         for (const [id, v] of Object.entries(vis) as [CtlId, boolean][]) if (v === DEFAULT_OFF.has(id)) diff[id] = v;
-        finish(saveSpots(json, portrait, spots, Object.keys(diff).length ? diff : null));
+        // v11 (P4): and only the spots the player moved or resized, so the rest follow the layout on every screen.
+        const base = defaults(g.w, g.h, (id) => vis[id] ?? !DEFAULT_OFF.has(id));
+        const moved: Partial<Record<CtlId, CtlSpot>> = {};
+        for (const id of Object.keys(spots) as CtlId[]) {
+          const s = spots[id];
+          const d = base[id];
+          if (!d || Math.abs(s.x - d.x) * g.w > 2 || Math.abs(s.y - d.y) * g.h > 2 || Math.abs(s.s - d.s) > 0.02) moved[id] = s;
+        }
+        finish(saveSpots(json, portrait, Object.keys(moved).length ? moved : null, Object.keys(diff).length ? diff : null));
       }
     });
     place();

@@ -1784,10 +1784,14 @@ export class Sound {
   }
 
   ui(): void {
-    // v9 (the owner: "UI sounds should feel tactile and premium"): a firm recorded press.
-    if (this.sample("ui-tap", 0.42, 0.98 + Math.random() * 0.04)) return;
+    // v9 (the owner: "UI sounds should feel tactile and premium"): a firm recorded press. v11 (the owner: "beep sound
+    // when i click a button should be changed to a mouse click sound"): a mouse button's click, recorded (sfx.mjs);
+    // until it has loaded, the same made here: a bright plastic tick and its softer release (no tone: that was the beep).
+    if (this.sample("ui-tap", 0.5, 0.98 + Math.random() * 0.04)) return;
     const t = this.now;
-    this.tone(880, t, 0.05, { type: "sine", gain: 0.08 });
+    this.noise(t, 0.012, { gain: 0.22, freq: 3200, type: "bandpass" });
+    this.noise(t, 0.006, { gain: 0.1, freq: 900, type: "bandpass" });
+    this.noise(t + 0.062, 0.01, { gain: 0.1, freq: 2600, type: "bandpass" });
   }
 
   /** v8 (A2): DROPPING IN: a rising wind rush with a low thump at its end. */

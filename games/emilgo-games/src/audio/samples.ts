@@ -31,15 +31,23 @@ export function loadSamples(ctx: BaseAudioContext): void {
   void fetch(`${base}/sfx/manifest.json`)
     .then((r) => (r.ok ? r.json() : null))
     .then(async (m: { sounds?: Record<string, string> } | null) => {
-      for (const [name, file] of Object.entries(m?.sounds ?? {})) {
-        try {
-          if (name in CUSTOM.sfx) continue;
-          const data = await (await fetch(`${base}/sfx/${file}`)).arrayBuffer();
-          if (!(name in CUSTOM.sfx)) buffers.set(name, await ctx.decodeAudioData(data));
-        } catch {
-          /* that one stays synthesised */
+      // v11: the menus' sounds first (a tap before its click had loaded played the made-up stand-in), then the rest,
+      // four at a time (one at a time, the last of 60 came minutes in on a slow line).
+      const list = Object.entries(m?.sounds ?? {}).filter(([name]) => !(name in CUSTOM.sfx));
+      list.sort((a, b) => Number(b[0].startsWith("ui-")) - Number(a[0].startsWith("ui-")));
+      let next = 0;
+      const worker = async () => {
+        while (next < list.length) {
+          const [name, file] = list[next++];
+          try {
+            const data = await (await fetch(`${base}/sfx/${file}`)).arrayBuffer();
+            if (!(name in CUSTOM.sfx)) buffers.set(name, await ctx.decodeAudioData(data));
+          } catch {
+            /* that one stays synthesised */
+          }
         }
-      }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
     })
     .catch(() => {});
 }
