@@ -56,6 +56,8 @@ export interface BoardSlot {
   back: boolean;
   /** v6 max (3.6): a tall portrait LED tower, lit at night. */
   portrait: boolean;
+  /** v11 (P10): a local board (timber legs, a tin back): picture ads only (the towers play films too). */
+  rural?: boolean;
 }
 
 /** Where a board is wanted: near (x, z), facing (fx, fz). */
@@ -188,7 +190,7 @@ function place(
     solidsOf(p, solids);
     taken.add(rectOf(p.x, p.z, size.w + 0.8, 1.6, p.rot));
     // The id is the wish's place in the list (bookings use it): a wish with no room leaves a gap, and moves nothing.
-    out.push({ id: `${prefix}-${String(k + 1).padStart(2, "0")}`, x: p.x, z: p.z, rot: p.rot, w: size.w, h: size.h, y: size.y + (p.y ?? 0), kind: w.kind, premium: !!w.premium, back, portrait: !!w.portrait });
+    out.push({ id: `${prefix}-${String(k + 1).padStart(2, "0")}`, x: p.x, z: p.z, rot: p.rot, w: size.w, h: size.h, y: size.y + (p.y ?? 0), kind: w.kind, premium: !!w.premium, back, portrait: !!w.portrait, rural: !!w.rural });
   }
   return out;
 }

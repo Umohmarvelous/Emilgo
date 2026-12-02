@@ -444,6 +444,16 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
     const v = villages.find((q) => q.name === name);
     if (v) wishes.push({ x: v.x, z: v.z + v.r * 0.3, fx: v.x, fz: v.z + v.r, kind: "plaza", portrait: true, r: v.r * 0.6, premium: name === "Lantern Bay" });
   }
+  // v11 (P10, the owner: "add more billboards"): after the first ones (their ids stay): a second local board at
+  // every village, on its far side, and LED towers at five more of the big villages.
+  for (const v of villages) {
+    const a = hash(Math.round(v.x), Math.round(v.z), seed + 91) / 4294967296 * Math.PI * 2 + Math.PI;
+    wishes.push({ x: v.x + dcos(a) * (v.r + 4), z: v.z + dsin(a) * (v.r + 4), fx: v.x, fz: v.z, kind: "landmark", r: 14, rural: true });
+  }
+  for (const name of ["Crownstone", "Indigo Gate", "Goldshore", "Highbloom", "Stormcape"]) {
+    const v = villages.find((q) => q.name === name);
+    if (v) wishes.push({ x: v.x, z: v.z + v.r * 0.3, fx: v.x, fz: v.z + v.r, kind: "plaza", portrait: true, r: v.r * 0.6 });
+  }
   const boards = placeBoards("af", wishes, 1, H, boardGround, placements, solids, spawns, (x, z) => terrain.at(x, z), { sin: dsin, cos: dcos });
 
   // ── The ground underfoot: by biome, tracks in laterite, the villages' beaten earth ──

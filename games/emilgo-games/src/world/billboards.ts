@@ -17,6 +17,11 @@
 //   video    one shared <video>, on the nearest board in view that has a film
 //            (Medium and High; Low shows the poster). Muted unless the
 //            player turned Ads audio on and the advertiser allows sound.
+//            v11 (P10, the owner: "the local billboards only show ads in
+//            pictures forms and the other design show both pictures and video
+//            ads"): a local board (timber legs) never takes a film in its
+//            turn (a film booked to it shows its poster, still); the LED
+//            towers play it, fitted across the face.
 //   seen     four times a second: is each board on screen (in a drawn cell,
 //            in the frustum, facing you, big enough to read, nothing solid in
 //            the way)? Seconds add up per board and creative. No player id.
@@ -537,7 +542,8 @@ export class BillboardView {
     const ads = this.opts.feed?.ads ?? [];
     const premium = ads.find((a) => a.premium && a.slots.includes(id)) ?? null;
     if (premium) return { premium, pool: [] };
-    return { premium: null, pool: ads.filter((a) => !a.premium && (!a.slots.length || a.slots.includes(id))) };
+    const still = !!this.slots[i].rural;
+    return { premium: null, pool: ads.filter((a) => !a.premium && (!a.slots.length || a.slots.includes(id)) && !(still && a.format === "video")) };
   }
 
   /** What board i shows from second `at` of the match. */
@@ -644,8 +650,8 @@ export class BillboardView {
       if (ad) {
         const key = `${b.id}|${ad.id}`;
         this.seenBy.set(key, (this.seenBy.get(key) ?? 0) + TICK);
-        // The film plays on wide faces (a tower shows its poster).
-        if (ad.format === "video" && !b.portrait && d < nearD) {
+        // The film plays on the towers and the wide boards; a local board shows its poster (pictures only).
+        if (ad.format === "video" && !b.rural && d < nearD) {
           near = j;
           nearD = d;
         }
@@ -673,7 +679,9 @@ export class BillboardView {
       const b = this.slots[i];
       m.position.set(f.x + f.nx * 0.01, f.y, f.z + f.nz * 0.01);
       m.rotation.set(0, b.rot + (f.back ? Math.PI : 0), 0);
-      m.scale.set(b.w, b.h, 1);
+      // A tower: the film across its face, its own shape (16:9 until it says), on its poster's darkened copy.
+      const ar = v.videoWidth > 0 ? v.videoHeight / v.videoWidth : 9 / 16;
+      m.scale.set(b.w, b.portrait ? Math.min(b.h, b.w * ar) : b.h, 1);
       this.vslot = j;
       if (this.vsrc !== ad.video) {
         this.vsrc = ad.video!;
