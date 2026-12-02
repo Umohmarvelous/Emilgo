@@ -110,7 +110,10 @@ function rigOf(doc) {
   };
   joints.forEach((_, i) => visit(i));
   const byName = new Map(names.map((n, i) => [n, i]));
-  return { doc, joints, names, kind, parent, base, bindT, bindR, ibm, order, byName, map: mapFor(kind) };
+  const map = mapFor(kind);
+  // (the Black Spider's rig names its head "head", the UAL's "Head")
+  if (!byName.has(map.head) && byName.has("head")) map.head = "head";
+  return { doc, joints, names, kind, parent, base, bindT, bindR, ibm, order, byName, map };
 }
 
 const _bq = new Quaternion();
@@ -907,7 +910,13 @@ const CLIPS = [
   ["ual1", "Idle_Talking_Loop", "talkIdle", 12, true],
   ["ual2", "Consume", "hood", 24, false],
   ["ual2", "NinjaJump_Land", "heroLand", 30, false],
+  // 2 Dec 2026 (the owner: the Black Spider "must use the new skeleton design and bone and all these poses"): his own
+  // file's walks, on his own rest, as his clips ("@m": mocapPose.ts plays them on his body in place of the UAL's).
+  ["spider", "Walk", "walk@m", 20, true],
+  ["spider", "Walk_2", "jog@m", 24, true],
+  ["spider", "Walk_Backwards", "back@m", 20, true],
 ];
+const SPIDER = join(here, "../../../../assets/models/characters/black_spider_warrior_character_3d_model_free-animated.glb");
 
 /** The bones a clip carries: all but the root and the face (the face rig moves those). */
 const FACE = new Set(["root", "jaw", "eyeL", "eyeR", "lidL", "lidR"]);
@@ -953,8 +962,8 @@ function gaitOf(rig, frames, dur) {
 
 async function main() {
   const io = new NodeIO();
-  const docs = { ual1: await io.read(join(IN, "ual1.glb")), ual2: await io.read(join(IN, "ual2.glb")), f: await io.read(join(IN, "mannequin_f.glb")) };
-  const rigs = { ual1: rigOf(docs.ual1), ual2: rigOf(docs.ual2), f: rigOf(docs.f) };
+  const docs = { ual1: await io.read(join(IN, "ual1.glb")), ual2: await io.read(join(IN, "ual2.glb")), f: await io.read(join(IN, "mannequin_f.glb")), spider: await io.read(SPIDER) };
+  const rigs = { ual1: rigOf(docs.ual1), ual2: rigOf(docs.ual2), f: rigOf(docs.f), spider: rigOf(docs.spider) };
   const rests = {};
   for (const [k, rig] of Object.entries(rigs)) {
     const rp = restPose(rig);
@@ -995,7 +1004,9 @@ async function main() {
       console.warn("missing clip", src);
       continue;
     }
-    const { dur, frames } = clipFrames(rig, rests[file], anim, fps, SCALE.m);
+    // (his file's own units: scaled so his hips stand where the game's body has them, 0.963 m)
+    const k = file === "spider" ? 0.963 / rests.spider.P[J(rig, rig.map.hips)].y : SCALE.m;
+    const { dur, frames } = clipFrames(rig, rests[file], anim, fps, k);
     const q = new Uint32Array(frames.length * KEEP.length);
     const h = new Int16Array(frames.length * 3);
     frames.forEach((f, k) => {
@@ -1005,9 +1016,9 @@ async function main() {
       h[k * 3 + 2] = Math.round(f.hips.z * 10000);
     });
     const g = loop ? gaitOf(rig, frames, dur) : { phase0: 0, stride: 0 };
-    head.clips.push({ name, fps, n: frames.length, dur: +dur.toFixed(4), loop, phase0: +g.phase0.toFixed(4), stride: +(g.stride * SCALE.m).toFixed(4) });
+    head.clips.push({ name, fps, n: frames.length, dur: +dur.toFixed(4), loop, phase0: +g.phase0.toFixed(4), stride: +(g.stride * k).toFixed(4) });
     parts.push(q, h);
-    console.log(name.padEnd(14), frames.length, "frames", dur.toFixed(2), "s", loop ? `stride ${(g.stride * SCALE.m).toFixed(2)} m, heel at ${g.phase0.toFixed(2)}` : "");
+    console.log(name.padEnd(14), frames.length, "frames", dur.toFixed(2), "s", loop ? `stride ${(g.stride * k).toFixed(2)} m, heel at ${g.phase0.toFixed(2)}` : "");
   }
   const buf = pack(head, parts);
   writeFileSync(join(OUT, "op-clips.bin"), buf);

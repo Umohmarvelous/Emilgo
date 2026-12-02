@@ -25,6 +25,30 @@ import { CLIPS, carried, operatorsReady, sampleClip, type MocapClip } from "./op
 import { BONES, BONE_INDEX, type BoneName } from "./skeleton";
 import { EMOTE_SECONDS, MOCAP_DANCES, type EmoteId } from "../../social/emotes";
 
+/**
+ * 2 Dec 2026 (the owner: the Black Spider "must use the new skeleton design and bone and all these poses"): a body's
+ * own clips, baked from its own file under "<name>@<set>" (tools/anim/operator.mjs: his walk and his walk backwards,
+ * set "m"); the body plays those in place of the shared ones wherever it has them. Set per body by index.ts.
+ */
+const SETS = new WeakMap<AnimState, string>();
+export function setClipSet(a: AnimState, set: string | null): void {
+  if (set) SETS.set(a, set);
+  else SETS.delete(a);
+}
+/** The body being posed now: its clip set, and whether it walks backwards (its own walk back, where it has one). */
+let cur: string | undefined;
+let curBack = false;
+function begin(a: AnimState): void {
+  cur = SETS.get(a);
+  curBack = Math.abs(a.moveYaw) > 1.95;
+}
+/** Its own walk backwards plays forwards (the shared walk plays reversed). */
+const ownBack = (name: string) => !!cur && curBack && name === "walk" && !!CLIPS[`back@${cur}`];
+function clipOf(name: string): MocapClip | undefined {
+  if (!cur) return CLIPS[name];
+  return CLIPS[`${ownBack(name) ? "back" : name}@${cur}`] ?? CLIPS[name];
+}
+
 const NB = BONES.length;
 const QB = new Float32Array(NB * 4);
 const QU = new Float32Array(NB * 4);
@@ -130,7 +154,7 @@ function rateFor(knots: [string, number][], speed: number): { rate: number; stre
   let stretch = 0;
   let moving = 0;
   for (let k = 0; k < knots.length; k++) {
-    const c = CLIPS[knots[k][0]];
+    const c = clipOf(knots[k][0]);
     if (!c || _w[k] <= 0) continue;
     const cs = clipSpeed(c);
     if (cs <= 0) continue;
@@ -146,6 +170,7 @@ function rateFor(knots: [string, number][], speed: number): { rate: number; stre
 
 /** Advance the mocap clocks (animator.ts stepGait calls this for mocap bodies). */
 export function stepMocap(a: AnimState, speed: number, dt: number): void {
+  begin(a);
   const knots = a.undead ? ZOMBIE_KNOTS : a.stance > 0.5 ? CROUCH_KNOTS : KNOTS;
   const { rate } = rateFor(knots, speed);
   a.mSpeed += (speed - a.mSpeed) * (1 - Math.exp(-dt * 10));
@@ -234,14 +259,14 @@ function weightPose(a: AnimState, out: Pose, speed: number, air: number, crouch:
 }
 
 function loop(name: string, phase: number, w: number, q: Float32Array, h: Vector3 | null, mask: Uint8Array | null = null): void {
-  const c = CLIPS[name];
+  const c = clipOf(name);
   if (!c || w <= 0) return;
-  const p = c.phase0 + phase;
+  const p = c.phase0 + (ownBack(name) ? -phase : phase);
   sampleClip(c, (p - Math.floor(p)) * c.dur, w, q, h, mask);
 }
 
 function once(name: string, time: number, w: number, q: Float32Array, h: Vector3 | null, mask: Uint8Array | null = null): void {
-  const c = CLIPS[name];
+  const c = clipOf(name);
   if (!c || w <= 0) return;
   sampleClip(c, time, w, q, h, mask);
 }
@@ -377,6 +402,7 @@ export function danceWeight(a: AnimState, speed: number, air = 0, crouch = 0): n
 
 export function mocapPose(a: AnimState, out: Pose): boolean {
   if (!operatorsReady() || a.stance > 1.05) return false;
+  begin(a);
   QB.fill(0);
   HB.set(0, 0, 0);
   const speed = a.mSpeed;

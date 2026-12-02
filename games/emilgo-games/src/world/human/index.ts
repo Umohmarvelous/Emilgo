@@ -52,7 +52,7 @@ import { jbwPaint, mythicClock, WAYS, type PaintCtl } from "./jbwPaint";
 import { KIT_BONE, kitMaterial, kitOn, loadKit } from "./kit";
 import { spiderPaint, spiderTexture } from "./spiderPaint";
 import { KIT_BY_ID, KIT_DEFAULT, type Worn } from "../../shop/kit";
-import { danceReady } from "./mocapPose";
+import { danceReady, setClipSet } from "./mocapPose";
 
 export type { Look } from "./wardrobe";
 export type { ActionId, EmoteId, PoseId } from "./animator";
@@ -553,6 +553,8 @@ export class Human {
         this.mesh.material = this.opMat;
       } else if (this.baseMat) this.mesh.material = this.baseMat;
       this.anim.mocap = wantOp || !!this.zkind;
+      // (2 Dec 2026: the Black Spider walks on his own file's walks: mocapPose.ts clip sets)
+      setClipSet(this.anim, wantOp && operatorTextured(this.look.body) ? "m" : null);
       this.anim.curlBias = wantOp ? 0 : this.scanned ? 0.35 : 0;
       if (this.shadow) this.castShadows(true);
       // v6 max (3.8): armour and the suit's effects belong to the operator's body: on (or off) with it.
@@ -1030,6 +1032,16 @@ export class Human {
    * ÀṢẸ's evolution shown (shop/mythic.ts): the look's (earned in the lobby), raised by growth in a match (Titan
    * Serum: she evolves as it takes hold), 1–5; 0: not her (the Black Spider, or not an operator).
    */
+  /** Wearing an operator's body (the Black Spider or ÀṢẸ): the motion clips play on it (lobby idles, the MVP). */
+  get operator(): boolean {
+    return this.op;
+  }
+
+  /** The Black Spider's body (no katana on his back: his lobby and MVP moves are empty-handed). */
+  get spider(): boolean {
+    return this.op && operatorTextured(this.look.body);
+  }
+
   get mythicStage(): number {
     if (!this.op || operatorTextured(this.look.body)) return 0;
     return Math.max(1, Math.min(MYTHIC_TOP, Math.max(this.look.myth ?? 1, this.growthLv)));

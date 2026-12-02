@@ -6,6 +6,7 @@ import { KIT_BY_ID, wornFrom } from "../src/shop/kit";
 import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer } from "three";
 import { Human, loadOperators, loadScans, type Tier } from "../src/world/human";
 import { newHold } from "../src/world/human/hold";
+import { setClipSet } from "../src/world/human/mocapPose";
 import { loadScanLevel } from "../src/world/human/scanbody";
 import { FREE_OUTFITS, HAIRS, HOODIE_COLORS, OUTFITS, cleanLook, uniformLook, type Look } from "../src/world/human/wardrobe";
 
@@ -119,6 +120,8 @@ looks.forEach((l, i) => {
   // v9: the katana drawn (0 … 1).
   if (q.get("draw")) h.katanaDraw = Number(q.get("draw"));
   if (set === "pack" || q.get("pack")) h.wearPack(true);
+  // 2 Dec 2026: &shared=1: the Black Spider on the shared clips, not his own walks (for comparing)
+  if (q.get("shared")) setClipSet(h.anim, null);
   if (set === "pack") h.mesh.rotation.y = [Math.PI, Math.PI * 0.75, Math.PI / 2, 0.35][Number(q.get("only") ?? i)];
   // v6 max: the tactical sprint's pose (?tac=1, with &speed=10.5).
   if (q.get("tac")) h.anim.tacWant = 1;
