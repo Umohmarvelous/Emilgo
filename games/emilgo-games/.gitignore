@@ -9,3 +9,7 @@ data/
 # Server secrets (Lagos Life keys, ticket secret): never commit.
 *.env
 assets-site/
+
+# dev/cdp.mjs leftovers (its Chrome profile and console log land in the shot folder): never commit.
+prof-[0-9]*/
+console.txt
