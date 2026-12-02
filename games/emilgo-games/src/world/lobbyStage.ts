@@ -701,7 +701,8 @@ export class LobbyStage {
     }
     if (this.me && this.mode !== "podium") {
       this.opWait += dt;
-      this.me.mesh.visible = operatorsReady() || this.opWait > 6;
+      // (2 Dec 2026: only ever the operator: no old body stands in while its files load, however long)
+      this.me.mesh.visible = operatorsReady();
       this.me.mesh.rotation.y = this.yaw;
       this.idles(dt, this.me);
       this.me.update(dt, 0, 0, 0);

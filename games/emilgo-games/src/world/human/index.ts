@@ -42,7 +42,6 @@ import { armbandMesh } from "./armband";
 import { BONES, PARENT, type BoneName } from "./skeleton";
 import { applyHold, type Hold } from "./hold";
 import { dressedGeometry, growthGeometry, katanaRest, mythicGeometry, zombieGeometry, type Kit } from "./gear";
-import { dress } from "./dress";
 import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
@@ -524,17 +523,16 @@ export class Human {
     const same = this.gear && kit && this.gear.kit.id === kit.id && this.gear.tier === tier;
     if (same || (!kit && !this.gear)) return;
     this.gear = kit ? { kit, tier } : null;
-    // v4 rework: the operator is its own body in a black suit (no armour, no camo);
-    // the old dress (the scan re-coloured) only if the operators' files failed.
+    // 2 Dec 2026 (the owner: "remove all of them and they never show"): while the operators' files are still on
+    // their way, nothing is drawn: never the old scanned body dressed in camo. It appears as the operator.
     this.applyOp(!!kit && operatorsReady());
-    if (!this.op) dress(this.mesh.material as Material, kit, this.body.rest);
+    if (!this.op) (this.mesh.material as Material).visible = !kit;
     this.showGeometry();
   }
 
   /** The operators' files arrived after this body was dressed: put the operator's body on now. */
   upgradeToOp(): void {
     if (!this.gear || this.op || this.zkind) return;
-    dress(this.mesh.material as Material, null, this.body.rest);
     this.applyOp(true);
     this.showGeometry();
   }
@@ -1261,6 +1259,8 @@ export class Human {
 
   /** Wear a backpack, or not (SPEC-V3 §3.3: worn, so everyone sees you carry one). */
   wearPack(on: boolean): void {
+    // 2 Dec 2026 (the owner: "delete the bag on his back totally"): no backpack is drawn on anyone.
+    on = false;
     if (on && !this.pack) {
       // v7 (2.11): its straps fitted to this body's shoulders.
       this.pack = packMesh(this.body);
@@ -1273,8 +1273,8 @@ export class Human {
   /** Is the backpack drawn (worn, and near enough to matter)? */
   showPack(on: boolean): void {
     if (!this.pack) return;
-    // v9: the mythic operator carries the katana there (and the cape): no backpack drawn.
-    if (this.mythicStage > 0) on = false;
+    // (2 Dec 2026: no backpack on anyone)
+    on = false;
     this.pack.visible = on;
     // The body changed under it (the operator's suit, another look): straps fitted to the new one.
     if (on && this.packRest !== this.body.rest) {
