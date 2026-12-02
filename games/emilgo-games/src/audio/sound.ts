@@ -1153,6 +1153,20 @@ export class Sound {
     this.noise(this.now, 0.04, { gain: 0.12 * near, freq: metal ? 4200 : 1800, type: metal ? "highpass" : "bandpass" });
   }
 
+  /**
+   * v11 (row 12): a spent case landing near you: brass tinks and rings a moment (recorded metal, pitched up: sfx.mjs
+   * "casing"); a shotgun's plastic hull taps.
+   */
+  casing(near: number, hull = false): void {
+    if (near <= 0.03 || this.busy(VOICE_CAP - 12)) return;
+    if (this.sample(this.take(hull ? "casing-hull" : "casing", 3), (hull ? 0.32 : 0.4) * near, 0.92 + Math.random() * 0.16, { lp: 4000 + 14000 * near })) return;
+    const t = this.now;
+    if (hull) return void this.noise(t, 0.03, { gain: 0.08 * near, freq: 1400, type: "bandpass" });
+    const f = 5200 + Math.random() * 1600;
+    this.tone(f, t, 0.09, { type: "sine", gain: 0.035 * near, to: f * 0.98 });
+    this.tone(f * 1.53, t, 0.05, { type: "sine", gain: 0.02 * near, to: f * 1.5 });
+  }
+
   /** Armour plated on, or a pickup into the pouch. */
   plate(): void {
     const t = this.now;

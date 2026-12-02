@@ -44,6 +44,7 @@ import type { Human } from "./human";
 import { PARENT, type BoneName } from "./human/skeleton";
 import { BulletMarks } from "./bulletMarks";
 import { FINISH, realGunGeometry, realGunMaterial } from "./gunModels";
+import { CASE_NEAR, Casings } from "./casings";
 
 /** Rarity colours, Common → Mythic (the HUD's too). */
 export const RARITY_HEX = [0xb9bcc2, 0x3ccf6e, 0x3a9bff, 0xb65cff, 0xffb020, 0xff3b30] as const;
@@ -318,6 +319,8 @@ export class GunsView {
   private lightT = 0;
   /** v9: the holes rounds leave and the drums' burns, for good. */
   private readonly marks: BulletMarks;
+  /** v11 (row 12): the spent cases. */
+  private readonly casings: Casings;
   /** Per gun kind, how many drawn this frame. */
   private readonly counts = new Array<number>(GUN_KINDS.length).fill(0);
   private readonly holds: (Hold | null)[] = [];
@@ -338,6 +341,7 @@ export class GunsView {
     // v9: the modelled guns (gunModels.ts), in their rarity's finish.
     const mat = realGunMaterial(o.tier);
     this.guns = GUN_KINDS.map((k) => this.inst(realGunGeometry(k, o.tier), mat, 64, true));
+    this.casings = new Casings(o.tier, this.group, o.sound);
     const lit = o.tier === 0 ? new MeshLambertMaterial({ vertexColors: true }) : new MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.8 });
     this.ammo = this.inst(ammoGeometry(), lit, 48);
     // Its own material: the guns' carries instance colours, and one material on both kinds of mesh makes three.js re-pick its program every draw.
@@ -437,6 +441,8 @@ export class GunsView {
           }
         }
         this.flash(from.x, from.y, from.z, kind === "shotgun" ? 0.55 : 0.38);
+        // v11 (row 12): the spent case, out of the port of a gun in the hands near you.
+        if (Math.hypot(c.x - cam.x, c.z - cam.z) < CASE_NEAR) this.eject(c, kind);
         const pellets = GUNS.kinds[kind].pellets;
         for (let p = 0; p < Math.min(pellets, 3); p++) {
           const jit = p === 0 ? 0 : 0.6;
@@ -519,6 +525,21 @@ export class GunsView {
   private tracer(a: Vector3, b: Vector3, mine: boolean): void {
     if (this.tr.length >= MAX_TRACERS) this.tr.shift();
     this.tr.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, t: 0, len: a.distanceTo(b), mine });
+  }
+
+  /** A spent case out of body c's gun (when it's in the hands). */
+  private eject(c: Contestant, kind: GunKind): void {
+    const hold = this.holds[c.index];
+    const h = this.o.crowd.human(c.index);
+    if (!hold?.ready || !h || h.hold !== hold) return;
+    _m.multiplyMatrices(h.mesh.matrixWorld, hold.local);
+    const mz = MUZZLE[kind];
+    // The port: on the right of the receiver, about a third of the way to the muzzle (a pistol's: its slide).
+    // (A gun points along its +z with +y up: its right, as the shooter holds it, is its −x.)
+    _p.set(-0.022, mz[1] * 0.6, kind === "pistol" ? mz[2] * 0.55 : mz[2] * 0.34).applyMatrix4(_m);
+    _x.setFromMatrixColumn(_m, 0).normalize().negate();
+    _z.setFromMatrixColumn(_m, 2).normalize().negate();
+    this.casings.eject(kind, _p, _x, _z, { x: c.vx, z: c.vz });
   }
 
   /** Where a body's muzzle is now (null: its gun isn't drawn). */
@@ -748,6 +769,7 @@ export class GunsView {
     }
     this.finish(this.puffs, n, true);
     this.marks.update(dt);
+    this.casings.update(dt, m.world.space, cam);
     if (this.light) {
       this.lightT -= dt;
       this.light.intensity = this.lightT > 0 ? (this.lightT > 0.1 ? 60 : 14) : 0;
@@ -771,6 +793,7 @@ export class GunsView {
       if (h) h.hold = null;
     }
     this.marks.dispose();
+    this.casings.dispose();
     this.group.traverse((o) => {
       const mm = o as InstancedMesh;
       if (mm.isInstancedMesh) {

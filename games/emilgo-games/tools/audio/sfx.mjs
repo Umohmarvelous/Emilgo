@@ -388,6 +388,30 @@ for (const [kind, files] of Object.entries(impacts)) {
   }
 }
 
+// v11 (row 12, the owner: "bullets falling to the ground and making sound"): spent cases landing. Brass: rubberduck's
+// metal hits pitched up an octave and more (a small case rings high and short), a second bounce under the first;
+// a shotgun's hull: a wood knock pitched up (plastic taps, it doesn't ring).
+{
+  const brass = [WM("metal_hit_02.ogg"), WM("metal_hit_03.ogg"), WM("metal_hit_05.ogg")];
+  let k = 0;
+  for (const f of brass) {
+    const a = await L(f);
+    const hi = slower({ rate: a.rate, d: a.d.slice(onset(a)) }, 2.3 + k * 0.25);
+    const one = cut(hi, 0, Math.min(0.22, hi.d.length / hi.rate), 0.6);
+    const at = Math.round((0.075 + k * 0.012) * one.rate);
+    const d = new Float32Array(at + one.d.length);
+    d.set(one.d);
+    for (let i = 0; i < one.d.length; i++) d[at + i] += one.d[i] * 0.38;
+    put(`casing-${++k}`, cut({ rate: one.rate, d: biquad(d, one.rate, "hp", 1800) }, 0, d.length / one.rate, 0.4), SRC.woodMetal[2], 64);
+  }
+  k = 0;
+  for (const f of [WM("wood_hit_01.ogg"), WM("wood_hit_03.ogg"), WM("wood_hit_01.ogg")]) {
+    const a = await L(f);
+    const hi = slower({ rate: a.rate, d: a.d.slice(onset(a)) }, 1.7 + k * 0.3);
+    put(`casing-hull-${++k}`, cut(hi, 0, Math.min(0.12, hi.d.length / hi.rate), 0.5), SRC.woodMetal[2], 64);
+  }
+}
+
 // v9 (the owner: "UI sounds should feel tactile and premium"): Kenney's interface sounds for the menus' taps, the
 // hit marker's tick, a confirm and a back; and the pickup of a gun: the rifle reload's first rattle.
 const KI = (f) => P(`kenney_interfaceSounds/Audio/${f}`);
