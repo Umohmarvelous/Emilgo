@@ -912,8 +912,9 @@ const CLIPS = [
   ["ual2", "NinjaJump_Land", "heroLand", 30, false],
   // 2 Dec 2026 (the owner: the Black Spider "must use the new skeleton design and bone and all these poses"): his own
   // file's walks, on his own rest, as his clips ("@m": mocapPose.ts plays them on his body in place of the UAL's).
-  ["spider", "Walk", "walk@m", 20, true],
-  ["spider", "Walk_2", "jog@m", 24, true],
+  // (Walk_2, 1.4 m/s, is his walk at the game's walking pace; his Walk, 0.8 m/s, is slower than anything the game
+  // plays; his file has no run: the jog and the sprint stay the shared ones)
+  ["spider", "Walk_2", "walk@m", 24, true],
   ["spider", "Walk_Backwards", "back@m", 20, true],
 ];
 const SPIDER = join(here, "../../../../assets/models/characters/black_spider_warrior_character_3d_model_free-animated.glb");
