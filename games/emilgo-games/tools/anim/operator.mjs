@@ -8,7 +8,7 @@
 //   node tools/anim/operator.mjs            (needs tools/anim/in/: ual1.glb, ual2.glb, mannequin_f.glb)
 //
 // Out (src/world/human/op/):
-//   op-m.bin, op-f.bin   the body at four detail levels, in the game's rest pose
+//   op-m.bin, op-f.bin   (retired 1 Dec 2026; only with BODIES=1) the body at four detail levels, in the game's rest pose
 //                        (standing, arms hanging, palms in), skinned to the game's
 //                        bones, with a region per vertex (suit, seam, glove, boot,
 //                        head, pad, belt, pocket, band) and the rest joints
@@ -975,8 +975,12 @@ async function main() {
     const b = bodyOf(rigs[rigKey], rests[rigKey], SCALE[body], { female: body === "f" });
     const lv = await levels(b, targets);
     const buf = packBody(b, lv);
-    writeFileSync(join(OUT, `op-${body}.bin`), buf);
-    console.log(`op-${body}.bin`, (buf.length / 1024).toFixed(0), "KB;", b.pos.length / 3, "vertices; triangles", lv.map((x) => x.length / 3).join(" / "));
+    // (1 Dec 2026: these mannequin bodies are retired: the game's operators are the Black Spider and ÀṢẸ, baked by
+    // tools/operator/spider.ts and jbw.ts. Only op-clips.bin is still used; BODIES=1 writes the old bodies too.)
+    if (process.env.BODIES) {
+      writeFileSync(join(OUT, `op-${body}.bin`), buf);
+      console.log(`op-${body}.bin`, (buf.length / 1024).toFixed(0), "KB;", b.pos.length / 3, "vertices; triangles", lv.map((x) => x.length / 3).join(" / "));
+    }
     // Rest joints for the clip scale: hips height.
     if (body === "m") rests.mRest = b.rest;
   }
