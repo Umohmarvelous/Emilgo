@@ -74,7 +74,9 @@ export const MODELS = [
   ["inselberg", "6d15587128a5451d9e29d6b50061045e", "mountain", { w: 120 }],
   ["peak", "46be1ec6b7694b35a59e2e534a34f3f7", "mountain", { w: 200, drop: "skybox" }],
   ["massif", "d8c7c59079c649bfb96ab31afa919378", "mountain", { w: 320 }],
-  ["hut", "039b8d79561c4b81a9e36a5c8540e94e", "building", { h: 3.6 }],
+  // v11 (row 14, the owner: "I pick the HM2 and HM3 (huts)"): HM6 (039b8d79…, an open stick barn) replaced.
+  ["hut", "f1bfdb0889564acd837bc95e8472c70b", "building", { h: 4.2 }],
+  ["hut2", "bbd820f6e49041b490eb08ac97abfda8", "building", { h: 4.4 }],
   // HMM1 is a pack of twelve houses stood on shelves (grey and tan): the four tan ones, each its own model.
   ["mudA", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 5.2, keep: "^Desert House_001" }],
   ["mudB", "bd4917fa72c84e41aa1e5299871f1b2e", "building", { h: 5.2, keep: "^Desert House_006" }],

@@ -199,7 +199,7 @@ export function* paintSatellite(L: OpenLayout): Generator<void, HTMLCanvasElemen
       g.rotate(-p.rot);
       g.fillStyle = "rgba(0, 0, 0, 0.35)";
       g.fillRect(-hx + 0.8, -hz + 0.8, hx * 2, hz * 2);
-      g.fillStyle = p.m === "hut" ? "#a88a5a" : p.m === "oldmud" ? "#8a8a86" : "#c49a6a";
+      g.fillStyle = p.m === "hut" || p.m === "hut2" ? "#a88a5a" : p.m === "oldmud" ? "#8a8a86" : "#c49a6a";
       g.fillRect(-hx, -hz, hx * 2, hz * 2);
       g.restore();
     } else if (am.cat === "rock" || am.cat === "cliff") {

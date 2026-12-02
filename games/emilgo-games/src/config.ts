@@ -944,7 +944,8 @@ export const NET = {
   //    egg sacs, the Glyph Shield and Glyph Portal (the pack action carries a region: `in.k` up to 21 bits), the
   //    world's edge band, new events (warded, edge, sp*, spnest, portal), the "nest" hit kind.
   // 27 (v11): the world's own coast (the land, the villages and props near the sea moved), the Ancestral Ward's dome.
-  protocol: 27,
+  // 28 (v11): the owner's huts (HM3, HM2) in the villages (the houses' walls moved).
+  protocol: 28,
   tickHz: 60,
   /** Server → client state broadcasts per second. */
   snapshotHz: 15,

@@ -234,9 +234,12 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
       const mud = rng.next() < V.mud;
       // The Sahel's flat-roofed earth houses (four of them), the old mud house with its tin roof, the thatched hut.
       const u = rng.next();
-      const m = mud ? (u < 0.22 ? "mudA" : u < 0.44 ? "mudB" : u < 0.62 ? "mudC" : u < 0.75 ? "mudD" : "oldmud") : "hut";
+      const m0 = mud ? (u < 0.22 ? "mudA" : u < 0.44 ? "mudB" : u < 0.62 ? "mudC" : u < 0.75 ? "mudD" : "oldmud") : "hut";
+      // v11 (row 14): the owner's two huts, HM3 ("hut") and HM2 ("hut2", wide: drawn smaller), a quarter of them HM2
+      // (by a hash: the villages' draws from the rng stay as they were).
+      const m = m0 === "hut" && (hash(k, Math.round(vx * 3 + vz), seed + 55) & 3) === 0 ? "hut2" : m0;
       const mm = model(m);
-      const s = 0.9 + rng.next() * 0.2;
+      const s = (0.9 + rng.next() * 0.2) * (m === "hut2" ? 0.78 : 1);
       const size = mm ? mm.size : m === "hut" ? [3.6, 3.2, 3.6] : [4.4, 3.2, 4.4];
       const hr = (Math.hypot(size[0], size[2]) / 2) * s;
       const a = rng.range(0, Math.PI * 2);
