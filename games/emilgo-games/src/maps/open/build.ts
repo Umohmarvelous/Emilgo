@@ -1259,7 +1259,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   // v10 (row 12): the Africa world grows the downloaded grass (world/africaGrass.ts) instead.
   const grass = spec.tier >= 1 ? (L.props?.length ? new AfricaGrass(L, space, spec, uTime, group) : new GrassField(L, space, spec, uTime, group)) : null;
   // v10: the Africa world's models, streamed in by distance (world/africaProps.ts).
-  const props = L.props?.length ? new PropField(L.props, L.half, spec, group, view, night ? 0.16 : 1) : null;
+  const props = L.props?.length ? new PropField(L.props, L.half, spec, group, view, night ? 0.16 : 1, uTime) : null;
 
   // ── Light (v4 rework): with the HDR sky, a clear afternoon whose haze is its horizon; without it, the old warm haze. ──
   const photo = africaNight ? null : (lib?.sky ?? null);

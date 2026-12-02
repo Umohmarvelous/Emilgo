@@ -18,6 +18,7 @@ import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../a
 import type { Prop } from "../maps/open/naija";
 import type { TierSpec } from "../graphics/tiers";
 import { MOUNTAIN_CUT } from "../maps/open/max";
+import { WIND_GLSL, WIND_U } from "../maps/open/grass";
 
 const CELL = 100;
 /** Inside this (m, to the square's edge): the tier's level; past it, the low one. */
@@ -95,6 +96,43 @@ const _p = new Vector3();
 const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
 
+// v11 (row 8, the owner: "stronger sway", "fix still leaves"): the trees stood still (only the grass moved). Their
+// material now bends with the shared wind (grass.ts: its calms and gusts, from any direction): nothing at the foot,
+// the most at the crown (by the square of the height), more than the grass in a gust, and the leaves flutter on
+// their own. Medium and up. (Their shadows keep the still shape.)
+const SWAYED = new Map<string, Material>();
+function swayOf(src: Material, h: number, time: { value: number }): Material {
+  const key = `${src.uuid}:${h}`;
+  let m = SWAYED.get(key);
+  if (m) return m;
+  m = src.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = time;
+    Object.assign(sh.uniforms, WIND_U);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;" + WIND_GLSL).replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      {
+        mat4 mi = modelMatrix * instanceMatrix;
+        vec3 org = (mi * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float k = clamp(transformed.y / ${h.toFixed(3)}, 0.0, 1.0);
+        k *= k;
+        float ph = fract(sin(dot(floor(org.xz), vec2(12.99, 78.23))) * 43758.5) * 6.2832;
+        vec2 bend = windBend(org.xz, uTime + ph * 0.3) * ${(h * 0.09).toFixed(3)} * k;
+        // The leaves' own flutter: quick, small, more in a gust.
+        float fl = sin(uTime * 6.3 + dot(transformed, vec3(3.1, 2.3, 1.7)) + ph) * (0.04 + 0.1 * uGust) * k;
+        bend += vec2(-uWindDir.y, uWindDir.x) * fl;
+        vec2 ax = vec2(mi[0].x, mi[0].z);
+        vec2 az = vec2(mi[2].x, mi[2].z);
+        transformed.xz += vec2(dot(bend, ax) / dot(ax, ax), dot(bend, az) / dot(az, az));
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => `af-tree:${src.uuid}:${h}`;
+  SWAYED.set(key, m);
+  return m;
+}
+
 interface Square {
   cx: number;
   cz: number;
@@ -156,6 +194,8 @@ export class PropField {
     private readonly view: number,
     /** v10 (row 7): the unlit scans' brightness (their light is baked in: at night it comes down with the moon). */
     private readonly unlitK = 1,
+    /** v11 (row 8): the world's clock, for the trees' sway. */
+    private readonly time: { value: number } = { value: 0 },
   ) {
     this.n = Math.ceil((half * 2) / CELL);
     for (let i = 0; i < this.n * this.n; i++) this.squares.push({ cx: -half + ((i % this.n) + 0.5) * CELL, cz: -half + (Math.floor(i / this.n) + 0.5) * CELL, kinds: [] });
@@ -216,12 +256,14 @@ export class PropField {
   }
 
   /** A level of a model on screen: a mesh per part over one shared buffer, big enough for every prop of it. */
-  private pool(mesh: AfricaMesh, total: number, cast: boolean): Pool {
+  private pool(mesh: AfricaMesh, total: number, cast: boolean, id = ""): Pool {
+    const tree = this.spec.tier >= 1 && AFRICA_MODELS[id]?.cat === "tree";
+    const h = AFRICA_MODELS[id]?.size[1] ?? 1;
     const attr = new InstancedBufferAttribute(new Float32Array(total * 16), 16);
     attr.setUsage(DynamicDrawUsage);
     const pool: Pool = { ims: [], attr, cast, n: 0, shadowN: 0 };
     for (const part of mesh.parts) {
-      const im = new InstancedMesh(part.geometry, part.material, 0);
+      const im = new InstancedMesh(part.geometry, tree ? swayOf(part.material, h, this.time) : part.material, 0);
       im.instanceMatrix = attr;
       im.count = 0;
       im.visible = false;
@@ -300,7 +342,7 @@ export class PropField {
           if (mn === undefined || mf === undefined) continue;
           k.asked = true;
           const total = k.xs.length;
-          k.pools = [mn ? this.pool(mn, total, true) : null, mf && mf !== mn ? this.pool(mf, total, false) : null];
+          k.pools = [mn ? this.pool(mn, total, true, k.id) : null, mf && mf !== mn ? this.pool(mf, total, false, k.id) : null];
           changed = true;
         }
       let st = 0;
