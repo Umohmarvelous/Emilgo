@@ -40,6 +40,8 @@ import type { Crowd } from "./crowd";
 import { merge, part } from "./geo";
 import { cdnOn, modelFor } from "../assets/cdn";
 import { newHold, type Hold } from "./human/hold";
+import type { Human } from "./human";
+import { PARENT, type BoneName } from "./human/skeleton";
 import { BulletMarks } from "./bulletMarks";
 import { FINISH, realGunGeometry, realGunMaterial } from "./gunModels";
 
@@ -243,6 +245,52 @@ const _y = new Vector3();
 const _z = new Vector3();
 const _c = new Color();
 const _up = new Vector3(0, 1, 0);
+
+// ── v11 (P11, the owner: "hold the gun on his hand and … put it back at his back and take it when he needs it"):
+// a gun not in the hands is stowed (a long gun slung across the back, butt by the right hip and muzzle up past the
+// left shoulder, the other way from the katana; a pistol in a holster on the right thigh), drawn to the hands in
+// DRAW_S when it's wanted (aim, fire, reload) and put back in STOW_S after, along a short arc. The other slot's gun
+// stays stowed where it goes. ──
+const DRAW_S = 0.22;
+const STOW_S = 0.3;
+type Rest = Record<BoneName, { x: number; y: number; z: number }>;
+/** Each body's stowed places (per its rest joints), in the bone's own space: the chest's (back), the right thigh's (hip). */
+const STOW = new WeakMap<object, { back: Matrix4; hip: Matrix4 }>();
+function stowOf(R: Rest): { back: Matrix4; hip: Matrix4 } {
+  let st = STOW.get(R);
+  if (st) return st;
+  const right = Math.sign(R.upperArmR.x - R.upperArmL.x) || -1;
+  const backZ = R.chest.z - 0.17;
+  const bottom = new Vector3(R.upperArmR.x * 0.7, R.hips.y + 0.04, backZ - 0.02);
+  const top = new Vector3(R.upperArmL.x * 0.55, R.neck.y + 0.06, backZ);
+  const z = top.sub(bottom).normalize();
+  // Its side flat on the back (the magazine to the side, not into the body).
+  const y = new Vector3().crossVectors(z, new Vector3(0, 0, -1)).normalize();
+  const x = new Vector3().crossVectors(y, z).normalize();
+  // (The bones rest unturned: a bone's space at rest is the mesh's, moved to the joint.)
+  const back = new Matrix4().makeBasis(x, y, z).setPosition(bottom.x - R.chest.x, bottom.y - R.chest.y, bottom.z - R.chest.z);
+  const hz = new Vector3(0, -1, 0);
+  const hy = new Vector3(0, 0, 1);
+  const hip = new Matrix4().makeBasis(new Vector3().crossVectors(hy, hz), hy, hz).setPosition(right * 0.11, R.hips.y - 0.03 - R.thighR.y, -0.02);
+  st = { back, hip };
+  STOW.set(R, st);
+  return st;
+}
+/** A bone's posed place in its mesh's space (its local matrices, root down: they're rebuilt whenever it's posed). */
+function boneInMesh(h: Human, name: BoneName, out: Matrix4): Matrix4 {
+  const chain: BoneName[] = [];
+  for (let b: BoneName | null = name; b; b = PARENT[b]) chain.push(b);
+  out.identity();
+  for (let k = chain.length - 1; k >= 0; k--) out.multiply(h.bone(chain[k]).matrix);
+  return out;
+}
+const _sm = new Matrix4();
+const _pa = new Vector3();
+const _pb = new Vector3();
+const _qa = new Quaternion();
+const _qb = new Quaternion();
+const _sa = new Vector3();
+const _sb = new Vector3();
 const ZERO = new Matrix4().makeScale(0, 0, 0);
 
 export interface GunsViewOpts {
@@ -273,6 +321,8 @@ export class GunsView {
   /** Per gun kind, how many drawn this frame. */
   private readonly counts = new Array<number>(GUN_KINDS.length).fill(0);
   private readonly holds: (Hold | null)[] = [];
+  /** v11 (P11): how far each body's gun is drawn (0 stowed … 1 in the hands). */
+  private readonly drawn: number[] = [];
   private readonly tr: Tracer[] = [];
   private readonly fl: Spark[] = [];
   private readonly pf: Spark[] = [];
@@ -287,7 +337,7 @@ export class GunsView {
   constructor(private readonly o: GunsViewOpts) {
     // v9: the modelled guns (gunModels.ts), in their rarity's finish.
     const mat = realGunMaterial(o.tier);
-    this.guns = GUN_KINDS.map((k) => this.inst(realGunGeometry(k, o.tier), mat, 40, true));
+    this.guns = GUN_KINDS.map((k) => this.inst(realGunGeometry(k, o.tier), mat, 64, true));
     const lit = o.tier === 0 ? new MeshLambertMaterial({ vertexColors: true }) : new MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.8 });
     this.ammo = this.inst(ammoGeometry(), lit, 48);
     // Its own material: the guns' carries instance colours, and one material on both kinds of mesh makes three.js re-pick its program every draw.
@@ -497,8 +547,22 @@ export class GunsView {
     let pillars = 0;
     const tintOf = (r: number) => _c.setRGB(...FINISH[Math.max(0, Math.min(5, r))]);
 
-    // The guns in everyone's hands.
+    // The guns in everyone's hands, and stowed (v11 P11).
     this.myMuzzleOk = false;
+    const put = (gi: number, rarity: number, w: Matrix4): void => {
+      const mesh = this.guns[gi];
+      const n = counts[gi]++;
+      if (n >= mesh.instanceMatrix.count) return;
+      mesh.setMatrixAt(n, w);
+      mesh.setColorAt(n, tintOf(rarity));
+    };
+    /** Where gun `gi` is stowed on body `h`, in the world (into `out`). */
+    const stowed = (h: Human, gi: number, out: Matrix4): Matrix4 => {
+      const st = stowOf(h.restJoints);
+      const pistol = GUN_KINDS[gi] === "pistol";
+      boneInMesh(h, pistol ? "thighR" : "chest", out);
+      return out.premultiply(h.mesh.matrixWorld).multiply(pistol ? st.hip : st.back);
+    };
     for (const c of replay?.people ?? m.contestants) {
       const i = c.index;
       const h = crowd.human(i);
@@ -509,31 +573,48 @@ export class GunsView {
       const mine0 = i === this.o.me;
       // v5: no gun in the hands standing or running (the owner): it comes up to aim, fire or reload and goes away after.
       const up = replay ? !!replay.gunUp[i] : (mine0 && this.myAiming) || m.elapsed - g.aimedAt[i] < 1.2 || (g.reloadAt[i] ?? -1) >= 0;
-      const show = gi >= 0 && up && c.status === "alive" && !m.seated(c) && near && c.act <= 0 && c.stun <= 0.2;
-      if (!show) {
-        if (h.hold) h.hold = null;
-        continue;
-      }
+      const there = c.status === "alive" && !m.seated(c) && near;
+      const show = gi >= 0 && up && there && c.act <= 0 && c.stun <= 0.2;
+      let t = this.drawn[i] ?? 0;
+      t = show ? Math.min(1, t + dt / DRAW_S) : Math.max(0, t - dt / STOW_S);
+      if (!there) t = 0;
+      this.drawn[i] = t;
+      if (!show && h.hold) h.hold = null;
+      if (!there) continue;
+      // The other slot's gun, stowed where it goes (not where the one in use is stowed, when that's put away there).
+      const other = g.gun[i]?.[1 - slot] ?? -1;
+      if (other >= 0 && (t > 0 || gi < 0 || (GUN_KINDS[other] === "pistol") !== (GUN_KINDS[gi] === "pistol"))) put(other, g.rarity[i][1 - slot], stowed(h, other, _sm));
+      if (gi < 0) continue;
       const kind = GUN_KINDS[gi];
       let hold = this.holds[i];
       if (!hold || hold.kind !== kind) {
         hold = newHold(kind);
         this.holds[i] = hold;
       }
-      const mine = i === this.o.me;
-      const aiming = replay ? !!replay.gunUp[i] : mine ? this.myAiming || m.elapsed - g.aimedAt[i] < 1.2 : m.elapsed - g.aimedAt[i] < 1.2;
-      hold.mode = aiming ? 1 : c.sprinting ? 2 : 0;
-      hold.pitch = mine && !replay ? this.myPitch : 0;
-      // A changed hold is posed by the next animation step (the crowd's), never twice.
-      h.hold = hold;
-      if (!hold.ready) continue;
-      const mesh = this.guns[gi];
-      const n = counts[gi]++;
-      if (n >= mesh.instanceMatrix.count) continue;
+      if (show) {
+        const mine = i === this.o.me;
+        const aiming = replay ? !!replay.gunUp[i] : mine ? this.myAiming || m.elapsed - g.aimedAt[i] < 1.2 : m.elapsed - g.aimedAt[i] < 1.2;
+        hold.mode = aiming ? 1 : c.sprinting ? 2 : 0;
+        hold.pitch = mine && !replay ? this.myPitch : 0;
+        // A changed hold is posed by the next animation step (the crowd's), never twice.
+        h.hold = hold;
+      }
+      if (t <= 0 || !hold.ready) {
+        put(gi, g.rarity[i][slot], stowed(h, gi, _sm));
+        continue;
+      }
       _m.multiplyMatrices(h.mesh.matrixWorld, hold.local);
-      mesh.setMatrixAt(n, _m);
-      mesh.setColorAt(n, tintOf(g.rarity[i][slot]));
-      if (mine) {
+      if (t < 1) {
+        // On its way: from the holster to the hands (or back), eased, lifted on a short arc.
+        stowed(h, gi, _sm).decompose(_pa, _qa, _sa);
+        _m.decompose(_pb, _qb, _sb);
+        const e = t * t * (3 - 2 * t);
+        _pa.lerp(_pb, e);
+        _pa.y += Math.sin(Math.PI * e) * 0.12 * _sb.y;
+        _m.compose(_pa, _qa.slerp(_qb, e), _sa.lerp(_sb, e));
+      }
+      put(gi, g.rarity[i][slot], _m);
+      if (i === this.o.me && t >= 1) {
         const mz = MUZZLE[kind];
         this.myMuzzle.set(mz[0], mz[1], mz[2]).applyMatrix4(_m);
         this.myMuzzleOk = true;
