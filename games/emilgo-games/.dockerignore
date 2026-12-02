@@ -15,3 +15,6 @@ tools
 !tools/customAssets.ts
 dev
 concepts
+# dev/cdp.mjs leftovers (a Chrome profile per shot run, ~40 MB each, and its console log).
+**/prof-[0-9]*
+**/console.txt
