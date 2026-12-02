@@ -852,6 +852,29 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
               : "diffuseColor.rgb = acc * clamp(diffuseColor.rgb * 2.0, 0.0, 1.6);"
           }
           gN = nacc * 2.0 - 1.0;
+          ${
+            shaped && taps > 1
+              ? `// v11 (row 8, the owner: "Grounds, soil looking too smooth"): near you the soil breaks up: mottled patches
+          // (3-8 m), fine grit, dark clods and pebbles here and there, and a bumpy surface in the light (its own
+          // relief, by two noises' slopes); gone by 45 m (the tiles carry the look from afar).
+          {
+            float nr = 1.0 - smoothstep(18.0, 45.0, length(vViewPosition));
+            float pv = gNoise(vGround * 0.23) * 0.6 + gNoise(vGround * 0.61 + 3.1) * 0.4;
+            diffuseColor.rgb *= 0.88 + 0.24 * pv;
+            if (nr > 0.0) {
+              float grit = gNoise(vGround * 4.7) * 0.5 + gNoise(vGround * 11.3 + 1.7) * 0.5;
+              float peb = smoothstep(0.8, 0.88, gNoise(vGround * 2.3 + 9.1)) + 0.6 * smoothstep(0.84, 0.9, gNoise(vGround * 5.9 - 4.2));
+              diffuseColor.rgb *= mix(1.0, 0.84 + 0.32 * grit, nr);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6, clamp(peb, 0.0, 1.0) * nr * 0.75);
+              vec2 e = vec2(0.06, 0.0);
+              vec2 p3 = vGround * 3.1; vec2 p8 = vGround * 8.3;
+              float hx = (gNoise(p3 + e.xy) - gNoise(p3 - e.xy)) * 0.6 + (gNoise(p8 + e.xy) - gNoise(p8 - e.xy)) * 0.4;
+              float hz = (gNoise(p3 + e.yx) - gNoise(p3 - e.yx)) * 0.6 + (gNoise(p8 + e.yx) - gNoise(p8 - e.yx)) * 0.4;
+              gN.xy += vec2(hx, -hz) * 4.5 * nr;
+            }
+          }`
+              : ""
+          }
         }`,
       );
     if (mirage)
@@ -888,7 +911,7 @@ function texturedGround(spec: TierSpec, macro: CanvasTexture, kinds: CanvasTextu
         }`,
       );
   };
-  m.customProgramCacheKey = () => `open-ground-tex-${taps}-${!!atlas.n}-${shaped}-${!!mirage}`;
+  m.customProgramCacheKey = () => `open-ground-tex-${taps}-${!!atlas.n}-${shaped}-${!!mirage}-soil2`;
   return m;
 }
 
