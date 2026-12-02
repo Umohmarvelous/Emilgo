@@ -11,7 +11,9 @@ import type { PaintCtl } from "./jbwPaint";
 import { spiderTextureUrl } from "./op";
 
 let tex: Texture | null = null;
-/** His texture: one for every body, filled in when it arrives (black until then, for a moment). */
+/** 1 once his texture has arrived: until then (a slow line) every level draws his colour per vertex, never black. */
+const mapOn = { value: 0 };
+/** His texture: one for every body, filled in when it arrives. */
 export function spiderTexture(): Texture {
   if (tex) return tex;
   const t = (tex = new Texture());
@@ -21,6 +23,7 @@ export function spiderTexture(): Texture {
     new ImageLoader().load(url, (img) => {
       t.image = img;
       t.needsUpdate = true;
+      mapOn.value = 1;
     }),
   );
   return t;
@@ -32,6 +35,7 @@ export function spiderPaint<M extends Material>(mat: M): { mat: M; hook: (sh: We
   const hook = (sh: WebGLProgramParametersWithUniforms) => {
     sh.uniforms.uWay = way;
     sh.uniforms.uMann = mann;
+    sh.uniforms.uMapOn = mapOn;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec3 _col; attribute float _tex; varying vec3 vCol; varying float vTex;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCol = _col; vTex = _tex;");
@@ -39,7 +43,7 @@ export function spiderPaint<M extends Material>(mat: M): { mat: M; hook: (sh: We
       .replace(
         "#include <common>",
         `#include <common>
-varying vec3 vCol; varying float vTex; uniform float uWay; uniform float uMann;
+varying vec3 vCol; varying float vTex; uniform float uWay; uniform float uMann; uniform float uMapOn;
 // colourways (jbwPaint.ts WAYS): his accent in place of the red, the armour's tone, how much the accent glows
 const vec3 ACC[7] = vec3[7](vec3(0.0), vec3(0.32, 0.08, 1.0), vec3(0.02, 0.75, 0.42), vec3(0.8, 0.86, 0.95), vec3(1.0, 0.66, 0.12), vec3(1.0, 0.58, 0.1), vec3(1.0, 0.03, 0.015));
 const vec3 TONE[7] = vec3[7](vec3(1.0), vec3(0.85, 0.82, 1.0), vec3(0.85, 1.0, 0.95), vec3(3.2, 3.3, 3.5), vec3(1.15, 1.0, 0.8), vec3(0.8, 0.78, 0.75), vec3(1.1, 0.8, 0.8));
@@ -52,7 +56,7 @@ float gAcc; vec3 gAccC;`,
 {
   int WY = int(uWay + 0.5);
   // the far levels: the colour per vertex (the texture's, averaged), not the texture
-  vec3 c = mix(vCol*vCol, diffuseColor.rgb, vTex);
+  vec3 c = mix(vCol*vCol, diffuseColor.rgb, vTex*uMapOn);
   // his red: strong red, little green or blue
   float red = smoothstep(0.05, 0.25, c.r - max(c.g, c.b)*1.6) * step(0.035, c.r);
   vec3 acc = WY == 0 ? c : ACC[WY]*max(c.r, 0.05)*1.15;
