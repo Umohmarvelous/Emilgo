@@ -13,6 +13,11 @@ export function setWarmTarget(r: WebGLRenderer, scene: Scene, cam: Camera): void
   ctx = { r, scene, cam };
 }
 
+/** The renderer, scene and camera the game draws (a second view, the portal's far end, renders with them). */
+export function warmTarget(): { r: WebGLRenderer; scene: Scene; cam: Camera } | null {
+  return ctx;
+}
+
 /** Compile what these objects draw with (lit as the game's scene is), then resolve. Never rejects. */
 export function warmUp(objs: readonly Object3D[]): Promise<void> {
   if (!ctx || !objs.length) return Promise.resolve();

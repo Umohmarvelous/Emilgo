@@ -10,6 +10,7 @@
 //           effects), the compass's item diamond, the zone on the map, the
 //           heartbeat outside the circle
 
+import { StrangePortals } from "./strangePortal";
 import { ZONE } from "../config";
 import { type Fog, Group, type MeshBasicMaterial, type Scene, Vector3 } from "three";
 
@@ -65,6 +66,13 @@ export interface MatchSceneOptions {
   holdSnaps?: () => boolean;
 }
 
+/** v11: the Strange gate stands this far before the body (m); the walk into it takes its last WALK_IN s. */
+const GATE_AHEAD = 1.5;
+const WALK_IN = 1.05;
+/** Out of the far gate: it stands GATE_OUT behind where the body lands, the walk out takes WALK_OUT s. */
+const GATE_OUT = 1.3;
+const WALK_OUT = 1.3;
+
 /** v10: glyphs further than this from the camera aren't cast (nobody would see them). */
 const GLYPH_RANGE = 90;
 
@@ -111,6 +119,9 @@ export class MatchScene {
   private closingSaid = -1;
   /** v11 (row 16): where the camera last was (the glyphs' sounds are heard from here). */
   private readonly ear = { x: 0, z: 0 };
+  /** v11: the Strange gates, and each body's walk through one ("in": towards it until `end`; "out": out of the far one). */
+  readonly gates: StrangePortals;
+  private readonly walks = new Map<number, { phase: "in" | "out"; yaw: number; end: number; k: number }>();
   private readonly state: { elapsed: number; items: ItemsState["items"]; bags: ItemsState["bags"]; crates: ItemsState["crates"] } = { elapsed: 0, items: [], bags: [], crates: [] };
 
   constructor(o: MatchSceneOptions) {
@@ -126,6 +137,7 @@ export class MatchScene {
     this.glyphs.onCast = (k, x, _y, z, sc, d) => o.sound?.glyph(k, hear(x, z, GLYPH_RANGE), sc, d);
     this.glyphs.onBurst = (x, _y, z) => o.sound?.glyphSpark(hear(x, z, 40));
     this.abl = new AbilityFx(this.glyphs);
+    this.gates = new StrangePortals(o.tier, this.group);
     this.dust = new DustSnap(o.tier);
     // v8 (B6): the orbit's absorption pose, once the scoop is done (standing still only: a running body keeps its
     // stride); the fire skin through the suit's cracks.
@@ -252,24 +264,49 @@ export class MatchScene {
           break;
         }
         case "portal": {
-          // v10 (row 15): a Glyph Portal: a standing Celestial ring before the body and another on the ground where it
-          // opens; through, the far ring flares; gone (out meanwhile), nothing more.
+          // v11 (the owner: "Doctor Strange's portal ... the inside of the portal looks kind of dark showing the place
+          // that the person is moving to and the operator walks into the portal (make it like a scene play) and once
+          // the portal closes it closes gradually shrinking"): a sling-ring gate (strangePortal.ts) stands a step in
+          // front; yours shows the far end inside. Its last WALK_IN s the body walks into it and is gone; through, it
+          // steps out of a gate at the far end; each gate shrinks shut after. A small Celestial ring still marks the
+          // ground where it comes out.
           const c = m.get(e.id);
           if (!c) break;
+          const i = c.index;
           if (e.at >= 0) {
-            const life = Math.max(0.4, e.at - m.elapsed) + 0.5;
-            if (near(c.x, c.z, GLYPH_RANGE) > 0) {
-              this.glyphs.cast(2, c.x + Math.sin(c.heading) * 1.1, c.h + 1.2, c.z + Math.cos(c.heading) * 1.1, { stand: c.heading, scale: 1.7, life });
+            const yaw = c.heading;
+            const gx = c.x + Math.sin(yaw) * GATE_AHEAD;
+            const gz = c.z + Math.cos(yaw) * GATE_AHEAD;
+            if (near(c.x, c.z, GLYPH_RANGE) > 0 || c === me) {
+              this.gates.open(`${i}:in`, gx, this.groundY(gx, gz, c.h), gz, yaw, c === me ? { x: e.x, y: this.groundY(e.x, e.z, e.h), z: e.z } : null);
               this.o.sound?.useItem("glyph-portal");
             }
-            if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(2, e.x, this.groundY(e.x, e.z, e.h), e.z, { scale: 0.7, life: life + 1 });
+            this.walks.set(i, { phase: "in", yaw, end: e.at, k: 0 });
+            if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.cast(2, e.x, this.groundY(e.x, e.z, e.h), e.z, { scale: 0.7, life: Math.max(0.4, e.at - m.elapsed) + 1.5 });
             if (c === me) this.o.hud.pushFeed(t("The portal is opening"), "safe");
           } else if (e.at === -1) {
-            if (near(e.x, e.z, GLYPH_RANGE) > 0) this.glyphs.burst(e.x, this.groundY(e.x, e.z, e.h) + 1, e.z, 2);
+            const w = this.walks.get(i);
+            const yaw = w?.yaw ?? c.heading;
+            this.gates.close(`${i}:in`);
+            this.o.crowd.setHidden(i, false);
+            // Out of a gate a step behind where it lands, walking on.
+            const bx = e.x - Math.sin(yaw) * GATE_OUT;
+            const bz = e.z - Math.cos(yaw) * GATE_OUT;
+            if (near(e.x, e.z, GLYPH_RANGE) > 0 || c === me) {
+              this.gates.open(`${i}:out`, bx, this.groundY(bx, bz, e.h), bz, yaw, null);
+              this.glyphs.burst(bx, this.groundY(bx, bz, e.h) + 1.1, bz, 2);
+            }
+            this.walks.set(i, { phase: "out", yaw, end: 0, k: 0 });
             if (c === me) {
               this.prints.wipe();
               this.o.sound?.crack(true);
             }
+          } else {
+            // Called off (out, or seated, meanwhile).
+            this.gates.close(`${i}:in`);
+            this.walks.delete(i);
+            this.o.crowd.setVisual(i, null);
+            if (c.status === "alive") this.o.crowd.setHidden(i, false);
           }
           break;
         }
@@ -372,6 +409,8 @@ export class MatchScene {
     const alive = me.status === "alive";
 
     // ── The world ──
+    this.portalWalks(dt, m);
+    this.gates.update(dt);
     this.wall.set(zone ? zone.now : null);
     this.wall.update(dt);
     this.state.elapsed = m.elapsed;
@@ -546,7 +585,45 @@ export class MatchScene {
     });
   }
 
+  /** v11: where your own walk through a gate is ("in" 0–1 towards it, "out" 0–1 out of the far one), for the camera. */
+  myWalk(): { phase: "in" | "out"; yaw: number; u: number } | null {
+    const w = this.walks.get(this.o.me);
+    const m = this.lastMatch;
+    if (!w || !m) return null;
+    return { phase: w.phase, yaw: w.yaw, u: w.phase === "in" ? Math.max(0, Math.min(1, (m.elapsed - (w.end - WALK_IN)) / WALK_IN)) : w.k };
+  }
+
+  /** The bodies walking into their gates (and gone through the ring), and out of the far ones. */
+  private portalWalks(dt: number, m: Match): void {
+    for (const [i, w] of this.walks) {
+      const crowd = this.o.crowd;
+      if (w.phase === "in") {
+        const u = Math.max(0, Math.min(1, (m.elapsed - (w.end - WALK_IN)) / WALK_IN));
+        const off = u * (GATE_AHEAD + 0.45);
+        crowd.setVisual(i, { dx: Math.sin(w.yaw) * off, dz: Math.cos(w.yaw) * off, yaw: w.yaw, walk: u > 0 && u < 1 });
+        if (off > GATE_AHEAD + 0.15) crowd.setHidden(i, true);
+        // (Never through: the far end's event lost; let it go.)
+        if (m.elapsed > w.end + 1.5) {
+          crowd.setVisual(i, null);
+          crowd.setHidden(i, false);
+          this.gates.close(`${i}:in`);
+          this.walks.delete(i);
+        }
+      } else {
+        w.k = Math.min(1, w.k + dt / WALK_OUT);
+        const off = -GATE_OUT * (1 - w.k);
+        crowd.setVisual(i, w.k < 1 ? { dx: Math.sin(w.yaw) * off, dz: Math.cos(w.yaw) * off, yaw: w.yaw, walk: true } : null);
+        if (w.k >= 1) {
+          this.gates.close(`${i}:out`);
+          this.walks.delete(i);
+        }
+      }
+    }
+  }
+
   dispose(): void {
+    this.gates.dispose();
+    for (const i of this.walks.keys()) this.o.crowd.setVisual(i, null);
     this.abl.dispose();
     this.veil?.dispose();
     this.glyphs.dispose();

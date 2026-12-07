@@ -122,7 +122,7 @@ console.log("opens to a village you pick:");
   open(m, a, cairo);
   run(m, 0.1, ev);
   const o = ev.find((e) => e.type === "portal" && e.at >= 0) as Extract<MatchEvent, { type: "portal" }> | undefined;
-  check(!!o && it.portals[a.index] === 1 && Math.abs(o.at - m.elapsed - (PORTAL.open - 0.1)) < 0.05, "to Palmdelta (was Cairo): one off the counter, opening for 1.6 s");
+  check(!!o && it.portals[a.index] === 1 && Math.abs(o.at - m.elapsed - (PORTAL.open - 0.1)) < 0.05, `to Palmdelta (was Cairo): one off the counter, opening for ${PORTAL.open} s`);
   check(!!o && Math.hypot(o.x - regions[cairo].x, o.z - regions[cairo].z) <= PORTAL.ring[1] + 1 && m.reach.at(o.x, o.z), "its far end on open ground by Palmdelta");
   // Rooted and no firing while it opens.
   a.inX = 1;
@@ -137,7 +137,8 @@ console.log("opens to a village you pick:");
   open(m, a, cairo);
   run(m, 0.1, ev);
   check(ev.filter((e) => e.type === "portal" && e.at >= 0).length === 1 && it.portals[a.index] === 1, "a second press while one opens does nothing");
-  run(m, 1, ev);
+  // (v11: open PORTAL.open s, 2.4 since the Strange gate's walk-in; 0.9 of it gone above.)
+  run(m, PORTAL.open - 0.8, ev);
   const th = ev.find((e) => e.type === "portal" && e.at === -1) as Extract<MatchEvent, { type: "portal" }> | undefined;
   check(!!th && a.x === th.x && a.z === th.z && Math.hypot(a.x - regions[cairo].x, a.z - regions[cairo].z) < PORTAL.ring[1] + 1, "through: standing by Palmdelta");
   check(m.effect(a, "portal") === 0 && it.opening[a.index] < 0, "done: free to move and fire");

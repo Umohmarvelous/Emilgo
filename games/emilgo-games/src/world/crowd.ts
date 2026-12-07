@@ -60,6 +60,8 @@ export class Crowd {
   private hidden: boolean[] = [];
   /** Seated in a car: how far above the floor the body is drawn. */
   private seatLift: number[] = [];
+  /** v11 (the Glyph Portal's scene): a body drawn off its place (dx, dz), facing yaw, walking or not; null: as it is. */
+  private visual: ({ dx: number; dz: number; yaw: number; walk: boolean } | null)[] = [];
   private slowBy: number[] = [];
   private slowLeft: number[] = [];
   private n = 0;
@@ -117,6 +119,7 @@ export class Crowd {
     });
     this.hidden = new Array(this.n).fill(false);
     this.seatLift = new Array(this.n).fill(0);
+    this.visual = new Array(this.n).fill(null);
     this.packs = new Array(this.n).fill(false);
     this.slowBy = new Array(this.n).fill(1);
     this.slowLeft = new Array(this.n).fill(0);
@@ -178,6 +181,11 @@ export class Crowd {
       this.shadows.setMatrixAt(i, ZERO);
       this.shadows.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  /** v11: draw a body `dx, dz` off where it is, facing `yaw`, walking (its legs going) or standing; null: as it is. */
+  setVisual(i: number, v: { dx: number; dz: number; yaw: number; walk: boolean } | null): void {
+    this.visual[i] = v;
   }
 
   /** Raise or sink a body this far (a zombie rising out of the ground). */
@@ -364,11 +372,12 @@ export class Crowd {
       if (this.hidden[i]) continue;
 
       // Speed from actual travel (the referee's velocity can lag a frame).
-      const speed = Math.hypot(c.vx, c.vz);
+      const vis = this.visual[i];
+      const speed = vis ? (vis.walk ? 1.45 : 0) : Math.hypot(c.vx, c.vz);
       // Standing on its floor (a roof, the stairs, a gutter in the open worlds; 0 on the field).
       const floor = c.h ?? 0;
-      h.mesh.position.set(c.x, floor + (c.y ?? 0) + this.seatLift[i], c.z);
-      h.mesh.quaternion.setFromAxisAngle(UP, c.heading);
+      h.mesh.position.set(c.x + (vis?.dx ?? 0), floor + (c.y ?? 0) + this.seatLift[i], c.z + (vis?.dz ?? 0));
+      h.mesh.quaternion.setFromAxisAngle(UP, vis ? vis.yaw : c.heading);
       // A fall in slow motion runs on its own, slower clock (the zoom, the kill cam).
       let k = 1;
       if (this.slowLeft[i] > 0) {
@@ -383,10 +392,10 @@ export class Crowd {
       const stride = i === this.featured || h.detail === this.nearLevel || k !== 1 || (h.anim.dead >= 0 && h.anim.dead < FALL_TIME + 0.2) ? 1 : ANIM_STRIDE[this.tier];
       if (fresh || (this.frameNo + i) % stride === 0) {
         // Which way it moves against where it faces (the mocap's strafe and backpedal).
-        const mv = speed > 0.3 ? Math.atan2(c.vx, c.vz) - c.heading : 0;
+        const mv = speed > 0.3 && !vis ? Math.atan2(c.vx, c.vz) - c.heading : 0;
         // v6 max: the tactical sprint's pose: the body's own burst where it's known (yours, the referee's), else its pace.
         // v8 (B10): which way it travels (the run's bank into a turn).
-        if (speed > 0.3) h.anim.travel = Math.atan2(c.vx, c.vz);
+        if (speed > 0.3) h.anim.travel = vis ? vis.yaw : Math.atan2(c.vx, c.vz);
         h.anim.tacWant = c.sprinting && ((c as { tac?: number }).tac ?? 0) > 0 ? 1 : Math.max(0, Math.min(1, (speed - 9.3) / 0.8));
         h.update(this.animDt[i], speed, c.stance ?? 0, (c.y ?? 0) > 0.03 ? 1 : 0, c.slide > 0 ? 1 : 0, Math.atan2(Math.sin(mv), Math.cos(mv)));
         this.animDt[i] = 0;

@@ -171,6 +171,8 @@ export class FfaMode implements GameMode {
   over = false;
   private src: Source;
   private readonly ms: MatchScene;
+  /** v11: the camera's yaw before your walk through a portal (it goes back there after). */
+  private pcamYaw: number | null = null;
   private readonly view: FfaView;
   private readonly cars: VehicleView | null;
   private readonly gadgets: GadgetView;
@@ -1342,6 +1344,8 @@ export class FfaMode implements GameMode {
     h.crowd.update(kc ? dt * kc.k : dt, kc ? kc.people : m.contestants, cam);
     if (!kc) this.killCam?.record(dt, m, me.index, this.gunsView?.myAiming ?? false);
 
+    // v11: your walk through a Glyph Portal, as a scene: the camera swings round to watch you from the side.
+    if (!kc) this.portalCam(dt);
     // Who the camera follows: you; out for good, someone still in (your squad first); the killer in the kill cam.
     let target = me;
     if (kc) target = this.killCamFrame(kc);
@@ -1862,6 +1866,33 @@ export class FfaMode implements GameMode {
     ].filter(Boolean);
     this.kcCard = { who: by.name || t("A rival"), what: what.join(" · ") };
     kc.begin(m, by, me);
+  }
+
+  /**
+   * v11 (the owner: "the operator walks into the portal (make it like a scene play)"): while your Glyph Portal opens
+   * the camera swings round to a three-quarter view from the side (you, the gate and the far end inside it); you
+   * walk in; through, it comes out with you on the far side and eases back behind you.
+   */
+  private portalCam(dt: number): void {
+    const h = this.host;
+    const w = this.ms.myWalk();
+    if (!w) {
+      // The walk done: the last of the way back behind you (or you turn it yourself), then let go.
+      if (this.pcamYaw === null) return;
+      const d = Math.atan2(Math.sin(this.pcamYaw - h.rig.yaw), Math.cos(this.pcamYaw - h.rig.yaw));
+      if (Math.abs(d) < 0.03 || h.controls.looking) this.pcamYaw = null;
+      else h.rig.yaw += d * (1 - Math.exp(-dt * 4));
+      return;
+    }
+    this.pcamYaw ??= h.rig.yaw;
+    // (The rig's yaw looks along (−sin, −cos): behind a body facing `yaw` is yaw + π; a three-quarter view off its
+    // right shoulder, a radian round from there.)
+    // Out the far side: held there while you step out of the gate, then back behind you.
+    const want = w.phase === "in" || w.u < 0.75 ? w.yaw + Math.PI + 1.0 : this.pcamYaw;
+    const d = Math.atan2(Math.sin(want - h.rig.yaw), Math.cos(want - h.rig.yaw));
+    h.rig.yaw += d * (1 - Math.exp(-dt * (w.phase === "in" ? 3.2 : 4)));
+    h.rig.pitch += (0.1 - h.rig.pitch) * (1 - Math.exp(-dt * 3));
+    h.rig.adsWant = 0;
   }
 
   /** A kill cam frame: the screen given over to it, the lens behind the killer, turned towards you. */

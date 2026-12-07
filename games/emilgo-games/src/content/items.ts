@@ -79,7 +79,8 @@ export const WARD_SLOT = 15;
  * safe circle on the full map; a Celestial circle opens at your feet and another there; `open` seconds later (rooted,
  * no firing) you step through and come out within `ring` m of the region's middle. Hurt while it opens: it holds.
  */
-export const PORTAL = { open: 1.6, max: 3, ring: [8, 26] as const } as const;
+// v11: open 2.4 s (was 1.6): the gate opens, and the body walks into it (world/matchScene.ts).
+export const PORTAL = { open: 2.4, max: 3, ring: [8, 26] as const } as const;
 /** The backpack action that means "open a Glyph Portal"; the region (its index + 1) rides in the action's bits 14–20. */
 export const PORTAL_SLOT = 14;
 /** The pack action word for a portal to region `r` (counter: the press's own count). */
