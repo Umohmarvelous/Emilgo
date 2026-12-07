@@ -251,6 +251,8 @@ function tick(now: number) {
   } else if (set === "warrior") {
     people.forEach((p, i) => {
       const w = WARRIOR[q.get("styles") || q.get("tones") || q.get("ways") ? 0 : wOnly >= 0 ? wOnly : i];
+      // &grade=0.4: running up a slope (< 0 down it), v11 row 11
+      if (q.get("grade")) p.grade = Number(q.get("grade"));
       p.update(dt, w[0], w[1], w[2]);
     });
   } else for (const p of people) p.update(dt, speed, stance);

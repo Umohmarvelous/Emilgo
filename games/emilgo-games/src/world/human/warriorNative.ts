@@ -45,6 +45,9 @@ const _q = new Quaternion();
 const _q2 = new Quaternion();
 const _qp = new Quaternion();
 const _v = new Vector3();
+const _qm = new Quaternion();
+/** The slope's lean, shared down the back, and given back at the neck and head (eyes level). */
+const LEAN_SHARE: [BoneName, number][] = [["spine", 0.55], ["chest", 0.45], ["neck", -0.4], ["head", -0.45]];
 const _v2 = new Vector3();
 const _v3 = new Vector3();
 const _m = new Matrix4();
@@ -550,8 +553,32 @@ export class WarriorNativeRig {
 
     // The game's pose on his joints, region by region.
     if (this.gameW[0] > 0.002 || this.gameW[1] > 0.002 || this.gameW[2] > 0.002) this.blendGame(game);
+    this.leanInto(this.lean * (1 - this.gameW[1]));
     this.finishPose(air, hideHead, false);
     hold?.();
+  }
+
+  /** v11 row 11: the slope's lean (radians, forward > 0; Human.slopeLean), on top of his clip. */
+  lean = 0;
+
+  /**
+   * Lean the body forward (or back) from the waist by `angle`, about the body's own side-to-side axis (mesh space,
+   * whatever way the clip turns his hips): the spine and chest share it, the neck and head turn back to keep the eyes
+   * level.
+   */
+  private leanInto(angle: number): void {
+    if (Math.abs(angle) < 1e-3) return;
+    this.mesh.updateWorldMatrix(true, false);
+    this.mesh.getWorldQuaternion(_qm).invert();
+    for (const [name, f] of LEAN_SHARE) {
+      const b = this.bone(name);
+      if (!b.parent) continue;
+      b.parent.updateWorldMatrix(true, false);
+      // the parent's turn in mesh space, P: local' = P⁻¹ · R · P · local
+      b.parent.getWorldQuaternion(_qp).premultiply(_qm);
+      _q.setFromAxisAngle(_v.set(1, 0, 0), angle * f).multiply(_qp);
+      b.quaternion.premultiply(_q.premultiply(_q2.copy(_qp).invert()));
+    }
   }
 
   /** Each joint the game's turn from rest (in mesh space), slerped in by its region's weight; the hips' move too. */

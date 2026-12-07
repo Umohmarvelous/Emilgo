@@ -402,6 +402,8 @@ export class Human {
   private readonly local: Matrix4[] = Array.from({ length: BONES.length }, () => new Matrix4());
   /** Off the ground on purpose (the referee says it is jumping). */
   private airborne = false;
+  /** v11 row 11: the slope it's running on, rise over run along its path (uphill > 0; crowd.ts measures it). */
+  grade = 0;
   /** Casting a real shadow (crowd.ts / the lobby decide who). */
   private shadow = false;
   /** At the High level the shadow comes from a Low stand-in that only the sun's shadow camera sees. */
@@ -1019,6 +1021,7 @@ export class Human {
       // The game's pose on its hidden skeleton, then his own rig (his clips, that pose where he has none, the gun).
       stepGait(a, a.sitWant > 0 ? 0 : speed, dt);
       computePose(a, this.pose);
+      this.native.lean = this.slopeLean(a, speed, dt);
       this.apply();
       this.native.update(dt, a, speed, air, this.headHidden, this.gamePose(), () => {
         if (this.hold && a.dead < 0 && !danceReady(a.emote)) applyHold(this, this.hold);
@@ -1029,12 +1032,34 @@ export class Human {
     // Seated, the legs don't walk however fast the car goes.
     stepGait(a, a.sitWant > 0 ? 0 : speed, dt);
     computePose(a, this.pose);
+    this.slopeLean(a, speed, dt);
     this.apply();
     // A gun in the hands (v4): the arms round it, after the pose (never while down or falling).
     // (v6 max, 3.9: a mocap dance has the arms: the gun's grip lets go while it lasts.)
     if (this.hold && a.dead < 0 && !(this.op && danceReady(a.emote))) applyHold(this, this.hold);
     this.restedAt = a.dead > REST_AT ? this.level : -1;
   }
+
+  /**
+   * v11 row 11 (the owner: uphill / downhill run poses), as shooters do it: up a slope the body leans into it from
+   * the waist (about half the slope's angle, the head kept level to see ahead); down one it sits back a little,
+   * braking. Only on foot and on the move (not in the air, down, seated, sliding, swimming or in a clip). Posed on the
+   * game's skeleton; the lean (radians, forward > 0) is returned for a body on its own rig (warriorNative.ts).
+   */
+  private slopeLean(a: AnimState, speed: number, dt: number): number {
+    const on = a.dead < 0 && !a.clip && !a.emote && !a.action ? Math.min(1, Math.max(0, (speed - 0.4) / 1.6)) * (1 - a.air) * (1 - a.sit) * (1 - a.slide) * (1 - a.swim) : 0;
+    this.leanS += (on * Math.atan(Math.max(-0.7, Math.min(0.7, this.grade))) - this.leanS) * (1 - Math.exp(-dt * 6));
+    const ang = this.leanS;
+    if (Math.abs(ang) < 1e-3) return 0;
+    const lean = ang > 0 ? 0.55 * ang : 0.32 * ang;
+    const P = this.pose;
+    P.add("spine", lean * 0.55, 0, 0);
+    P.add("chest", lean * 0.45, 0, 0);
+    P.add("neck", -lean * 0.4, 0, 0);
+    P.add("head", -lean * 0.45, 0, 0);
+    return lean;
+  }
+  private leanS = 0;
 
   private readonly gq = BONES.map(() => new Quaternion());
   private readonly gHips = new Vector3();

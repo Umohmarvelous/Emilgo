@@ -60,6 +60,8 @@ export class Crowd {
   private hidden: boolean[] = [];
   /** Seated in a car: how far above the floor the body is drawn. */
   private seatLift: number[] = [];
+  /** Each body's last ground (x, floor height, z) and the slope it's running on (rise over run along its path). */
+  private slope: { x: number; h: number; z: number; g: number }[] = [];
   /** v11 (the Glyph Portal's scene): a body drawn off its place (dx, dz), facing yaw, walking or not; null: as it is. */
   private visual: ({ dx: number; dz: number; yaw: number; walk: boolean } | null)[] = [];
   private slowBy: number[] = [];
@@ -119,6 +121,7 @@ export class Crowd {
     });
     this.hidden = new Array(this.n).fill(false);
     this.seatLift = new Array(this.n).fill(0);
+    this.slope = Array.from({ length: this.n }, () => ({ x: Number.NaN, h: 0, z: 0, g: 0 }));
     this.visual = new Array(this.n).fill(null);
     this.packs = new Array(this.n).fill(false);
     this.slowBy = new Array(this.n).fill(1);
@@ -378,6 +381,26 @@ export class Crowd {
       const floor = c.h ?? 0;
       h.mesh.position.set(c.x + (vis?.dx ?? 0), floor + (c.y ?? 0) + this.seatLift[i], c.z + (vis?.dz ?? 0));
       h.mesh.quaternion.setFromAxisAngle(UP, vis ? vis.yaw : c.heading);
+      // v11 row 11: the slope under its feet along the way it's going (uphill > 0), for the run's lean. On the ground
+      // only, from its floor's height (the hills in the open worlds); a jump, a ride or a jump in place reads none.
+      const sl = this.slope[i];
+      if (sl) {
+        const d = Math.hypot(c.x - sl.x, c.z - sl.z);
+        const onGround = (c.y ?? 0) < 0.03 && !vis;
+        if (!(d < 3) || !onGround) {
+          sl.x = c.x;
+          sl.z = c.z;
+          sl.h = floor;
+          sl.g *= Math.exp(-dt * 6);
+        } else if (d > 0.25) {
+          const g = Math.max(-1, Math.min(1, (floor - sl.h) / d));
+          sl.g += (g - sl.g) * Math.min(1, d / 1.2);
+          sl.x = c.x;
+          sl.z = c.z;
+          sl.h = floor;
+        } else if (speed < 0.3) sl.g *= Math.exp(-dt * 4);
+        h.grade = sl.g;
+      }
       // A fall in slow motion runs on its own, slower clock (the zoom, the kill cam).
       let k = 1;
       if (this.slowLeft[i] > 0) {
