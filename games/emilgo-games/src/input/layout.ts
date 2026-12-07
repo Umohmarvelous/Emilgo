@@ -142,10 +142,16 @@ const NO_INS: Ins = { l: 0, r: 0, t: 0, b: 0 };
 const STICK = 120;
 
 /** The scale of the controls on a w × h game area. */
+// 7 Dec 2026 (the owner: "Reduce the size of all the control button in the game screen on mobile phones and pushes
+// them more further from the center to the edges"): on a phone (shorter side under 500 px) everything is 0.84 of
+// what it was (and the clusters, measured in the same units, sit that much tighter into their corners).
 export function ctlScale(w: number, h: number): number {
   const k = h > w ? Math.min(w / 390, h / 844) : Math.min(w / 844, h / 390);
-  return Math.min(1.3, Math.max(0.82, k));
+  const phone = Math.min(w, h) < 500 ? 0.84 : 1;
+  return Math.min(1.3, Math.max(0.7, Math.max(0.82, k) * phone));
 }
+/** 7 Dec 2026: the item bar's tiles against the other controls (smaller, side by side, CODM's skill row). */
+const BAR_K = 0.82;
 
 /** Where the HUD draws its own parts (estimated, for a screen not up yet): the controls keep clear of them. */
 function hudBoxes(w: number, h: number, ins: Ins): Box[] {
@@ -182,23 +188,31 @@ function layoutPx(
   const out = {} as Record<CtlId, Px>;
   const at = (id: CtlId, x: number, y: number) => (out[id] = { x, y, s: k });
   // The item bar over the health bar (a slot keeps its place when empty), the radio after it (in a car).
-  const tile = TILE * k;
-  const step = (TILE + 8) * k;
+  // 7 Dec 2026 (the owner: "smaller and more close together and also stay on the screen even when it not
+  // activated just like CODM ... the last two buttons at the edge is slightly curve[d] diagonally"): the tiles at
+  // BAR_K, 3 px apart, the two at the ends raised a little and turned in (styles.css), an arc like CODM's.
+  const tile = TILE * k * BAR_K;
+  const step = tile + 3 * k;
   const barY = hpTop - 6 - tile / 2;
-  const barTop = barY - tile / 2;
-  BAR.forEach((id, i) => at(id, w / 2 + (i - (BAR.length - 1) / 2) * step, barY));
+  const barTop = barY - tile / 2 - 5 * k;
+  BAR.forEach((id, i) => {
+    const end = i === 0 || i === BAR.length - 1;
+    at(id, w / 2 + (i - (BAR.length - 1) / 2) * step + (i === 0 ? -2 : i === BAR.length - 1 ? 2 : 0) * k, barY - (end ? 5 * k : 0));
+    out[id].s = k * BAR_K;
+  });
   at("radio", w / 2 + ((BAR.length + 1) / 2) * step, barY);
+  out.radio.s = k * BAR_K;
   const barRight = w / 2 + ((BAR.length - 1) / 2) * step + tile / 2;
   // The move stick in the bottom-left corner (upright: above the item bar), sprint above it, the left FIRE beside.
-  const sx = ins.l + 14 + STICK / 2;
-  const sy = portrait ? barTop - 14 - STICK / 2 : h - ins.b - 10 - STICK / 2;
+  const sx = ins.l + 8 + STICK / 2;
+  const sy = portrait ? barTop - 14 - STICK / 2 : h - ins.b - 6 - STICK / 2;
   at("move", sx, sy);
   out.move.s = 1;
   at("sprint", sx, sy - STICK / 2 - 12 - 25 * k);
   at("fireL", sx + 100 * k, sy - 95 * k);
   // The right-hand cluster, from the corner (upright: from above the item bar).
-  const X = w - ins.r - 10;
-  const Y = portrait ? barTop - 10 : h - ins.b - 8;
+  const X = w - ins.r - 4;
+  const Y = portrait ? barTop - 10 : h - ins.b - 4;
   const R = (id: CtlId, dx: number, dy: number) => at(id, X - dx * k, Y - dy * k);
   R("crouch", 32, 34);
   R("jump", 32, 102);
@@ -325,7 +339,7 @@ type Saved = { v?: number; land?: Partial<Record<CtlId, CtlSpot>>; port?: Partia
  * v11 (P4): the layout's version. A player's spots saved before it are dropped once (the owner had every control
  * rearranged: spots kept from the old layout would sit on the new one); which controls show is kept.
  */
-const LAYOUT_V = 11;
+const LAYOUT_V = 12;
 
 function parse(json: string): Saved {
   try {

@@ -1669,6 +1669,9 @@ export class Game {
         this.scene.environment = this.skyEnvTex;
         this.scene.environmentIntensity = this.spec.max ? 0.55 : 0.4;
       }
+      // 7 Dec 2026: the day sky's reflections fade with the live night.
+      const nk = this.naija?.w?.nightK ?? 0;
+      this.scene.environmentIntensity = (this.spec.max ? 0.55 : 0.4) * (1 - 0.8 * nk);
       return;
     }
     if (!on) {
@@ -2800,13 +2803,15 @@ export class Game {
     const tier = this.spec.tier;
     const id = map.startsWith("max-world") ? "max-world" : "naija-world";
     // v10 (row 7): Settings → Dark is the Africa world at night (its own sky, moonlight, no shadows).
-    const night = id === "max-world" && this.settings.lightMode === "dark";
+    // 7 Dec 2026: the Africa world is built by day whatever the setting; its night is laid over it live (the match
+    // switches it: OpenWorld.setNight), so changing the setting never rebuilds it.
+    const night = false;
     if (this.naija && this.naija.tier === tier && this.naija.id === id && (this.naija.night ?? false) === night) return this.naija.p;
     if (this.naija?.w && !this.gm) this.naija.w.dispose();
     const slot: { tier: Tier; id: string; night: boolean; p: Promise<OpenWorld>; w: OpenWorld | null } = { tier, id, night, p: Promise.resolve(null as unknown as OpenWorld), w: null };
     slot.p = this.loadV3().then((v) => v.buildOpenWorldIdle(id === "max-world" ? v.buildMaxWorld() : v.buildNaijaWorld(), this.spec, { night, onStep: this.buildSteps(id) }, id === "max-world" ? 16 : 8)).then((w) => {
       // Low has no grade pass: the look reaches the lights instead.
-      if (tier === 0) gradeLights(w.group, id === "max-world" ? (night ? LOOKS.africaNight : LOOKS.africa) : LOOKS.naija);
+      if (tier === 0) gradeLights(w.group, id === "max-world" ? LOOKS.africa : LOOKS.naija);
       slot.w = w;
       return w;
     }).then(async (w) => {
@@ -3374,6 +3379,7 @@ export class Game {
     // The brief's 65° is a landscape lens; a portrait phone needs a wider one
     // to see the street (horizontal view kept near the landscape one).
     this.rig.baseFov = w / h < 0.7 ? 82 : w / h < 1 ? 74 : 65;
+    this.rig.upright = w / h < 0.7 ? 1 : w / h < 1 ? 0.6 : 0;
     this.camera.updateProjectionMatrix();
     if (this.stage) this.stage.aspect = w / h;
     if (this.world) this.sizeParticles();

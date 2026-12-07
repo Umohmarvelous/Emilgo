@@ -197,21 +197,21 @@ export class PlayHud {
     this.wardBtn.dataset.ui = "1";
     this.wardBtn.dataset.ctl = "ward";
     this.wardBtn.setAttribute("aria-label", "Glyph Shield");
-    this.wardBtn.hidden = true;
+    this.wardBtn.classList.add("empty");
     // Pressed: raised at once (no menu), as the owner asked.
     this.wardBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      this.onUse(WARD_SLOT);
+      if (this.lastWards > 0) this.onUse(WARD_SLOT);
     });
     this.portalBtn.innerHTML = hudIcon("portal", 32);
     this.portalBtn.append(this.portalCount);
     this.portalBtn.dataset.ui = "1";
     this.portalBtn.dataset.ctl = "portal";
     this.portalBtn.setAttribute("aria-label", "Glyph Portal");
-    this.portalBtn.hidden = true;
+    this.portalBtn.classList.add("empty");
     this.portalBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      this.onPortal();
+      if (this.lastPortals > 0) this.onPortal();
     });
     this.ribbon.innerHTML = `<i class="haz"></i><div class="rb"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 2 1 21h22z" fill="#ffd23a"/><path d="M12 8v6" stroke="#1a0a06" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.4" fill="#1a0a06"/></svg><div><b>${t("RETURN TO THE COMBAT AREA")}</b></div></div><i class="haz r"></i>`;
     this.ribbon.querySelector(".rb > div")!.append(this.ribbonCode);
@@ -224,7 +224,7 @@ export class PlayHud {
       b.dataset.ui = "1";
       b.dataset.ctl = i === 0 ? "quick1" : "quick2";
       b.setAttribute("aria-label", i === 0 ? "Quick heal" : "Quick boost");
-      b.hidden = true;
+      b.classList.add("empty");
       b.innerHTML = hudIcon(i === 0 ? "medkit" : "boost", 30);
       b.append(this.quickCount[i]);
       b.addEventListener("pointerdown", (e) => {
@@ -301,11 +301,11 @@ export class PlayHud {
       return;
     }
     if (slot === WARD_SLOT) {
-      if (!drop && !this.wardBtn.hidden) this.onUse(WARD_SLOT);
+      if (!drop && this.lastWards > 0) this.onUse(WARD_SLOT);
       return;
     }
     if (slot === PORTAL_SLOT) {
-      if (!drop && !this.portalBtn.hidden) this.onPortal();
+      if (!drop && this.lastPortals > 0) this.onPortal();
       return;
     }
     if (slot < 0 || slot >= this.pack.length || !this.pack[slot]) return;
@@ -444,7 +444,7 @@ export class PlayHud {
     const w = s.wards ?? 0;
     if (w !== this.lastWards) {
       this.lastWards = w;
-      this.wardBtn.hidden = w <= 0;
+      this.wardBtn.classList.toggle("empty", w <= 0);
       this.wardCount.textContent = w > 1 ? String(w) : "";
       this.wardCount.hidden = w <= 1;
     }
@@ -452,7 +452,7 @@ export class PlayHud {
     const pn = s.portals ?? 0;
     if (pn !== this.lastPortals) {
       this.lastPortals = pn;
-      this.portalBtn.hidden = pn <= 0;
+      this.portalBtn.classList.toggle("empty", pn <= 0);
       this.portalCount.textContent = pn > 1 ? String(pn) : "";
       this.portalCount.hidden = pn <= 1;
     }
@@ -480,7 +480,7 @@ export class PlayHud {
           }
         });
         this.quickSlot[q] = first;
-        this.quickBtns[q].hidden = first < 0;
+        this.quickBtns[q].classList.toggle("empty", first < 0);
         this.quickCount[q].textContent = count > 1 ? String(count) : "";
         if (first >= 0) {
           const ic = kind === "exposure" ? "flask" : q === 0 ? "medkit" : "boost";

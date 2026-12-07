@@ -82,6 +82,13 @@ export class CameraRig {
   lift = 0;
   /** Set from the screen's shape: wider on tall portrait phones. */
   baseFov = 65;
+  /**
+   * 7 Dec 2026 (the owner: "The target icon that stays fixed on the screen is directly behind the operator's head on
+   * portrait mode"): held upright the view is too narrow for the shoulder offset to clear the head, so the camera
+   * rises (and the shoulder widens) by this much (0 wide … 1 a tall phone): the body sits lower, the crosshair in
+   * the open above its head.
+   */
+  upright = 0;
   colliders: Collider[] = [];
   /** Open worlds: the boxes near a point (a grid lookup), instead of walking every collider. */
   near: ((x: number, z: number, r: number) => readonly Collider[]) | null = null;
@@ -414,8 +421,9 @@ export class CameraRig {
     this.centreK += (this.centre - this.centreK) * (1 - Math.exp(-dt * 5));
     // v11: down the sights a little further right and up, so the African Warrior's tall feathered headdress clears
     // the crosshair (it filled part of the view left of it).
-    const sh = SHOULDER * (1 - this.centreK) + 0.24 * this.adsK;
-    this.wantPos.set(this.pivot.x - d.x * dist + rx * sh, Math.max(this.floor + 0.25, this.pivot.y - d.y * dist + 0.1 * this.adsK), this.pivot.z - d.z * dist + rz * sh);
+    const up = this.upright * (1 - 0.6 * this.adsK);
+    const sh = SHOULDER * (1 - this.centreK) * (1 + 0.5 * up) + 0.24 * this.adsK;
+    this.wantPos.set(this.pivot.x - d.x * dist + rx * sh, Math.max(this.floor + 0.25, this.pivot.y - d.y * dist + 0.1 * this.adsK + 0.62 * up), this.pivot.z - d.z * dist + rz * sh);
     // v9 (row 17): never under a hill behind you.
     if (this.ground) this.wantPos.y = Math.max(this.wantPos.y, this.ground(this.wantPos.x, this.wantPos.z) + 0.35);
     // Aim straight ahead from the shoulder, so the player sits left of centre.

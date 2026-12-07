@@ -105,6 +105,14 @@ export interface OpenWorld {
   setDim(k: number): void;
   /** The Harmattan (Phase 6): 0 clear … 1 a sandstorm (dusty haze, `see` metres of view). */
   setDust(k: number, see: number): void;
+  /**
+   * 7 Dec 2026 (the owner: "When i switch to dark or light mode it should immediately start switching the entire game
+   * accordingly even when i am currently in a game ... the sky switching to have a cool transition"): the Africa
+   * world's day and night are one world now, crossfaded live: `to` 1 night, 0 day, over `secs` (0: at once).
+   */
+  setNight(to: number, secs?: number): void;
+  /** 0 day … 1 night, as shown now (mid-transition in between). */
+  readonly nightK: number;
   /** v10 (row 15): the night's thunder: a strike `dist` metres off has just been heard (the Africa world's night only). */
   onThunder: ((dist: number) => void) | null;
   /** What's drawn now (for the dev page and the perf gate). */
@@ -1276,7 +1284,10 @@ function freeWhenUploaded(group: Group): void {
 function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: WorldLibrary | null): Generator<void, OpenWorld> {
   const night = !!opts.night;
   // v10 (row 7): the Africa world's night (Settings → Dark): its own night sky, moonlight, and no shadows anywhere.
+  // 7 Dec 2026: the Africa world is always built by day now, its night laid over it live (setNight below), so the
+  // setting switches mid-match. (A night-built world, africaNight, remains for anything still asking for one.)
   const africaNight = night && !!L.props?.length;
+  const africaLive = !night && !!L.props?.length;
   if (africaNight) spec = { ...spec, shadows: false };
   const view = VIEW[spec.tier];
   const group = new Group();
@@ -1307,6 +1318,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     spec.fancy,
   );
   group.add(sky.group);
+  let photoSphere: Mesh | null = null;
   if (photo) {
     // The photo sky: a sphere round the camera (inside the far plane, unfogged), in place of the drawn dome.
     for (const c of sky.group.children) c.visible = false;
@@ -1314,21 +1326,32 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     const sg = new SphereGeometry(view * 0.94, 32, 16);
     sg.scale(-1, 1, 1);
     const sphere = new Mesh(sg, sm);
+    photoSphere = sphere;
     sphere.renderOrder = -10;
     sphere.frustumCulled = false;
     sky.group.add(sphere);
   }
   // v10 (row 15): the night's far-off storm (its bolt, the sky's flash, the land lit a moment, the thunder later).
-  const lightning = africaNight ? new Lightning(view) : null;
+  const lightning = africaNight || africaLive ? new Lightning(view) : null;
   if (lightning && import.meta.env.DEV) (window as unknown as { __lightning: Lightning }).__lightning = lightning;
   if (africaNight) {
     for (const c of sky.group.children) c.visible = false;
     sky.group.add(nightSky(view * 0.94, uTime, spec.tier > 0, lightning!.flash));
     group.add(lightning!.mesh);
   }
+  // 7 Dec 2026: the live night's sky, under the day's (which fades off it); hidden by day.
+  const nightDome = africaLive ? nightSky(view * 0.94, uTime, spec.tier > 0, lightning!.flash) : null;
+  if (nightDome) {
+    nightDome.renderOrder = -11;
+    nightDome.visible = false;
+    sky.group.add(nightDome);
+    lightning!.mesh.visible = false;
+    group.add(lightning!.mesh);
+  }
   // v11 (row 9): the night's fireflies over the grass round you (Medium and up).
-  const flies = africaNight && spec.tier >= 1 ? new Fireflies(spec.tier, uTime, (x, z) => ({ h: L.terrain?.at(x, z) ?? 0, ok: L.groundAt(x, z) === "grass" && (L.terrain?.at(x, z) ?? 0) > 0.3 })) : null;
+  const flies = (africaNight || africaLive) && spec.tier >= 1 ? new Fireflies(spec.tier, uTime, (x, z) => ({ h: L.terrain?.at(x, z) ?? 0, ok: L.groundAt(x, z) === "grass" && (L.terrain?.at(x, z) ?? 0) > 0.3 })) : null;
   if (flies) group.add(flies.points);
+  if (flies && africaLive) flies.points.visible = false;
   const hemi = africaNight ? new HemisphereLight(0x3a4a78, 0x0e0d10, 1.05) : new HemisphereLight(photo ? (night ? 0x5a6a90 : 0xdfe8f2) : night ? 0x6a7ab0 : 0xf2e0c4, photo ? (night ? 0x202024 : 0x5a5650) : 0x6a5038, night ? 1.3 : 1.25);
   // (Africa at night: the moon, cool and soft; it casts no shadow.)
   const sun = africaNight ? new DirectionalLight(0xa8bcff, 0.85) : new DirectionalLight(photo ? (night ? 0xb8c8ff : 0xfff2e0) : 0xffd8a8, night ? 1.2 : 2.3);
@@ -1745,6 +1768,42 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
   const dustSky = new Color(0xc9a46a);
   const lit = { hemi: hemi.intensity, sun: sun.intensity };
   let hemiBase = hemi.intensity;
+  // 7 Dec 2026: the live night (Africa): the day as built, the night as africaNight builds it, crossfaded.
+  const day = { hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemi: hemi.intensity, sun: sun.intensity, sunColor: sun.color.clone(), sunDir: sunDir.clone(), haze: haze.clone() };
+  const dark = { hemiSky: new Color(0x3a4a78), hemiGround: new Color(0x0e0d10), hemi: 1.05, sun: 0.85, sunColor: new Color(0xa8bcff), sunDir: moonDir(new Vector3()), haze: new Color(0x0b0f19) };
+  let nightK = africaNight ? 1 : 0;
+  let nightTo = nightK;
+  let nightRate = 0;
+  const nightApply = () => {
+    if (!africaLive) return;
+    const k = nightK * nightK * (3 - 2 * nightK);
+    hemi.color.copy(day.hemiSky).lerp(dark.hemiSky, k);
+    hemi.groundColor.copy(day.hemiGround).lerp(dark.hemiGround, k);
+    sun.color.copy(day.sunColor).lerp(dark.sunColor, k);
+    sunDir.copy(day.sunDir).lerp(dark.sunDir, k).normalize();
+    haze.copy(day.haze).lerp(dark.haze, k);
+    lit.hemi = day.hemi + (dark.hemi - day.hemi) * k;
+    lit.sun = day.sun + (dark.sun - day.sun) * k;
+    hemi.intensity = lit.hemi * (1 - 0.82 * air.dim);
+    hemiBase = hemi.intensity;
+    sun.intensity = lit.sun * (1 - 0.95 * air.dim) * (1 - 0.6 * air.dust);
+    // the sky: the day's fades off the stars (the photo sphere drawn over the night dome)
+    if (photoSphere) {
+      const pm = photoSphere.material as MeshBasicMaterial;
+      if (!pm.transparent) {
+        pm.transparent = true;
+        pm.needsUpdate = true;
+      }
+      pm.opacity = 1 - k;
+      // dusk on the way: the day's sky darkens and warms before it goes
+      pm.color.setRGB(1 - 0.7 * k, 1 - 0.78 * k, 1 - 0.72 * k);
+      photoSphere.visible = k < 0.999;
+    } else for (const c of sky.group.children) if (c !== nightDome) c.visible = k < 0.5;
+    if (nightDome) nightDome.visible = k > 0.001;
+    if (flies) flies.points.visible = k > 0.6;
+    if (lightning) lightning.mesh.visible = k > 0.8;
+    mix();
+  };
   const air: { dim: number; dust: number; see: number } = { dim: 0, dust: 0, see: view };
   const fogNear = fog.near;
   const fogFar = fog.far;
@@ -1760,7 +1819,20 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
 
   return {
     layout: L,
-    night,
+    get night() {
+      return africaLive ? nightK > 0.5 : night;
+    },
+    get nightK() {
+      return africaLive ? nightK : night ? 1 : 0;
+    },
+    setNight(to, secs = 4) {
+      if (!africaLive) return;
+      nightTo = Math.max(0, Math.min(1, to));
+      if (secs <= 0) {
+        nightK = nightTo;
+        nightApply();
+      } else nightRate = 1 / secs;
+    },
     space,
     group,
     fog,
@@ -1785,14 +1857,18 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     pvs: { mean: sum / pvs.length, max, ms: pvsMs },
     update(dt, focus, cam) {
       uTime.value += dt;
+      if (nightK !== nightTo) {
+        nightK = nightTo > nightK ? Math.min(nightTo, nightK + dt * nightRate) : Math.max(nightTo, nightK - dt * nightRate);
+        nightApply();
+      }
       windStep(dt);
       sky.update(dt, cam);
-      if (lightning) {
+      if (lightning && (!africaLive || nightK > 0.8)) {
         lightning.update(dt, cam);
         hemi.intensity = hemiBase + lightning.light * 1.6;
       }
       grass?.update(cam, focus);
-      flies?.update(cam);
+      if (flies?.points.visible) flies.update(cam);
       props?.update(cam, focus);
       const here = cellIndex(cam.x, cam.z);
       const usePvs = cam.y < PVS_EYE;

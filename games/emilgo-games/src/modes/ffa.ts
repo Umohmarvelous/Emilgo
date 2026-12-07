@@ -25,7 +25,7 @@ import type { GadgetsModule } from "../game/modules/gadgets";
 import type { MeleeModule } from "../game/modules/melee";
 import type { HarmattanModule } from "../game/modules/harmattan";
 import type { VehiclesModule } from "../game/modules/vehicles";
-import { LOOKS } from "../graphics/grade";
+import { LOOKS, type GradeLook } from "../graphics/grade";
 import { MUTATOR_NAME } from "../game/weekly";
 import type { OpenWorld } from "../maps/open/build";
 import { matchWorldOf } from "../maps/open/matchWorld";
@@ -218,6 +218,11 @@ export class FfaMode implements GameMode {
   private inStorm = false;
   private sirenAt = -1;
   private readonly dimLook = { ...LOOKS.naija };
+  /** 7 Dec 2026: the light / dark setting the world was last told (−1 not yet), and the night shown (0 … 1). */
+  private nightWant = -1;
+  private nightShown = -1;
+  /** The Africa world's grade between its day and its night. */
+  private readonly nightLook = { ...LOOKS.africa, lift: [...LOOKS.africa.lift] as [number, number, number], gain: [...LOOKS.africa.gain] as [number, number, number] };
   /** The car you were in last frame (−1: none), and your radio's station. */
   private inCar = -1;
   private station: RadioId | null = null;
@@ -379,7 +384,7 @@ export class FfaMode implements GameMode {
     // v10 (row 15): the night's thunder, heard here.
     world.onThunder = (d) => h.sound.thunder(d);
     // v11 (row 9): the Africa night's crickets.
-    h.sound.nightBed(!!world.layout.props?.length && h.settings.lightMode === "dark");
+    // (the night bed: set with the live switch, in update)
     if (this.birds) h.scene.add(this.birds.group);
     h.scene.add(this.gadgets.group);
     this.modes6 = new ModesView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
@@ -1443,6 +1448,22 @@ export class FfaMode implements GameMode {
       }
     }
     this.cars?.setLights(this.dust > 0.3 || this.dimmed > 0.4);
+    // 7 Dec 2026: Settings → light / dark, live: the world crossfades (OpenWorld.setNight); the sky's clear colour and
+    // the night's sounds follow it.
+    {
+      const want = h.settings.lightMode === "dark" ? 1 : 0;
+      if (want !== this.nightWant) {
+        const first = this.nightWant < 0;
+        this.nightWant = want;
+        this.world.setNight(want, first ? 0 : 4);
+        h.sound.nightBed(!!this.world.layout.props?.length && want === 1);
+      }
+      const nk = this.world.nightK;
+      if (Math.abs(nk - this.nightShown) > 0.002) {
+        this.nightShown = nk;
+        h.renderer.setClearColor(this.world.clear);
+      }
+    }
     // Lights Out: the city as dark as the mode says.
     if (m.module("blackout") && Math.abs(this.modes6.dim - this.dimmed) > 0.01) {
       this.dimmed = this.modes6.dim;
@@ -1493,13 +1514,35 @@ export class FfaMode implements GameMode {
     h.controls.setLaden(live && !!m.module<TreasureModule>("treasure")?.laden(me.index));
 
     // Lights Out: the film look darkens with the city. (v11: the Africa world its own film grade, day and night.)
-    const base = this.world.layout.props?.length ? (this.world.night ? LOOKS.africaNight : LOOKS.africa) : LOOKS.naija;
+    const base = this.world.layout.props?.length ? this.africaLook(this.world.nightK) : LOOKS.naija;
     if (this.dimmed > 0.01) {
       Object.assign(this.dimLook, base);
       this.dimLook.exposure = base.exposure * (1 - 0.7 * this.dimmed);
       this.dimLook.saturation = base.saturation * (1 - 0.35 * this.dimmed);
       h.draw(this.dimLook);
     } else h.draw(base);
+  }
+
+  /** 7 Dec 2026: the Africa world's film look at night share k (0 day … 1 night). */
+  private africaLook(k: number): GradeLook {
+    if (k <= 0) return LOOKS.africa;
+    if (k >= 1) return LOOKS.africaNight;
+    const a = LOOKS.africa;
+    const b = LOOKS.africaNight;
+    const o = this.nightLook;
+    const l = (x: number, y: number) => x + (y - x) * k;
+    o.exposure = l(a.exposure, b.exposure);
+    o.temp = l(a.temp, b.temp);
+    o.tint = l(a.tint, b.tint);
+    o.contrast = l(a.contrast, b.contrast);
+    o.saturation = l(a.saturation, b.saturation);
+    o.vignette = l(a.vignette, b.vignette);
+    o.grain = l(a.grain, b.grain);
+    for (let i = 0; i < 3; i++) {
+      o.lift[i] = l(a.lift[i], b.lift[i]);
+      o.gain[i] = l(a.gain[i], b.gain[i]);
+    }
+    return o;
   }
 
   /** The places' sounds where the camera is, and the score's state: low health, the final circle, a fight, or exploring. */
