@@ -5,7 +5,8 @@
 // so serving costs no CPU the matches need.
 
 import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { extname, join, relative, sep } from "node:path";
 
 const TYPES: Record<string, string> = {
@@ -121,6 +122,53 @@ export function loadSite(dir: string): ((req: IncomingMessage, res: ServerRespon
     stream.on("error", () => res.destroy());
     res.on("close", () => stream.destroy());
     stream.pipe(res);
+    return true;
+  };
+}
+
+// v11 (the owner: "anytime i put in the fly link it opens the game, yes but then switches the url to cloudflare"):
+// an image built without the pages (SITE=0, for a slow uplink) used to send a page request on to SITE_URL with a 302,
+// so the address bar ended up on the Cloudflare site. Now the page is fetched from SITE_URL and sent from here, so the
+// browser stays on this server's address. The bytes pass through as they come (gzip/brotli kept, no decompression),
+// and a redirect from the site keeps its path but drops the site's host.
+const PASS = ["content-type", "content-length", "content-encoding", "cache-control", "etag", "last-modified", "content-range", "accept-ranges", "vary"];
+
+export function mirrorSite(base: string): (req: IncomingMessage, res: ServerResponse) => boolean {
+  const root = new URL(base);
+  const get = root.protocol === "https:" ? httpsRequest : httpRequest;
+  return (req, res) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    const headers: Record<string, string> = { host: root.host, "user-agent": "lootline-mirror" };
+    for (const h of ["accept", "accept-encoding", "range", "if-none-match", "if-modified-since"]) {
+      const v = req.headers[h];
+      if (typeof v === "string") headers[h] = v;
+    }
+    const up = get(
+      { protocol: root.protocol, hostname: root.hostname, port: root.port || undefined, method: req.method, path: req.url ?? "/", headers, timeout: 20000 },
+      (r) => {
+        const out: Record<string, string | string[]> = { ...SECURITY };
+        for (const h of PASS) {
+          const v = r.headers[h];
+          if (v !== undefined) out[h] = v;
+        }
+        const loc = r.headers.location;
+        if (loc) {
+          const u = new URL(loc, root);
+          out.location = u.host === root.host ? u.pathname + u.search + u.hash : u.href;
+        }
+        res.writeHead(r.statusCode ?? 502, out);
+        r.pipe(res);
+      },
+    );
+    up.on("timeout", () => up.destroy(new Error("timeout")));
+    up.on("error", () => {
+      if (!res.headersSent) res.writeHead(502, { "Cache-Control": "no-store" });
+      res.end();
+    });
+    req.on("close", () => {
+      if (!res.writableFinished) up.destroy();
+    });
+    up.end();
     return true;
   };
 }

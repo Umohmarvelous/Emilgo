@@ -74,7 +74,7 @@
 //   TICKET_SECRET         32+ chars; signs ownership tickets. Required when running several processes
 //
 //   SITE_DIR              a web build of the game to serve at / (site.ts). Unset = no pages, as on the docker-compose server
-//   SITE_URL              v11: with no pages here (an image built SITE=0), where a page asked for here is sent (302)
+//   SITE_URL              v11: with no pages here (an image built SITE=0), the site whose pages are sent from here
 
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -95,7 +95,7 @@ import { Leaderboard } from "./leaderboard";
 import { sharedFromEnv } from "./shared";
 import { Room } from "./room";
 import { matchXp } from "../../src/rank/xp";
-import { loadSite } from "./site";
+import { loadSite, mirrorSite } from "./site";
 import { rankOf } from "../../src/rank/ladder";
 import { BOOST_IDS, BOOST_SLOTS } from "../../src/shop/boosts";
 import { allowedLook, type WireLook } from "../../src/shop/catalog";
@@ -265,6 +265,7 @@ const reports: Report[] = [];
 
 const site = process.env.SITE_DIR ? loadSite(process.env.SITE_DIR) : null;
 if (process.env.SITE_DIR && !site) console.warn(`SITE_DIR ${process.env.SITE_DIR} has no index.html: serving no pages`);
+const mirror = !site && process.env.SITE_URL ? mirrorSite(process.env.SITE_URL) : null;
 
 const http = createServer((req, res) => {
   // v8 (B2): the shop, the billboards, the portal and its payments: here, or passed through to the commerce service.
@@ -341,12 +342,9 @@ const http = createServer((req, res) => {
     return;
   }
   if (site?.(req, res)) return;
-  // v11: an image built without the pages (SITE=0: the server alone, for a slow uplink) sends people to the site.
-  const away = !site && process.env.SITE_URL;
-  if (away && (req.method === "GET" || req.method === "HEAD")) {
-    res.writeHead(302, { Location: away.replace(/\/$/, "") + (req.url ?? "/"), "Cache-Control": "no-store" }).end();
-    return;
-  }
+  // v11: an image built without the pages (SITE=0: the server alone, for a slow uplink) sends the site's pages from
+  // here (mirrored from SITE_URL), so the address stays this server's.
+  if (mirror?.(req, res)) return;
   res.writeHead(404).end();
 });
 

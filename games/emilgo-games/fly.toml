@@ -36,7 +36,7 @@ primary_region = "lhr"
   TRUST_PROXY = "1"
   MAX_PER_IP = "32"
   SITE_DIR = "/app/site"
-  # v11: an image built SITE=0 has no pages: a page asked for here goes to the site.
+  # v11: an image built SITE=0 has no pages: they are mirrored from the site and sent from here (the address stays this one).
   SITE_URL = "https://milgogames.pages.dev"
   # The pages allowed to connect: this server's own pages, the game's site, the
   # test site, and the copy inside the EMILGO app (its WebView's base URL,
