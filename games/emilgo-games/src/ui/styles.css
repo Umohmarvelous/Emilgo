@@ -417,15 +417,11 @@ input { font: inherit; color: inherit; }
 .sheet.wide { width: min(760px, calc(calc(100 * var(--vw1)) - 2 * var(--gap))); left: 50%; transform: translateX(-50%); animation-name: fadein; }
 .sheet.right { left: auto; right: calc(var(--safe-r) + var(--gap)); }
 @media (orientation: portrait) {
-  .c-weapon { 
-    display: none;
-    }  
-
-
-  }
+  .c-weapon { display: none; }
   .sheet { top: auto; left: var(--gap); right: var(--gap); width: auto; height: calc(58 * var(--vh1)); animation-name: sheet-up; }
   .sheet.wide { height: auto; top: calc(var(--safe-t) + var(--gap)); left: var(--gap); right: var(--gap); transform: none; width: auto; }
   .sheet.right { right: var(--gap); }
+}
 
 .sheet-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .sheet-head .h { flex: 1; }
