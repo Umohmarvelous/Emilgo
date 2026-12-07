@@ -17,6 +17,7 @@
 
 import { el } from "./dom";
 import { t } from "./i18n";
+import { icon } from "./icons";
 
 export interface FieldKitState {
   /** The watch: its big number, the line under it, how much is left (0 … 1), urgent. */
@@ -71,16 +72,29 @@ export class FieldKit {
   private platesKey = "";
 
   constructor() {
+    // v11 (row 17, the owner: "re-work the profile hud at the top left"): one sci-fi plate, nothing loose beside it.
+    //   ┌[pic]┐ NAME                      ⌖ 3
+    //   │ ◆   │ ROOKIE I
+    //   └─────┘ ⏱ 1:57  ZONE CLOSING
+    //           ▮▮▮▮▮▮▯▯▯▯ (the zone's time left, in ten cells)
+    //           ARMOUR ▮▮▯▯▯▯ 30
     const head = el("div", "fk-pro-head");
-    head.append(this.nameEl, this.killsEl);
+    const kills = el("span", "fk-pro-kw");
+    kills.innerHTML = icon("target", "", 10);
+    kills.append(this.killsEl);
+    head.append(this.nameEl, kills);
     const zone = el("div", "fk-pro-z");
-    zone.append(this.big, this.line);
+    const zi = el("span", "fk-pro-zi");
+    zi.innerHTML = icon("timer", "", 10);
+    zone.append(zi, this.big, this.line);
     const main = el("div", "fk-pro-main");
-    main.append(head, this.rankEl, zone, this.arc);
-    this.arc.append(el("i"));
-    this.watch.append(this.av, main);
-    this.rig.append(this.plates, this.tag);
-    this.root.append(this.heatEl, this.hurtEl, this.flashEl, this.watch, this.rig);
+    main.append(head, this.rankEl, zone, this.arc, this.rig);
+    for (let k = 0; k < 10; k++) this.arc.append(el("i"));
+    const frame = el("div", "fk-pro-frame");
+    frame.append(this.av, el("i", "fk-pro-gem"));
+    this.watch.append(frame, main, el("i", "fk-pro-scan"));
+    this.rig.append(this.tag, this.plates);
+    this.root.append(this.heatEl, this.hurtEl, this.flashEl, this.watch);
     for (let k = 0; k < BARS; k++) {
       const b = el("div", "fk-zbar");
       b.append(el("i"));
@@ -118,7 +132,16 @@ export class FieldKit {
       this.line.textContent = s.watch.line.toUpperCase();
       this.watch.classList.toggle("urgent", s.watch.urgent);
     }
-    (this.arc.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, Math.min(1, s.watch.arc)).toFixed(3)})`;
+    // The zone's time left in ten cells (the last one lit dims as it drains).
+    const a = Math.max(0, Math.min(1, s.watch.arc)) * 10;
+    const cells = this.arc.children;
+    for (let k = 0; k < cells.length; k++) {
+      const v = Math.max(0, Math.min(1, a - k));
+      const st = (cells[k] as HTMLElement).style;
+      const o = v >= 1 ? "1" : v > 0 ? (0.25 + 0.75 * v).toFixed(2) : "";
+      if (st.opacity !== o) st.opacity = o;
+      (cells[k] as HTMLElement).classList.toggle("on", v > 0);
+    }
     // Plates: whole, cracked (part), gone.
     const n = Math.ceil(s.armourMax / PLATE);
     let pk = "";
