@@ -2,7 +2,7 @@
 // to rank levels and then kept for ever, "copy the style of CODM"). Replaces the figurines.
 //
 // Five slots, worn on the warrior (src/world/human: kit.ts models, jbwPaint.ts colourways):
-//   hair     her own ochre locs (the warrior as sent), or a hair bought with CP (the Black Spider wears a hood)
+//   hair     her own ochre locs (the warrior as sent), or a hair bought with CP (the African Warrior wears his headdress)
 //   face     a mask (rank rewards)
 //   back     the weapon across her back: her spear, or one a rank gives
 //   skin     her kit's colourway: the jaguar default, or one bought or earned
@@ -54,7 +54,7 @@ export const KIT: readonly KitItem[] = [
   // the defaults
   { id: "locs", slot: "hair", name: "Ochre Locs", blurb: "Her own long locs, rolled in red ochre, gathered at the crown.", rarity: "common" },
   { id: "bare", slot: "face", name: "Bare Face", blurb: "Nothing between you and them.", rarity: "common" },
-  { id: "spear", slot: "back", name: "Iron Spear", blurb: "ÀṢẸ's own spear, across her back (the Spider goes bare-backed).", rarity: "common" },
+  { id: "spear", slot: "back", name: "Iron Spear", blurb: "ÀṢẸ's own spear, across her back (the Warrior goes bare-backed).", rarity: "common" },
   { id: "jaguar", slot: "skin", name: "Jaguar", blurb: "Jaguar pelt, a Maasai red shuka, black war trousers.", rarity: "common" },
   { id: "plain", slot: "flair", name: "Recruit", blurb: "A plain frame. Every frame after it is earned.", rarity: "common" },
   // hair, for CP
@@ -64,7 +64,7 @@ export const KIT: readonly KitItem[] = [
   { id: "headwrap", slot: "hair", name: "War Wrap", blurb: "A madder-red cloth wound high round the head.", rarity: "rare", cp: 1200 },
   // skins (colourways)
   { id: "ash", slot: "skin", name: "Ash Ghost", blurb: "White clay and a snow-leopard pelt: seen once, at dawn.", rarity: "epic", cp: 2500 },
-  { id: "night", slot: "skin", name: "Night Raid", blurb: "Black panther pelt, oxblood cloth, dark bronze. On the Spider: violet.", rarity: "rare", rank: "pro-2", was: ["outfit_midnight"] },
+  { id: "night", slot: "skin", name: "Night Raid", blurb: "Black panther pelt, oxblood cloth, dark bronze. On the Warrior: violet.", rarity: "rare", rank: "pro-2", was: ["outfit_midnight"] },
   { id: "jade", slot: "skin", name: "Mayan Jade", blurb: "Jade and turquoise, a jaguar knight's colours.", rarity: "epic", rank: "master-1", was: ["outfit_ankara"] },
   { id: "royal", slot: "skin", name: "Royal Gold", blurb: "Gold cloth, a gold leopard, polished gold.", rarity: "legendary", rank: "grandmaster-2", was: ["outfit_gold"] },
   // rank rewards: masks, weapons, frames
@@ -79,8 +79,8 @@ export const KIT: readonly KitItem[] = [
   { id: "pharaoh_mask", slot: "face", name: "Pharaoh's Mask", blurb: "The gold of the boy king, worn into battle.", rarity: "legendary", rank: "grandmaster-3", coversHair: true },
   { id: "frame_mythic", slot: "flair", name: "Mythic Flame", blurb: "A frame that burns.", rarity: "mythic", rank: "mythic-1" },
   // 1 Dec 2026, evening: colourways bought in the Store (catalog.ts), on either operator
-  { id: "obsidian", slot: "skin", name: "Obsidian Gold", blurb: "Black and gold, the colours of a king's guard. On the Spider: gold.", rarity: "legendary", product: "way_obsidian" },
-  { id: "bloodmoon", slot: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth under a red moon. On the Spider: a hotter red.", rarity: "legendary", product: "way_bloodmoon" },
+  { id: "obsidian", slot: "skin", name: "Obsidian Gold", blurb: "Black and gold, the colours of a king's guard. On the Warrior: gold.", rarity: "legendary", product: "way_obsidian" },
+  { id: "bloodmoon", slot: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth under a red moon. On the Warrior: a hotter red.", rarity: "legendary", product: "way_bloodmoon" },
 ];
 
 export const KIT_BY_ID: Record<string, KitItem> = Object.fromEntries(KIT.map((k) => [k.id, k]));

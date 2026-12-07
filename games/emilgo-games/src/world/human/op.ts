@@ -8,7 +8,9 @@
 // EMILGO app's one file), op-clips.bin and op-dances.bin (per frame, each bone's local rotation and the
 // hips' offset). Loaded at boot beside the scans.
 
-import { BufferAttribute, BufferGeometry, Quaternion, Sphere, Vector3 } from "three";
+import { type AnimationClip, AnimationMixer, BufferAttribute, BufferGeometry, type Group, Matrix4, Quaternion, type SkinnedMesh, Sphere, Vector3 } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import type { BuiltBody, Detail } from "./mesh";
 import { BONES, PROPORTIONS, type BoneName, type V3 } from "./skeleton";
@@ -16,20 +18,88 @@ import type { Body } from "./wardrobe";
 import type { DynData } from "./jbwDyn";
 import urlClips from "./op/op-clips.bin?url";
 import urlDances from "./op/op-dances.bin?url";
+import urlWarrior from "./op/african_warrior.glb?url";
 
 /**
- * The bodies' files (1 Dec 2026, evening: the owner's two rigged operators): "m" the Black Spider, the default
- * (tools/operator/spider.ts: textured, spider.webp beside it), "f" the warrior, ÀṢẸ, sold in the Store
- * (tools/operator/jbw.ts: painted by part, jbwPaint.ts). The EMILGO app's one-file copy carries the lite ones
- * (levels 0–2).
+ * The operators' files:
+ *   "m"  the African Warrior (op/african_warrior.glb): wired with his own original Mixamo skeleton,
+ *        animations and poses directly (never mapped onto the game's BONES).
+ *   "f"  ÀṢẸ, sold in the Store (tools/operator/jbw.ts: painted by part, jbwPaint.ts).
  */
 const bodyUrl = (b: Body): Promise<string> =>
-  b === "m"
-    ? __HOST_BUILD__ === "emilgo" ? import("./op/spider.lite.bin?url").then((f) => f.default) : import("./op/spider.bin?url").then((f) => f.default)
-    : __HOST_BUILD__ === "emilgo" ? import("./op/jbw.lite.bin?url").then((f) => f.default) : import("./op/jbw.bin?url").then((f) => f.default);
+  b === "f"
+    ? __HOST_BUILD__ === "emilgo" ? import("./op/jbw.lite.bin?url").then((f) => f.default) : import("./op/jbw.bin?url").then((f) => f.default)
+    : Promise.resolve(urlWarrior);
 
-/** The Black Spider's texture (the far levels carry its colour per vertex instead). */
-export const spiderTextureUrl = (): Promise<string> => import("./op/spider.webp?url").then((f) => f.default);
+/** Native operator template for "m" (African Warrior): original scene, skeleton, clips and rest positions. */
+export interface NativeOpTemplate {
+  scene: Group;
+  clips: Record<string, AnimationClip>;
+  triangles: number;
+  rest: Record<BoneName, V3>;
+  /** Each locomotion clip's own ground speed (m/s), measured from its feet: the rate it is played at for a speed. */
+  speedOf: Record<string, number>;
+  /** Each clip's average turn of the hips about the vertical (his Idle stands bladed ~45° off): taken back out. */
+  yawOf: Record<string, number>;
+  clone: () => Group;
+}
+
+/** The game's bones → his joints (GLTFLoader drops the ":" from Mixamo's names: "mixamorig:Hips" loads as "mixamorigHips"). */
+export const NATIVE_BONE_MAP: Partial<Record<BoneName, string>> = {
+  hips: "mixamorigHips",
+  spine: "mixamorigSpine",
+  chest: "mixamorigSpine2",
+  neck: "mixamorigNeck",
+  head: "mixamorigHead",
+  clavL: "mixamorigLeftShoulder",
+  clavR: "mixamorigRightShoulder",
+  upperArmL: "mixamorigLeftArm",
+  upperArmR: "mixamorigRightArm",
+  foreArmL: "mixamorigLeftForeArm",
+  foreArmR: "mixamorigRightForeArm",
+  handL: "mixamorigLeftHand",
+  handR: "mixamorigRightHand",
+  thighL: "mixamorigLeftUpLeg",
+  thighR: "mixamorigRightUpLeg",
+  shinL: "mixamorigLeftLeg",
+  shinR: "mixamorigRightLeg",
+  footL: "mixamorigLeftFoot",
+  footR: "mixamorigRightFoot",
+  toeL: "mixamorigLeftToeBase",
+  toeR: "mixamorigRightToeBase",
+  thumb1L: "mixamorigLeftHandThumb1",
+  thumb2L: "mixamorigLeftHandThumb2",
+  thumb3L: "mixamorigLeftHandThumb3",
+  index1L: "mixamorigLeftHandIndex1",
+  index2L: "mixamorigLeftHandIndex2",
+  index3L: "mixamorigLeftHandIndex3",
+  middle1L: "mixamorigLeftHandMiddle1",
+  middle2L: "mixamorigLeftHandMiddle2",
+  middle3L: "mixamorigLeftHandMiddle3",
+  ring1L: "mixamorigLeftHandRing1",
+  ring2L: "mixamorigLeftHandRing2",
+  ring3L: "mixamorigLeftHandRing3",
+  pinky1L: "mixamorigLeftHandPinky1",
+  pinky2L: "mixamorigLeftHandPinky2",
+  pinky3L: "mixamorigLeftHandPinky3",
+  thumb1R: "mixamorigRightHandThumb1",
+  thumb2R: "mixamorigRightHandThumb2",
+  thumb3R: "mixamorigRightHandThumb3",
+  index1R: "mixamorigRightHandIndex1",
+  index2R: "mixamorigRightHandIndex2",
+  index3R: "mixamorigRightHandIndex3",
+  middle1R: "mixamorigRightHandMiddle1",
+  middle2R: "mixamorigRightHandMiddle2",
+  middle3R: "mixamorigRightHandMiddle3",
+  ring1R: "mixamorigRightHandRing1",
+  ring2R: "mixamorigRightHandRing2",
+  ring3R: "mixamorigRightHandRing3",
+  pinky1R: "mixamorigRightHandPinky1",
+  pinky2R: "mixamorigRightHandPinky2",
+  pinky3R: "mixamorigRightHandPinky3",
+};
+
+let nativeOp: NativeOpTemplate | null = null;
 
 
 /** Her dynamics (jbwDyn.ts) on the game's bones, and her paint's frame: positions ÷ scale = as sculpted. */
@@ -140,11 +210,81 @@ function readBody(head: any, buf: ArrayBuffer, at: number): OpBody {
   return { pos, nor, reg, ji, jw, levels, di, dw, rest, labels: head.labels, dyn: head.dyn, uv, col, texLevels: head.texLevels ?? 0, built: [] };
 }
 
+function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeOpTemplate {
+  let skinned: SkinnedMesh | null = null;
+  scene.traverse((o) => {
+    if (!skinned && (o as SkinnedMesh).isSkinnedMesh) skinned = o as SkinnedMesh;
+  });
+  if (!skinned) throw new Error("african_warrior.glb has no SkinnedMesh");
+  const sm = skinned as SkinnedMesh;
+  const sk = sm.skeleton;
+  const triangles = (sm.geometry.index ? sm.geometry.index.count : sm.geometry.attributes.position.count) / 3;
+  const posByJoint = new Map<string, V3>();
+  const m = new Matrix4();
+  const v = new Vector3();
+  sk.bones.forEach((b, i) => {
+    m.copy(sk.boneInverses[i]).invert();
+    v.setFromMatrixPosition(m);
+    posByJoint.set(b.name, { x: v.x, y: v.y, z: v.z });
+  });
+  const rest = {} as Record<BoneName, V3>;
+  for (const b of BONES) {
+    const jn = NATIVE_BONE_MAP[b];
+    const p = jn ? posByJoint.get(jn) : undefined;
+    rest[b] = p ? { ...p } : { x: 0, y: 0, z: 0 };
+  }
+  for (const fb of ["jaw", "eyeL", "eyeR", "lidL", "lidR"] as const) rest[fb] = { ...rest.head };
+  const clips: Record<string, AnimationClip> = {};
+  for (const a of animations) clips[a.name] = a;
+  // A clip's speed: in place, the planted foot slides back a step per half cycle (two steps a cycle).
+  const speedOf: Record<string, number> = { Idle: 0, Walking: 1.4, Running: 4.2, Run_03: 6.5 };
+  const probe = SkeletonUtils.clone(scene) as Group;
+  const mixer = new AnimationMixer(probe);
+  const foot = probe.getObjectByName("mixamorigLeftFoot");
+  const hips = probe.getObjectByName("mixamorigHips");
+  for (const n of ["Walking", "Running", "Run_03"]) {
+    const c = clips[n];
+    if (!c || !foot || !hips) continue;
+    mixer.stopAllAction();
+    const act = mixer.clipAction(c);
+    act.play();
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let k = 0; k <= 40; k++) {
+      mixer.setTime((c.duration * k) / 40);
+      probe.updateMatrixWorld(true);
+      const z = foot.getWorldPosition(v).z - hips.getWorldPosition(new Vector3()).z;
+      lo = Math.min(lo, z);
+      hi = Math.max(hi, z);
+    }
+    act.stop();
+    if (hi - lo > 0.1) speedOf[n] = (2 * (hi - lo)) / c.duration;
+  }
+  mixer.uncacheRoot(probe);
+  // (Played faster than about 1.45× a stride looks frantic: the run and the sprint never count as slower than this.)
+  speedOf.Running = Math.max(speedOf.Running, 4.2);
+  speedOf.Run_03 = Math.max(speedOf.Run_03, 6.2);
+  const yawOf: Record<string, number> = {};
+  for (const [n, c] of Object.entries(clips)) {
+    const tr = c.tracks.find((t) => t.name === "mixamorigHips.quaternion");
+    let sum = 0;
+    let k = 0;
+    if (tr) for (let i = 0; i < tr.values.length; i += 4, k++) sum += 2 * Math.atan2(tr.values[i + 1], tr.values[i + 3]);
+    yawOf[n] = k ? sum / k : 0;
+  }
+  return { scene, clips, triangles, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
+}
+
 let loading: Promise<void> | null = null;
-/** Her body and the clips. Safe to call more than once. */
+/** The operators' files and the clips. Safe to call more than once. */
 export function loadOperators(): Promise<void> {
   loading ??= Promise.all([
-    ...(["m", "f"] as const).map((b) => bodyUrl(b).then((url) => fetchBin(url).then(({ head, buf, at }) => void (bodies[b] = readBody(head, buf, at))))),
+    bodyUrl("m").then((url) =>
+      new GLTFLoader().loadAsync(url).then((gltf) => {
+        nativeOp = buildNativeTemplate(gltf.scene, gltf.animations);
+      }),
+    ),
+    bodyUrl("f").then((url) => fetchBin(url).then(({ head, buf, at }) => void (bodies.f = readBody(head, buf, at)))),
     fetchBin(urlClips).then(({ head, buf, at }) => {
       KEEP = head.keep;
       KEEP.forEach((b, j) => (SLOT[b] = j));
@@ -204,39 +344,76 @@ export function operatorDyn(body: Body): OpDyn | null {
   return bodies[body]?.dyn ?? null;
 }
 
+export function nativeOpTemplate(): NativeOpTemplate | null {
+  return nativeOp;
+}
+
+/** Does this body use its own native GLTF skeleton and animations instead of the game's BONES? */
+export function operatorNative(body: Body): boolean {
+  return body === "m" && !!nativeOp;
+}
+
 const shifts = new Map<string, [number, number, number]>();
 /**
  * The kit's items are fitted to the warrior (tools/operator/kit.ts): on another body, how far to move one that
  * rides `bone` (the head or the chest) so it sits on that body's surface as it sits on hers: the bone's rest
- * height, and for the chest the back's depth (the Black Spider's coat is thicker than her back).
+ * height, and for the chest the back's depth.
  */
 export function kitShift(body: Body, bone: BoneName): [number, number, number] {
   const key = `${body}|${bone}`;
   let s = shifts.get(key);
   if (s) return s;
-  const a = bodies[body], f = bodies.f;
-  if (!a || !f || a === f) s = [0, 0, 0];
-  else {
-    const back = (b: OpBody): number => {
-      const y = b.rest[bone].y;
+  const f = bodies.f;
+  if (!f || body === "f") {
+    s = [0, 0, 0];
+  } else if (body === "m" && nativeOp) {
+    const rest = nativeOp.rest;
+    let backZ = rest[bone].z;
+    if (bone === "chest") {
+      let sm: SkinnedMesh | null = null;
+      nativeOp.scene.traverse((o) => {
+        if (!sm && (o as SkinnedMesh).isSkinnedMesh) sm = o as SkinnedMesh;
+      });
+      const pos = sm ? (sm as SkinnedMesh).geometry.attributes.position : null;
+      if (pos) {
+        const y = rest[bone].y;
+        let z = Infinity;
+        for (let k = 0; k < pos.count; k++) if (Math.abs(pos.getX(k)) < 0.06 && Math.abs(pos.getY(k) - y) < 0.06) z = Math.min(z, pos.getZ(k));
+        if (z !== Infinity) backZ = z;
+      }
+    }
+    const backF = (() => {
+      const y = f.rest[bone].y;
       let z = Infinity;
-      for (let k = 0; k < b.pos.length; k += 3) if (Math.abs(b.pos[k]) < 0.06 && Math.abs(b.pos[k + 1] - y) < 0.05) z = Math.min(z, b.pos[k + 2]);
-      return z === Infinity ? b.rest[bone].z : z;
-    };
-    s = [a.rest[bone].x - f.rest[bone].x, a.rest[bone].y - f.rest[bone].y, bone === "chest" ? back(a) - back(f) : a.rest[bone].z - f.rest[bone].z];
+      for (let k = 0; k < f.pos.length; k += 3) if (Math.abs(f.pos[k]) < 0.06 && Math.abs(f.pos[k + 1] - y) < 0.05) z = Math.min(z, f.pos[k + 2]);
+      return z === Infinity ? f.rest[bone].z : z;
+    })();
+    s = [rest[bone].x - f.rest[bone].x, rest[bone].y - f.rest[bone].y, bone === "chest" ? backZ - backF : rest[bone].z - f.rest[bone].z];
+  } else {
+    const a = bodies[body];
+    if (!a || a === f) s = [0, 0, 0];
+    else {
+      const back = (b: OpBody): number => {
+        const y = b.rest[bone].y;
+        let z = Infinity;
+        for (let k = 0; k < b.pos.length; k += 3) if (Math.abs(b.pos[k]) < 0.06 && Math.abs(b.pos[k + 1] - y) < 0.05) z = Math.min(z, b.pos[k + 2]);
+        return z === Infinity ? b.rest[bone].z : z;
+      };
+      s = [a.rest[bone].x - f.rest[bone].x, a.rest[bone].y - f.rest[bone].y, bone === "chest" ? back(a) - back(f) : a.rest[bone].z - f.rest[bone].z];
+    }
   }
   shifts.set(key, s);
   return s;
 }
 
-/** Is this body textured (the Black Spider) rather than painted by part (the warrior)? */
+/** Is this body textured (native operator) rather than painted by part (ÀṢẸ)? */
 export function operatorTextured(body: Body): boolean {
-  return !!bodies[body]?.uv;
+  return body === "m" || !!bodies[body]?.uv;
 }
 
 /** The operator's body at a detail level (cached), as a BuiltBody the Human can wear. */
 export function operatorBody(body: Body, want: Detail): BuiltBody {
-  const b = bodies[body] ?? bodies.m ?? bodies.f!;
+  const b = bodies[body] ?? bodies.f!;
   // The app's lite files stop at level 2.
   const level = Math.min(want, b.levels.length - 1) as Detail;
   let built = b.built[level];

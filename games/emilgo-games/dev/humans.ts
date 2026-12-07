@@ -3,11 +3,13 @@
 // Players are the scanned people; &gen=1 shows the generated ones instead (the fallback).
 import { KITS } from "../src/world/human/gear";
 import { KIT_BY_ID, wornFrom } from "../src/shop/kit";
-import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, AmbientLight, Matrix4, Vector3, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer } from "three";
 import { Human, loadOperators, loadScans, type Tier } from "../src/world/human";
 import { newHold } from "../src/world/human/hold";
+import { realGunGeometry, realGunMaterial } from "../src/world/gunModels";
 import { setClipSet } from "../src/world/human/mocapPose";
-import { spiderStyle } from "../src/world/human/spiderPaint";
+import { nativeOpTemplate } from "../src/world/human/op";
+import { warriorStyle } from "../src/world/human/warriorNative";
 import { loadScanLevel } from "../src/world/human/scanbody";
 import { FREE_OUTFITS, HAIRS, HOODIE_COLORS, OUTFITS, cleanLook, uniformLook, type Look } from "../src/world/human/wardrobe";
 
@@ -18,10 +20,17 @@ if (!q.get("gen")) {
 }
 if (q.get("uvdebug")) (globalThis as { __uvDebug?: boolean }).__uvDebug = true;
 const tier = Number(q.get("tier") ?? 1) as Tier;
-// 2 Dec 2026: &afro=1..3: the Black Spider's African-warrior styles (spiderPaint.ts), for the owner to pick from
-spiderStyle.value = Number(q.get("afro") ?? 0);
 const set = q.get("set") ?? "outfits";
 const cam = q.get("cam") ?? "front";
+/** set=warrior: speed, stance, air, the gun (kind, mode 0 low / 1 aim / 2 across the chest), a label. */
+const WARRIOR: [number, number, number, string, number, string][] = [
+  [0, 0, 0, "", 0, "idle"], [1.6, 0, 0, "", 0, "walk"], [5, 0, 0, "", 0, "run"], [8.5, 0, 0, "", 0, "sprint"],
+  [0, 1, 0, "", 0, "crouch"], [3, 0, 1, "", 0, "jump"], [0, 0, 0, "rifle", 1, "aim"], [4, 0, 0, "rifle", 0, "run low"],
+  [8.5, 0, 0, "rifle", 2, "sprint gun"], [0, 0, 0, "pistol", 1, "pistol"],
+];
+const wOnly = Number(q.get("only") ?? -1);
+// &style=0..3: the African Warrior's colour styles (warriorNative.ts WARRIOR_STYLES), for the owner to pick from
+if (q.get("style")) warriorStyle.value = Number(q.get("style"));
 const r = new WebGLRenderer({ canvas: document.getElementById("c") as HTMLCanvasElement, antialias: true });
 r.setPixelRatio(Math.min(2, devicePixelRatio));
 r.setSize(innerWidth, innerHeight);
@@ -81,13 +90,23 @@ if (set === "outfits") {
   // v9: the mythic operator (with &gear=0): stages 1, 2, 3, 3 in the four cores, or &stage=&core= for all four.
   const black = HOODIE_COLORS.findIndex((c) => c.id === "black");
   for (let i = 0; i < 4; i++) looks.push(base({ body: "f", hoodie: black, myth: Number(q.get("stage") ?? [1, 2, 3, 3][i]), core: Number(q.get("core") ?? i) }));
+} else if (set === "warrior") {
+  // 7 Dec 2026: the African Warrior on his own rig (&gear=0 &hold=rifle): idle, walk, run, sprint, crouch, jump, aim,
+  // low ready, sprint with the gun, pistol. &only=k: just that one.
+  // &styles=1: the four colour styles side by side, standing (for the owner's pick).
+  const n = q.get("styles") ? 4 : q.get("only") ? 1 : WARRIOR.length;
+  for (let i = 0; i < n; i++) looks.push(base({ body: q.get("body") === "f" ? "f" : "m" }));
 } else if (set === "poses") {
   for (const p of ["relaxed", "hip", "hair", "hero", "arms"]) looks.push(base({ body: p === "hero" || p === "arms" ? "m" : "f", hair: "afro", outfit: p === "hero" ? "hero" : "patch_dress", skin: 3 }));
 }
 // &n=1: only the first one(s), centred
 if (q.get("n")) looks.length = Math.min(looks.length, Number(q.get("n")));
 const people: Human[] = [];
-const gap = set === "face" ? 0.5 : 0.85;
+/** set=warrior: each held gun's model, placed where the hold put it every frame. */
+const guns: [Human, Mesh][] = [];
+const gap = set === "face" ? 0.5 : set === "warrior" ? 1.0 : 0.85;
+(window as unknown as { __people: Human[] }).__people = people;
+(window as unknown as { __native: typeof nativeOpTemplate }).__native = nativeOpTemplate;
 looks.forEach((l, i) => {
   const t = set === "tiers" ? (i as Tier) : tier;
   const h = new Human(l, t, { featured: true, seed: i });
@@ -119,11 +138,26 @@ looks.forEach((l, i) => {
     hd.pitch = Number(q.get("pitch") ?? 0);
     h.hold = hd;
   }
+  if (set === "warrior" && q.get("styles")) setTimeout(() => ((h.mesh.material as { userData: { style?: number } }).userData.style = i), 0);
+  if (set === "warrior" && !q.get("styles")) {
+    const w = WARRIOR[wOnly >= 0 ? wOnly : i];
+    if (w[3]) {
+      const hd = newHold(w[3] as never);
+      hd.mode = w[4] as 0 | 1 | 2;
+      hd.pitch = Number(q.get("pitch") ?? 0);
+      h.hold = hd;
+      if (q.get("stow")) h.hold = null;
+      const g = new Mesh(realGunGeometry(w[3] as never, 3), realGunMaterial(3));
+      g.matrixAutoUpdate = false;
+      scene.add(g);
+      guns.push([h, g]);
+    }
+  }
   if (q.get("torch")) h.torch = true;
   // v9: the katana drawn (0 … 1).
   if (q.get("draw")) h.katanaDraw = Number(q.get("draw"));
   if (set === "pack" || q.get("pack")) h.wearPack(true);
-  // 2 Dec 2026: &shared=1: the Black Spider on the shared clips, not his own walks (for comparing)
+  // &shared=1: the shared clips (no body's own clip set)
   if (q.get("shared")) setClipSet(h.anim, null);
   if (set === "pack") h.mesh.rotation.y = [Math.PI, Math.PI * 0.75, Math.PI / 2, 0.35][Number(q.get("only") ?? i)];
   // v6 max: the tactical sprint's pose (?tac=1, with &speed=10.5).
@@ -207,7 +241,27 @@ function tick(now: number) {
       if (i === 6 && p.anim.dead < 0 && now > 1500) p.kill(0.6);
       p.update(dt, sp[i], st[i]);
     });
+  } else if (set === "warrior") {
+    people.forEach((p, i) => {
+      const w = WARRIOR[q.get("styles") ? 0 : wOnly >= 0 ? wOnly : i];
+      p.update(dt, w[0], w[1], w[2]);
+    });
   } else for (const p of people) p.update(dt, speed, stance);
+  for (const [h, g] of guns) {
+    if (h.hold?.ready) g.matrix.multiplyMatrices(h.mesh.matrixWorld, h.hold.local);
+    else if (q.get("stow")) {
+      // &stow=1: the gun slung on the back as gunsView.ts places it (its stowOf, copied: the chest bone's frame).
+      const R = h.restJoints;
+      const backZ = R.chest.z - 0.17;
+      const bottom = new Vector3(R.upperArmR.x * 0.7, R.hips.y + 0.04, backZ - 0.02);
+      const top = new Vector3(R.upperArmL.x * 0.55, R.neck.y + 0.06, backZ);
+      const z = top.sub(bottom).normalize();
+      const y = new Vector3().crossVectors(z, new Vector3(0, 0, -1)).normalize();
+      const x = new Vector3().crossVectors(y, z).normalize();
+      const back = new Matrix4().makeBasis(x, y, z).setPosition(bottom.x - R.chest.x, bottom.y - R.chest.y, bottom.z - R.chest.z);
+      g.matrix.copy(h.mesh.matrixWorld).multiply(h.boneMeshMatrix("chest", new Matrix4())).multiply(back);
+    }
+  }
   r.render(scene, camera);
   if (++frames > 20) (window as any).__ready = true;
   requestAnimationFrame(tick);

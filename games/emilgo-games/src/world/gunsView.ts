@@ -41,7 +41,7 @@ import { merge, part } from "./geo";
 import { cdnOn, modelFor } from "../assets/cdn";
 import { newHold, type Hold } from "./human/hold";
 import type { Human } from "./human";
-import { PARENT, type BoneName } from "./human/skeleton";
+import type { BoneName } from "./human/skeleton";
 import { BulletMarks } from "./bulletMarks";
 import { FINISH, realGunGeometry, realGunMaterial } from "./gunModels";
 import { CASE_NEAR, Casings } from "./casings";
@@ -277,13 +277,9 @@ function stowOf(R: Rest): { back: Matrix4; hip: Matrix4 } {
   STOW.set(R, st);
   return st;
 }
-/** A bone's posed place in its mesh's space (its local matrices, root down: they're rebuilt whenever it's posed). */
+/** A bone's posed place in its mesh's space (works for both the game skeleton and native Mixamo rigs). */
 function boneInMesh(h: Human, name: BoneName, out: Matrix4): Matrix4 {
-  const chain: BoneName[] = [];
-  for (let b: BoneName | null = name; b; b = PARENT[b]) chain.push(b);
-  out.identity();
-  for (let k = chain.length - 1; k >= 0; k--) out.multiply(h.bone(chain[k]).matrix);
-  return out;
+  return h.boneMeshMatrix(name, out);
 }
 const _sm = new Matrix4();
 const _pa = new Vector3();

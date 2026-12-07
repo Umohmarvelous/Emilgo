@@ -52,6 +52,8 @@ const GRIPS: Record<GunKind, { r: [number, number, number]; l: [number, number, 
 export interface Holder {
   readonly mesh: Object3D;
   bone(name: BoneName): Bone;
+  /** A body on its own rig closes its hand round a grip itself: true when it did. */
+  gripHand?(side: "L" | "R", amount: number): boolean;
 }
 
 const _v1 = new Vector3();
@@ -143,6 +145,8 @@ const FINGERS = ["index", "middle", "ring", "pinky"] as const;
 
 /** Close the fingers round a grip, with realistic trigger finger placement. */
 function grip(h: Holder, side: "L" | "R", amount: number): void {
+  // A body on its own rig (the African Warrior) closes its hand itself (warriorNative.ts).
+  if (h.gripHand?.(side, amount)) return;
   const s = side === "L" ? 1 : -1;
   for (const f of FINGERS) {
     const isTrigger = side === "R" && f === "index";

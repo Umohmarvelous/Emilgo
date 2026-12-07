@@ -61,7 +61,13 @@ const WIDTH = 0.055;
  * The band for `side`'s upper arm of this body (its rest geometry and joints).
  * Returned positioned in the bone's own space: add it to that bone.
  */
-export function armbandMesh(geometry: BufferGeometry, rest: Record<BoneName, V3>, side: "L" | "R" = "L"): Mesh {
+export function armbandMesh(
+  geometry: BufferGeometry,
+  rest: Record<BoneName, V3>,
+  side: "L" | "R" = "L",
+  boneIndex?: number,
+  boneInverse?: Matrix4,
+): Mesh {
   const bone = `upperArm${side}` as BoneName;
   const sh = rest[bone];
   const el = rest[`foreArm${side}` as BoneName];
@@ -72,7 +78,7 @@ export function armbandMesh(geometry: BufferGeometry, rest: Record<BoneName, V3>
   const at = a.clone().addScaledVector(axis, len * ALONG);
 
   // The arm's own thickness round that line: its upper-arm vertices within a band's width of it.
-  const bi = BONES.indexOf(bone);
+  const bi = boneIndex ?? BONES.indexOf(bone);
   const pos = geometry.attributes.position;
   const si = geometry.attributes.skinIndex;
   const sw = geometry.attributes.skinWeight;
@@ -99,9 +105,10 @@ export function armbandMesh(geometry: BufferGeometry, rest: Record<BoneName, V3>
   const geo = new CylinderGeometry(rad, rad, WIDTH, 16, 1, true);
   const mat = new MeshLambertMaterial({ map: bandTexture(), side: DoubleSide, emissive: 0x2a2000 });
   const mesh = new Mesh(geo, mat);
-  // In the body's space, then into the bone's (its rest pose has no rotation: just take off where it sits).
+  // In the body's space, then into the bone's (native rigs pass boneInverse; game skeleton has no rest rotation).
   const body = new Matrix4().compose(at, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis), new Vector3(1, 1, 1));
-  mesh.matrix.makeTranslation(-sh.x, -sh.y, -sh.z).multiply(body);
+  if (boneInverse) mesh.matrix.copy(boneInverse).multiply(body);
+  else mesh.matrix.makeTranslation(-sh.x, -sh.y, -sh.z).multiply(body);
   mesh.matrixAutoUpdate = false;
   mesh.name = "armband";
   mesh.castShadow = false;

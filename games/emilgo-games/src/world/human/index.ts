@@ -39,18 +39,18 @@ import { paintLook, TEX_SIZE } from "./paint";
 import { FALL_TIME, type FallKind } from "./ragdoll";
 import { packMesh, refitPack } from "./pack";
 import { armbandMesh } from "./armband";
-import { BONES, PARENT, type BoneName } from "./skeleton";
+import { BONES, PARENT, type BoneName, type V3 } from "./skeleton";
 import { applyHold, type Hold } from "./hold";
 import { dressedGeometry, growthGeometry, katanaRest, mythicGeometry, zombieGeometry, type Kit } from "./gear";
 import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { CLIPS as OP_CLIPS, kitShift, onOperatorsReady, operatorBody, operatorDyn, operatorsReady, operatorTextured } from "./op";
+import { CLIPS as OP_CLIPS, kitShift, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
 import { jbwPaint, mythicClock, WAYS, type PaintCtl } from "./jbwPaint";
 import { KIT_BONE, kitMaterial, kitOn, loadKit } from "./kit";
-import { spiderPaint, spiderTexture } from "./spiderPaint";
+import { type GamePose, WarriorNativeRig } from "./warriorNative";
 import { KIT_BY_ID, KIT_DEFAULT, type Worn } from "../../shop/kit";
 import { danceReady, setClipSet } from "./mocapPose";
 
@@ -390,8 +390,11 @@ export class Human {
   private readonly tex: CanvasTexture;
   private hipsRest: Vector3;
   private rootRest: Vector3;
-  /** Wearing the operator's body (the black suit, v4 rework) instead of the scan. */
+  /** Wearing an operator's body (the African Warrior or ÀṢẸ) instead of the scan. */
   private op = false;
+  /** Native-rig operator (the default African Warrior, using its own Mixamo skeleton and animations). */
+  private native: WarriorNativeRig | null = null;
+  private headHidden = false;
   private opMat: Material | null = null;
   private baseMat: Material | null = null;
   /** Bone matrices in the mesh's own space (scratch: the ground solver, the skin). */
@@ -413,7 +416,7 @@ export class Human {
   private pack: import("three").Mesh | null = null;
   /** v6: the captain's armband (the squad leader), and the body it was fitted to. */
   private band: import("three").Mesh | null = null;
-  private bandFor: Body | null = null;
+  private bandFor: Body | WarriorNativeRig | null = null;
   /** Posed since the skin last read the bones. */
   private skinDirty = true;
   /** v9: the katana drawn into the right hand (0 on the back … 1 in the hand), and the hand's hold on it (rest space). */
@@ -543,6 +546,39 @@ export class Human {
   private applyOp(wantOp: boolean): void {
     if (wantOp !== this.op) {
       this.op = wantOp;
+      if (wantOp && operatorNative(this.look.body)) {
+        this.baseMat ??= this.mesh.material as Material;
+        // The game's skeleton stays, hidden, on an operator's rest joints: the animator still poses it (the jump,
+        // the crouch, the emotes) and his own skeleton takes those turns (warriorNative.ts).
+        this.body = this.bodyAt(this.level);
+        this.rebone();
+        this.bones[0].removeFromParent();
+        this.native = new WarriorNativeRig(nativeOpTemplate()!, this.mesh, this.tier);
+        this.opMat = this.native.material;
+        this.ctl = this.native.ctl;
+        this.anim.mocap = true;
+        setClipSet(this.anim, null);
+        this.anim.curlBias = 0;
+        if (this.shadow) this.castShadows(true);
+        this.armourLv = 0;
+        if (this.armour) this.armour.visible = false;
+        this.applyFx();
+        queueMicrotask(() => this.showKit());
+        return;
+      }
+      if (!wantOp && this.native) {
+        this.native.dispose();
+        this.native = null;
+        this.opMat = null;
+        this.ctl = null;
+        this.mesh.add(this.bones[0]);
+        this.mesh.bind(new Skeleton(this.bones), new Matrix4());
+        this.mesh.bindMode = DetachedBindMode;
+        this.mesh.skeleton.update = () => {
+          this.updateSkin();
+          this.stepDyn();
+        };
+      }
       // (one body, in the lobby: the operator's finest; the app's lite files stop at level 2)
       if (wantOp && this.featured) this.level = 3;
       this.body = this.bodyAt(this.level);
@@ -553,8 +589,7 @@ export class Human {
         this.mesh.material = this.opMat;
       } else if (this.baseMat) this.mesh.material = this.baseMat;
       this.anim.mocap = wantOp || !!this.zkind;
-      // (2 Dec 2026: the Black Spider walks on his own file's walks: mocapPose.ts clip sets)
-      setClipSet(this.anim, wantOp && operatorTextured(this.look.body) ? "m" : null);
+      setClipSet(this.anim, null);
       this.anim.curlBias = wantOp ? 0 : this.scanned ? 0.35 : 0;
       if (this.shadow) this.castShadows(true);
       // v6 max (3.8): armour and the suit's effects belong to the operator's body: on (or off) with it.
@@ -575,19 +610,9 @@ export class Human {
   private readonly dynM: Matrix4[] = [];
 
   /**
-   * The operator's material: the Black Spider's texture (spiderPaint.ts, the default body "m"), or the warrior's
-   * paint (jbwPaint.ts, body "f": ÀṢẸ, from the Store) with her chains patched in.
+   * The operator's material: ÀṢẸ's paint (jbwPaint.ts, body "f": from the Store) with her chains patched in.
    */
   private warriorMaterial(): Material {
-    if (operatorTextured(this.look.body)) {
-      const map = spiderTexture();
-      const base = this.tier === 0 ? new MeshLambertMaterial({ map }) : new MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.12 });
-      const { mat, hook: _h, ...ctl } = spiderPaint(base);
-      mat.customProgramCacheKey = () => `spider${this.tier === 0 ? "L" : "S"}`;
-      this.ctl = ctl;
-      queueMicrotask(() => this.showKit());
-      return mat;
-    }
     const d = operatorDyn(this.look.body)!;
     const base = this.tier === 0 ? new MeshLambertMaterial() : new MeshStandardMaterial({ roughness: 0.7, metalness: 0 });
     const { mat, hook, ...ctl } = jbwPaint(new Matrix4().makeScale(1 / d.scale, 1 / d.scale, 1 / d.scale), base);
@@ -630,10 +655,10 @@ export class Human {
     const covered = !!KIT_BY_ID[w.face]?.coversHair;
     c.hair.value = w.hair === KIT_DEFAULT.hair && !covered ? 1 : 0;
     c.spear.value = w.back === KIT_DEFAULT.back ? 1 : 0;
-    // The Black Spider: a hood and a mask of his own (no hair or mask goes over them); weapons sit on his back.
-    const spider = operatorTextured(this.look.body);
+    // The default African Warrior: has his own head/hair/mask on the model; back weapons ride on his back.
+    const warrior = this.warrior;
     for (const slot of ["hair", "face", "back"] as const) {
-      const id = mann || w[slot] === KIT_DEFAULT[slot] || (slot === "hair" && covered) || (spider && slot !== "back") ? "" : w[slot];
+      const id = mann || w[slot] === KIT_DEFAULT[slot] || (slot === "hair" && covered) || (warrior && slot !== "back") ? "" : w[slot];
       const cur = this.items.get(slot);
       if (cur?.id === id) continue;
       if (cur) for (const m of cur.meshes) { this.mesh.remove(m); (m.material as Material).dispose(); }
@@ -643,7 +668,9 @@ export class Human {
       this.items.set(slot, entry);
       void loadKit(id).then((parts) => {
         if (!parts || this.items.get(slot) !== entry) return;
-        const bone = BONES.indexOf(KIT_BONE[slot]);
+        const targetBone = this.bone(KIT_BONE[slot]);
+        const bone = this.mesh.skeleton.bones.indexOf(targetBone);
+        if (bone < 0) return;
         // (the items are fitted to the warrior: on another body, moved by the difference where they sit)
         const shift = kitShift(this.look.body, KIT_BONE[slot]);
         for (const p of parts) {
@@ -658,7 +685,8 @@ export class Human {
           this.mesh.add(m);
           entry.meshes.push(m);
         }
-        this.skinDirty = true;
+        if (this.native) this.native.markDirty();
+        else this.skinDirty = true;
       });
     }
   }
@@ -715,6 +743,7 @@ export class Human {
   }
 
   private showGeometry(): void {
+    if (this.native) return;
     this.mesh.geometry = this.geometryFor(this.body, this.level);
     this.restedAt = -1;
     this.skinDirty = true;
@@ -727,6 +756,7 @@ export class Human {
 
   /** Triangles this person would cost at a detail level (builds it if needed, cached). */
   trianglesAt(level: Detail): number {
+    if (this.op && operatorNative(this.look.body)) return this.native?.triangles ?? nativeOpTemplate()?.triangles ?? 15529;
     const b = this.bodyAt(level);
     if (this.op) return b.triangles;
     if (!this.gear && !this.zkind) return b.triangles;
@@ -755,6 +785,11 @@ export class Human {
 
   castShadows(on: boolean): void {
     this.shadow = on;
+    if (this.native) {
+      this.mesh.castShadow = on;
+      if (this.standIn) this.standIn.visible = false;
+      return;
+    }
     const stand = on && this.body.triangles > STAND_IN_ABOVE;
     this.mesh.castShadow = on && !stand;
     if (!stand) {
@@ -779,6 +814,7 @@ export class Human {
   setDetail(level: Detail): void {
     if (level === this.level) return;
     this.level = level;
+    if (this.native) return;
     this.body = this.bodyAt(level);
     this.mesh.geometry = this.geometryFor(this.body, level);
     if (this.shadow) this.castShadows(true);
@@ -803,7 +839,21 @@ export class Human {
   }
 
   bone(name: BoneName): Bone {
-    return this.bones[BONES.indexOf(name)];
+    return this.native ? this.native.bone(name) : this.bones[BONES.indexOf(name)];
+  }
+
+  /** Bone matrix in mesh space, matching rest-mesh attachments (stowed guns, etc.) on both skeletons. */
+  boneMeshMatrix(name: BoneName, out: Matrix4): Matrix4 {
+    if (this.native) {
+      this.native.meshBoneMatrix(name, out);
+      const r = this.native.rest[name];
+      return out.multiply(_m.makeTranslation(r.x, r.y, r.z));
+    }
+    const chain: BoneName[] = [];
+    for (let b: BoneName | null = name; b; b = PARENT[b]) chain.push(b);
+    out.identity();
+    for (let k = chain.length - 1; k >= 0; k--) out.multiply(this.bone(chain[k]).matrix);
+    return out;
   }
 
   emote(id: EmoteId): void {
@@ -922,6 +972,17 @@ export class Human {
     a.stance += (stance - a.stance) * (1 - Math.exp(-dt * 10));
     a.air += (air - a.air) * (1 - Math.exp(-dt * 14));
     a.sit += (a.sitWant - a.sit) * (1 - Math.exp(-dt * 12));
+    if (this.native) {
+      // The game's pose on its hidden skeleton, then his own rig (his clips, that pose where he has none, the gun).
+      stepGait(a, a.sitWant > 0 ? 0 : speed, dt);
+      computePose(a, this.pose);
+      this.apply();
+      this.native.update(dt, a, speed, air, this.headHidden, this.gamePose(), () => {
+        if (this.hold && a.dead < 0 && !danceReady(a.emote)) applyHold(this, this.hold);
+      });
+      this.restedAt = a.dead > REST_AT ? this.level : -1;
+      return;
+    }
     // Seated, the legs don't walk however fast the car goes.
     stepGait(a, a.sitWant > 0 ? 0 : speed, dt);
     computePose(a, this.pose);
@@ -930,6 +991,25 @@ export class Human {
     // (v6 max, 3.9: a mocap dance has the arms: the gun's grip lets go while it lasts.)
     if (this.hold && a.dead < 0 && !(this.op && danceReady(a.emote))) applyHold(this, this.hold);
     this.restedAt = a.dead > REST_AT ? this.level : -1;
+  }
+
+  private readonly gq = BONES.map(() => new Quaternion());
+  private readonly gHips = new Vector3();
+  /** The hidden game skeleton's pose, in its mesh's space (warriorNative.ts retargets it onto his joints). */
+  private gamePose(): GamePose {
+    const B = this.bones;
+    const q = this.gq;
+    q[0].copy(B[0].quaternion);
+    for (let i = 1; i < B.length; i++) q[i].copy(q[PARENT_INDEX[i]]).multiply(B[i].quaternion);
+    this.gHips.copy(B[1].position).applyQuaternion(B[0].quaternion).add(B[0].position);
+    return { q, hips: this.gHips, rest: this.body.rest as Record<BoneName, V3> };
+  }
+
+  /** hold.ts: close a hand round a grip on his own rig (false: the game's skeleton, hold.ts does it). */
+  gripHand(side: "L" | "R", amount: number): boolean {
+    if (!this.native) return false;
+    this.native.grip(side, amount);
+    return true;
   }
 
   private apply(): void {
@@ -1030,15 +1110,15 @@ export class Human {
 
   /**
    * ÀṢẸ's evolution shown (shop/mythic.ts): the look's (earned in the lobby), raised by growth in a match (Titan
-   * Serum: she evolves as it takes hold), 1–5; 0: not her (the Black Spider, or not an operator).
+   * Serum: she evolves as it takes hold), 1–5; 0: not her (the African Warrior, or not an operator).
    */
-  /** Wearing an operator's body (the Black Spider or ÀṢẸ): the motion clips play on it (lobby idles, the MVP). */
+  /** Wearing an operator's body (the African Warrior or ÀṢẸ): the motion clips play on it (lobby idles, the MVP). */
   get operator(): boolean {
     return this.op;
   }
 
-  /** The Black Spider's body (no katana on his back: his lobby and MVP moves are empty-handed). */
-  get spider(): boolean {
+  /** The African Warrior's body (no katana on his back: his lobby and MVP moves are empty-handed). */
+  get warrior(): boolean {
     return this.op && operatorTextured(this.look.body);
   }
 
@@ -1048,12 +1128,13 @@ export class Human {
   }
 
   /**
-   * v9: play a motion clip over the whole body (op.ts CLIPS; a loop for `seconds`, a one-off once through). Returns
+   * v9: play a motion clip over the whole body (op.ts CLIPS or native clips; a loop for `seconds`, a one-off once through). Returns
    * how long it plays (0: no such clip, or not an operator's body).
    */
   playClip(name: string, seconds = 0): number {
+    if (!this.op) return 0;
     const c = opClip(name);
-    if (!c || !this.op) return 0;
+    if (!c) return 0;
     const a = this.anim;
     a.clip = name;
     a.clipT = 0;
@@ -1069,11 +1150,11 @@ export class Human {
 
   /** v9: the body's rest joints and geometry (the cape and the flames fit to them). */
   get restJoints(): Record<BoneName, { x: number; y: number; z: number }> {
-    return this.body.rest as Record<BoneName, { x: number; y: number; z: number }>;
+    return (this.native ? this.native.rest : this.body.rest) as Record<BoneName, { x: number; y: number; z: number }>;
   }
 
   get bodyGeometry(): BufferGeometry {
-    return this.body.geometry;
+    return this.native ? this.mesh.geometry : this.body.geometry;
   }
 
   /** v9: the look's toggles (Customize): 1 veins off, 2 cape off, 4 flames off. */
@@ -1158,12 +1239,14 @@ export class Human {
   }
 
   hideHead(on: boolean): void {
+    this.headHidden = on;
     const head = this.bone("head");
     const s = on ? 0.001 : 1;
     if (head.scale.x === s) return;
     head.scale.setScalar(s);
     head.updateMatrix();
-    this.skinDirty = true;
+    if (this.native) this.native.markDirty();
+    else this.skinDirty = true;
   }
 
   /**
@@ -1172,10 +1255,13 @@ export class Human {
    * updated). The caller removes it and disposes its skeleton (the geometry is the body's own).
    */
   ghost(mat: Material): SkinnedMesh {
-    this.skinDirty = true;
-    this.updateSkin();
+    if (this.native) this.native.flushSkin();
+    else {
+      this.skinDirty = true;
+      this.updateSkin();
+    }
     const src = this.mesh.skeleton;
-    const sk = new Skeleton(this.bones, src.boneInverses);
+    const sk = new Skeleton(src.bones, src.boneInverses);
     sk.boneMatrices = src.boneMatrices.slice();
     sk.computeBoneTexture();
     sk.update = () => {};
@@ -1197,7 +1283,8 @@ export class Human {
 
   /** A bone was turned by hand: the skin follows at the next render. */
   posed(): void {
-    this.skinDirty = true;
+    if (this.native) this.native.markDirty();
+    else this.skinDirty = true;
   }
 
   /**
@@ -1332,7 +1419,8 @@ export class Human {
 
   /** v6: the captain's armband on the left upper arm (the squad's leader), or not. */
   setCaptain(on: boolean): void {
-    if (on && this.band && this.bandFor !== this.body) {
+    const keyBody = this.native ?? this.body;
+    if (on && this.band && this.bandFor !== keyBody) {
       // The body changed under it (the operator's body, a new look): fit a new one.
       this.band.removeFromParent();
       this.band.geometry.dispose();
@@ -1340,9 +1428,12 @@ export class Human {
       this.band = null;
     }
     if (on && !this.band) {
-      this.band = armbandMesh(this.body.geometry, this.body.rest, "L");
-      this.bandFor = this.body;
-      this.bone("upperArmL").add(this.band);
+      const ual = this.bone("upperArmL");
+      const bi = this.mesh.skeleton.bones.indexOf(ual);
+      const inv = this.native && bi >= 0 ? this.mesh.skeleton.boneInverses[bi] : undefined;
+      this.band = armbandMesh(this.bodyGeometry, this.restJoints, "L", bi >= 0 ? bi : undefined, inv);
+      this.bandFor = keyBody;
+      ual.add(this.band);
     }
     if (this.band) this.band.visible = on;
   }
@@ -1356,8 +1447,11 @@ export class Human {
     }
     people.delete(this);
     releaseTexture(this.tex);
-    (this.mesh.material as Material).dispose();
-    this.opMat?.dispose();
+    if (this.native) this.native.dispose();
+    else {
+      (this.mesh.material as Material).dispose();
+      this.opMat?.dispose();
+    }
     this.dyn?.tex.dispose();
     for (const it of this.items.values()) for (const m of it.meshes) (m.material as Material).dispose();
     this.baseMat?.dispose();

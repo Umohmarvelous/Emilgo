@@ -797,18 +797,18 @@ export class Screens {
             <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : d.product ? ` · ${esc(t("Store"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
           </button>${action}</div>`;
       };
-    // (the Black Spider wears his own hood and mask: hair and masks are ÀṢẸ's)
-    const note = op?.body === "m" && (k.slot === "hair" || k.slot === "face") ? `<p class="note">${esc(t("The Black Spider wears his own hood and mask: hair and masks show on ÀṢẸ."))}</p>` : "";
+    // (the African Warrior wears his own feathered headdress: hair and masks are ÀṢẸ's)
+    const note = op?.body === "m" && (k.slot === "hair" || k.slot === "face") ? `<p class="note">${esc(t("The African Warrior wears his own headdress: hair and masks show on ÀṢẸ."))}</p>` : "";
     return `${slots}${note}<div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
   }
 
-  /** The operators (the Black Spider, ÀṢẸ) and, for ÀṢẸ, her evolution and cores (shop/mythic.ts). */
+  /** The operators (the African Warrior, ÀṢẸ) and, for ÀṢẸ, her evolution and cores (shop/mythic.ts). */
   private operatorPanel(op: NonNullable<StoreState["kit"]>["op"]): string {
     if (!op) return "";
     const ashe = PRODUCT_BY_ID[ASHE_PRODUCT];
-    const spiderTile = `<div class="tile kit-tile r-epic${op.body === "m" ? " on" : ""}" style="--rc:${RARITY_COLOUR.epic}">
-        <button data-act="look" data-key="body" data-val="m" class="kit-try" aria-label="${esc(t("Try on"))} Black Spider">
-          <span class="kit-rarity">${esc(t("epic")).toUpperCase()} · ${esc(t("Free"))}</span><span class="t">Black Spider</span><span class="s">${esc(t("Everyone's operator: hooded, masked, a red spider on his chest. Every colourway recolours his red."))}</span>
+    const warriorTile = `<div class="tile kit-tile r-epic${op.body === "m" ? " on" : ""}" style="--rc:${RARITY_COLOUR.epic}">
+        <button data-act="look" data-key="body" data-val="m" class="kit-try" aria-label="${esc(t("Try on"))} African Warrior">
+          <span class="kit-rarity">${esc(t("epic")).toUpperCase()} · ${esc(t("Free"))}</span><span class="t">African Warrior</span><span class="s">${esc(t("Everyone's operator: a feathered headdress, a woven wrap and his own moves. Every colourway recolours him."))}</span>
         </button>${op.body === "m" ? `<button class="btn secondary on" style="height:32px;width:100%" disabled>${esc(t("Equipped"))}</button>` : `<button class="btn primary" style="height:32px;width:100%" data-act="look" data-key="body" data-val="m">${esc(t("Equip"))}</button>`}</div>`;
     const asheAction = op.ashe
       ? op.body === "f"
@@ -837,7 +837,7 @@ export class Screens {
       }).join("")}</div>
       <p class="note">${esc(t("Evolutions and cores are looks, earned by playing. Every operator has the same abilities."))}</p>`;
     }
-    return `<div class="grid wide">${spiderTile}${asheTile}</div>${evo}`;
+    return `<div class="grid wide">${warriorTile}${asheTile}</div>${evo}`;
   }
 
   /** Character editor: the operator's kit (shop/kit.ts) and the body's height. */
@@ -1586,7 +1586,7 @@ export class Screens {
             ? `<span style="display:flex;gap:6px"><button class="btn secondary" style="height:30px" data-act="reset-no">Cancel</button><button class="btn primary" style="height:30px" data-act="reset-yes">Reset</button></span>`
             : `<button class="btn secondary" style="height:30px" data-act="reset">Reset</button>`
         }</div>
-        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: “Black Spider Warrior Character 3d Model Free” by rt699448 (CC BY 4.0, Sketchfab; rigged for LOOTLINE) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Everything else: LOOTLINE.</small></span></div>`;
+        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior (stylised, his own rig and moves; supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Everything else: LOOTLINE.</small></span></div>`;
     }
     this.sheet("settings", "Settings", body, { tabs, side: "wide", back: from === "pause" ? "pause-menu" : "back" });
   }

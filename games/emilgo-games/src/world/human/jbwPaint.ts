@@ -9,7 +9,7 @@ import { Color, type Material, type Matrix4, MeshPhysicalMaterial, type WebGLPro
 /** The clock her evolution's light pulses on (Human.update keeps it: index.ts mythicClock). */
 export const mythicClock = { value: 0 };
 
-/** The colourways (src/shop/kit.ts skins), in the order the shaders know them (here and spiderPaint.ts). */
+/** The colourways (src/shop/kit.ts skins), in the order the shaders know them (here and warriorNative.ts). */
 export const WAYS = ["jaguar", "night", "jade", "ash", "royal", "obsidian", "bloodmoon"] as const;
 
 export interface PaintCtl {

@@ -419,7 +419,7 @@ export function wearProduct(look: Look, product: string): Look | null {
   return d ? { ...look, design: d.id } : null;
 }
 
-// (1 Dec 2026: "m" is the Black Spider, everyone's operator; "f" the warrior, ÀṢẸ, bought in the Store)
+// (1 Dec 2026: "m" was the Black Spider; 7 Dec: the African Warrior, everyone's operator; "f" the warrior, ÀṢẸ, bought in the Store)
 export const DEFAULT_LOOK: Look = { body: "m", skin: 4, hair: "lowcut", hairColor: 0, outfit: "street", extras: [], height: 1, hoodie: 2, design: "plain" };
 
 /** Clamp anything (saved settings, the wire) into a valid look. */
@@ -473,7 +473,7 @@ export function ownedOnly(look: Look, owned: ReadonlySet<string>): Look {
   const d = DESIGN_BY_ID[look.design];
   return {
     ...look,
-    // the warrior (ÀṢẸ) is bought in the Store (shop/mythic.ts ASHE_PRODUCT); without her, the Black Spider
+    // the warrior (ÀṢẸ) is bought in the Store (shop/mythic.ts ASHE_PRODUCT); without her, the African Warrior
     body: look.body === "f" && !owned.has(ASHE_PRODUCT) ? "m" : look.body,
     hoodie: hc?.product && !owned.has(hc.product) ? GREEN : look.hoodie,
     design: d?.product && !owned.has(d.product) ? "plain" : look.design,
@@ -484,7 +484,7 @@ export function ownedOnly(look: Look, owned: ReadonlySet<string>): Look {
 
 /** A believable stranger (CPU players, crowds). Never a shop item. */
 export function randomLook(rng: Rng): Look {
-  // (1 Dec 2026: most strangers are the Black Spider, everyone's operator; some have bought ÀṢẸ)
+  // (1 Dec 2026: most strangers are the African Warrior, everyone's operator; some have bought ÀṢẸ)
   const body: Body = rng.next() < 0.3 ? "f" : "m";
   const outfits = FREE_OUTFITS.filter((o) => o.id !== "hero" && (!o.fits || o.fits === body || rng.next() < 0.15));
   const hairs: HairId[] = body === "f" ? ["afro", "bun", "ponytail", "braids", "locs", "lowcut"] : ["lowcut", "fade", "locs", "bald", "afro", "lowcut"];

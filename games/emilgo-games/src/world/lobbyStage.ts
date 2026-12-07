@@ -459,7 +459,7 @@ export class LobbyStage {
   /**
    * 2 Dec 2026 (the ÀṢẸ doc's MVP, "The Ancestors Rise"): five Agojie spirits rise behind her once she stands with
    * her weapon: copies of her in her core's light, taller, in an arc behind the step, rising out of the ground and
-   * shimmering; they fade with the MVP's glow. Her only (the Black Spider has no ancestors' rite).
+   * shimmering; they fade with the MVP's glow. Her only (the African Warrior has no ancestors' rite).
    */
   private spirits: SkinnedMesh[] = [];
   private spiritT = -1;
@@ -493,14 +493,14 @@ export class LobbyStage {
     }
     if (h && this.mvpStep >= 0 && this.mvpStep < 3 && !h.clipNow) {
       this.mvpStep++;
-      // (the Black Spider, empty-handed: a hook and a cross, then his arms folded)
-      if (this.mvpStep === 1) h.playClip(h.spider ? "hook" : "swordCombo");
-      else if (this.mvpStep === 2) h.playClip(h.spider ? "foldArms" : "swordIdle", 7);
+      // (the African Warrior, empty-handed: a hook and a cross, then his arms folded)
+      if (this.mvpStep === 1) h.playClip(h.warrior ? "hook" : "swordCombo");
+      else if (this.mvpStep === 2) h.playClip(h.warrior ? "foldArms" : "swordIdle", 7);
     }
     this.spiritsUpdate(h, dt);
     const c = h?.clipNow;
     // The katana in the hand from the combo's start through the idle, back over the idle's last half second.
-    if (h && this.mvpStep >= 1 && !h.spider) this.katanaFollow(h, dt, this.mvpStep === 1 || (this.mvpStep === 2 && !!c && c.len - c.t > 0.5));
+    if (h && this.mvpStep >= 1 && !h.warrior) this.katanaFollow(h, dt, this.mvpStep === 1 || (this.mvpStep === 2 && !!c && c.len - c.t > 0.5));
     const want = this.mvpT >= 0 || (this.mvpStep >= 0 && this.mvpStep < 3) ? 1 : 0;
     this.mvpGlow += (want - this.mvpGlow) * Math.min(1, dt * (want ? 1.6 : 0.8));
     this.mvpLight.intensity = 10 * this.mvpGlow;
@@ -517,7 +517,7 @@ export class LobbyStage {
   }
 
   private spiritsUpdate(h: Human | undefined, dt: number): void {
-    // taken once she stands with it (the idle's first moments), never for the Black Spider
+    // taken once she stands with it (the idle's first moments), never for the African Warrior
     if (h && this.spiritT < 0 && !this.spirits.length && this.mvpStep === 2 && h.mythicStage > 0 && (h.clipNow?.t ?? 0) > 0.5) {
       this.spiritMat.color.set(MYTHIC_CORES[h.look.core ?? 0]?.hex ?? MYTHIC_CORES[0].hex);
       h.mesh.updateWorldMatrix(true, false);
@@ -790,8 +790,8 @@ export class LobbyStage {
     const playing = me.clipNow;
     if (!playing && this.idleNext <= 0 && !this.dragging && me.operator && !me.anim.emote) {
       const r = Math.random();
-      // (2 Dec 2026: the Black Spider too: he carries no katana, so his are the hood, a word, his arms folded)
-      if (me.spider) {
+      // (the African Warrior too: he carries no katana, so his are the hood, a word, his arms folded)
+      if (me.warrior) {
         if (r < 0.4) me.playClip("hood");
         else if (r < 0.7) me.playClip("talkIdle", 5.5);
         else me.playClip("foldArms", 5);

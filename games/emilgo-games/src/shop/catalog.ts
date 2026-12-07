@@ -55,8 +55,8 @@ export const PRODUCTS: Product[] = [
   // orisha cores. Looks only: every operator has the same abilities.
   { id: "op_ashe", kind: "operator", name: "ÀṢẸ, the Last Agojie", blurb: "The mythic operator: the warrior in her own beadwork and ochre locs. Five evolutions earned by playing, four orisha cores. Looks only.", price: 2500, icon: "crown" },
   // Colourways on either operator (shop/kit.ts skins).
-  { id: "way_obsidian", kind: "skin", name: "Obsidian Gold", blurb: "Black and gold: ÀṢẸ's pelt and cloth in obsidian, her bronze in gold; the Spider's red turns gold.", price: 800, icon: "skin", kit: "obsidian" },
-  { id: "way_bloodmoon", kind: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth on ÀṢẸ; a hotter, brighter red on the Spider.", price: 800, icon: "skin", kit: "bloodmoon" },
+  { id: "way_obsidian", kind: "skin", name: "Obsidian Gold", blurb: "Black and gold: ÀṢẸ's pelt and cloth in obsidian, her bronze in gold; the Warrior's red turns gold.", price: 800, icon: "skin", kit: "obsidian" },
+  { id: "way_bloodmoon", kind: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth on ÀṢẸ; a hotter, brighter red on the Warrior.", price: 800, icon: "skin", kit: "bloodmoon" },
 ];
 
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
@@ -107,7 +107,7 @@ export function allowedLook(want: WireLook | null | undefined, owned: ReadonlySe
   if (!want) return {};
   const look = cleanLook(fromWire(want));
   const out: WireLook = {
-    // ÀṢẸ only with her purchase; without it, the Black Spider
+    // ÀṢẸ only with her purchase; without it, the African Warrior
     g: look.body === "f" && !owned.has(ASHE_PRODUCT) ? "m" : look.body,
     s: look.skin,
     h: look.hair,
