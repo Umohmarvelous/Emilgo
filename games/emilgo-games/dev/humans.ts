@@ -9,7 +9,8 @@ import { newHold } from "../src/world/human/hold";
 import { realGunGeometry, realGunMaterial } from "../src/world/gunModels";
 import { setClipSet } from "../src/world/human/mocapPose";
 import { nativeOpTemplate } from "../src/world/human/op";
-import { warriorStyle } from "../src/world/human/warriorNative";
+import { skinMaskDebug, warriorStyle } from "../src/world/human/warriorNative";
+import { COLOURWAYS, SKIN_TONES } from "../src/world/human/colourways";
 import { loadScanLevel } from "../src/world/human/scanbody";
 import { FREE_OUTFITS, HAIRS, HOODIE_COLORS, OUTFITS, cleanLook, uniformLook, type Look } from "../src/world/human/wardrobe";
 
@@ -31,6 +32,7 @@ const WARRIOR: [number, number, number, string, number, string][] = [
 const wOnly = Number(q.get("only") ?? -1);
 // &style=0..3: the African Warrior's colour styles (warriorNative.ts WARRIOR_STYLES), for the owner to pick from
 if (q.get("style")) warriorStyle.value = Number(q.get("style"));
+if (q.get("skinmask")) skinMaskDebug.value = 1;
 const r = new WebGLRenderer({ canvas: document.getElementById("c") as HTMLCanvasElement, antialias: true });
 r.setPixelRatio(Math.min(2, devicePixelRatio));
 r.setSize(innerWidth, innerHeight);
@@ -94,7 +96,7 @@ if (set === "outfits") {
   // 7 Dec 2026: the African Warrior on his own rig (&gear=0 &hold=rifle): idle, walk, run, sprint, crouch, jump, aim,
   // low ready, sprint with the gun, pistol. &only=k: just that one.
   // &styles=1: the four colour styles side by side, standing (for the owner's pick).
-  const n = q.get("styles") ? 4 : q.get("only") ? 1 : WARRIOR.length;
+  const n = q.get("styles") ? 4 : q.get("tones") ? SKIN_TONES.length : q.get("ways") ? COLOURWAYS.length : q.get("only") ? 1 : WARRIOR.length;
   for (let i = 0; i < n; i++) looks.push(base({ body: q.get("body") === "f" ? "f" : "m" }));
 } else if (set === "poses") {
   for (const p of ["relaxed", "hip", "hair", "hero", "arms"]) looks.push(base({ body: p === "hero" || p === "arms" ? "m" : "f", hair: "afro", outfit: p === "hero" ? "hero" : "patch_dress", skin: 3 }));
@@ -104,7 +106,7 @@ if (q.get("n")) looks.length = Math.min(looks.length, Number(q.get("n")));
 const people: Human[] = [];
 /** set=warrior: each held gun's model, placed where the hold put it every frame. */
 const guns: [Human, Mesh][] = [];
-const gap = set === "face" ? 0.5 : set === "warrior" ? 1.0 : 0.85;
+const gap = set === "face" ? 0.5 : set === "warrior" ? (q.get("ways") ? 0.75 : 1.0) : 0.85;
 (window as unknown as { __people: Human[] }).__people = people;
 (window as unknown as { __native: typeof nativeOpTemplate }).__native = nativeOpTemplate;
 looks.forEach((l, i) => {
@@ -139,7 +141,10 @@ looks.forEach((l, i) => {
     h.hold = hd;
   }
   if (set === "warrior" && q.get("styles")) setTimeout(() => ((h.mesh.material as { userData: { style?: number } }).userData.style = i), 0);
-  if (set === "warrior" && !q.get("styles")) {
+  // &tones=1: every skin tone; &ways=1: every colourway (colourways.ts), standing, on the chosen body.
+  const lineup = q.get("tones") || q.get("ways");
+  if (set === "warrior" && lineup) h.setKit(wornFrom(q.get("tones") ? `.....${SKIN_TONES[i].id}` : `...${COLOURWAYS[i].id}..${q.get("tone") ?? ""}`));
+  if (set === "warrior" && !q.get("styles") && !lineup) {
     const w = WARRIOR[wOnly >= 0 ? wOnly : i];
     if (w[3]) {
       const hd = newHold(w[3] as never);
@@ -243,7 +248,7 @@ function tick(now: number) {
     });
   } else if (set === "warrior") {
     people.forEach((p, i) => {
-      const w = WARRIOR[q.get("styles") ? 0 : wOnly >= 0 ? wOnly : i];
+      const w = WARRIOR[q.get("styles") || q.get("tones") || q.get("ways") ? 0 : wOnly >= 0 ? wOnly : i];
       p.update(dt, w[0], w[1], w[2]);
     });
   } else for (const p of people) p.update(dt, speed, stance);

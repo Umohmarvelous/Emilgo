@@ -30,7 +30,7 @@ import { PRODUCTS, PRODUCT_BY_ID } from "../shop/catalog";
 import type { FriendState } from "../social/friends";
 import type { Look } from "../world/human/wardrobe";
 import { awardTitle, awardsBody, emblem } from "./awards";
-import { KIT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
+import { KIT, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
 import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
@@ -394,7 +394,7 @@ export class Screens {
     const node = document.createElement("div");
     node.className = "reward";
     node.setAttribute("role", "dialog");
-    const SLOT: Record<KitSlot, string> = { hair: "Hair", face: "Mask", back: "Weapon", skin: "Operator skin", flair: "Profile frame" };
+    const SLOT: Record<KitSlot, string> = { hair: "Hair", face: "Mask", back: "Weapon", skin: "Operator skin", flair: "Profile frame", tone: "Skin tone" };
     const show = () => {
       const d = items[i];
       node.style.setProperty("--rc", RARITY_COLOUR[d.rarity]);
@@ -775,8 +775,8 @@ export class Screens {
    * with naira, rank items are earned (locked until the rank, then yours for good), defaults are free.
    */
   private kitPanel(kit: StoreState["kit"], cp: number): string {
-      const k = kit ?? { had: [], worn: { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain" }, trying: "", slot: "op" as const };
-      const SLOT_NAME: Record<KitSlot | "op", string> = { op: "Operator", hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames" };
+      const k: NonNullable<StoreState["kit"]> = kit ?? { had: [], worn: { ...KIT_DEFAULT }, trying: "", slot: "op" };
+      const SLOT_NAME: Record<KitSlot | "op", string> = { op: "Operator", hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames", tone: "Skin tone" };
       const slots = `<div class="kit-slots">${(["op", ...KIT_SLOTS] as const).map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
       if (k.slot === "op") return slots + this.operatorPanel(k.op);
       const op = k.op;

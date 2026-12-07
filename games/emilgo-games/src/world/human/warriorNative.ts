@@ -36,6 +36,7 @@ import {
 
 import type { AnimState } from "./animator";
 import type { PaintCtl } from "./jbwPaint";
+import { COLOURWAYS, SKIN_TONES, WARRIOR_NATURAL } from "./colourways";
 import type { Tier } from "./mesh";
 import type { NativeOpTemplate, NativeSpec } from "./op";
 import { BONES, PARENT, type BoneName, type V3 } from "./skeleton";
@@ -101,11 +102,14 @@ function frame(d: Vector3, r: Vector3, out: Quaternion): Quaternion {
 }
 
 /**
- * His colour (the owner, 7 Dec 2026: "re-design the new model … adding new color only"): only the cloth's dye changes,
- * never the model. His texture's saturated reds (the wrap, the sash, the panels) and oranges/golds (their stripes, the
- * trims) are re-dyed two colours, their light and pattern kept (each texel's brightness carries over); the skin,
- * leather, beads and feathers are less saturated and stay as painted. The styles the owner picks the default from
- * (dev/humans.html?set=warrior&style=1..3), then the Store colourways (jbwPaint.ts WAYS) on him.
+ * His colour (the owner, 7 Dec 2026: "re-design the new model … adding new color only"; then "re-color the whole model
+ * skin … realistic skin color [without] the dark shading … that makes it look like a cartoon"). Nothing on the model
+ * changes but its colours:
+ *   - his skin (the texture's muted warm mauves, told from the leather by hue and from the cloth by saturation) takes
+ *     a real skin tone (colourways.ts SKIN_TONES; "natural": WARRIOR_NATURAL), the painted shading kept only at
+ *     about 40% of its depth (the scene's lights shade him), a soft skin sheen instead of the paint's matte;
+ *   - his cloth's saturated reds and oranges/golds are re-dyed two colours (a colourway's `cloth` and `trim`), their
+ *     light and pattern kept. At the default colourway: the default style (WARRIOR_STYLES, dev/humans.html&styles=1).
  */
 export const WARRIOR_STYLES: readonly { name: string; red: number; gold: number }[] = [
   { name: "As sent", red: -1, gold: -1 },
@@ -115,16 +119,8 @@ export const WARRIOR_STYLES: readonly { name: string; red: number; gold: number 
 ];
 /** The default style (0: as sent): the owner's pick goes here. */
 export const warriorStyle = { value: 0 };
-/** The colourways on him (WAYS order: jaguar = his default style, night, jade, ash, royal, obsidian, bloodmoon). */
-const WAY_DYE: readonly [number, number][] = [
-  [-1, -1],
-  [0x3a1660, 0xb58cff],
-  [0x0f5a4a, 0x9fe8c8],
-  [0x3a3b40, 0xd6d6da],
-  [0x23207a, 0xe0b23c],
-  [0x121214, 0xe8b54a],
-  [0xa80a14, 0xff4a22],
-];
+/** Dev: 1 paints where the shader finds his skin red (dev/humans.html&skinmask=1). */
+export const skinMaskDebug = { value: 0 };
 
 function warriorNativeMaterial(srcMat: Material, tier: Tier): { mat: Material } & PaintCtl {
   const map = (srcMat as MeshStandardMaterial).map ?? null;
@@ -137,35 +133,51 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier): { mat: Material } 
   const mann = { value: 0 };
   const hair = { value: 1 };
   const spear = { value: 1 };
+  const tone = { value: 0 };
   const dyeRed = { value: new Color() };
   const dyeGold = { value: new Color() };
   const dyeOn = { value: 0 };
-  // The dye follows the colourway (or, at none, the default style) each frame it's drawn.
+  const skinCol = { value: new Color(WARRIOR_NATURAL) };
+  // (only a textured body is his: the mannequin's plain colour is left alone)
+  const skinOn = { value: map ? 1 : 0 };
+  // The dye follows the colourway (or, at the default, the default style), the skin its tone, each frame it's drawn.
   mat.onBeforeRender = () => {
-    const w = Math.max(0, Math.min(WAY_DYE.length - 1, Math.round(way.value)));
+    const w = COLOURWAYS[Math.max(0, Math.min(COLOURWAYS.length - 1, Math.round(way.value)))];
     const st = WARRIOR_STYLES[(mat.userData.style as number | undefined) ?? warriorStyle.value] ?? WARRIOR_STYLES[0];
-    const [r, g] = w > 0 ? WAY_DYE[w] : [st.red, st.gold];
+    const [r, g] = w.cloth >= 0 ? [w.cloth, w.trim] : [st.red, st.gold];
     dyeOn.value = r >= 0 ? 1 : 0;
     if (r >= 0) {
       dyeRed.value.setHex(r);
       dyeGold.value.setHex(g);
     }
+    const t = SKIN_TONES[Math.round(tone.value)];
+    skinCol.value.setHex(t && t.hex >= 0 ? t.hex : WARRIOR_NATURAL);
   };
   mat.onBeforeCompile = (sh: WebGLProgramParametersWithUniforms) => {
     sh.uniforms.uMann = mann;
     sh.uniforms.uDyeRed = dyeRed;
     sh.uniforms.uDyeGold = dyeGold;
     sh.uniforms.uDyeOn = dyeOn;
+    sh.uniforms.uSkin = skinCol;
+    sh.uniforms.uSkinOn = skinOn;
+    sh.uniforms.uSkinDbg = skinMaskDebug;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float _skin; varying float vSkin;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = _skin;");
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-uniform float uMann; uniform float uDyeOn; uniform vec3 uDyeRed; uniform vec3 uDyeGold;`,
+varying float vSkin;
+uniform float uMann; uniform float uDyeOn; uniform vec3 uDyeRed; uniform vec3 uDyeGold;
+uniform vec3 uSkin; uniform float uSkinOn; uniform float uSkinDbg;
+float gSkin;`,
       )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-if (uDyeOn > 0.5) {
+gSkin = 0.0;
+if (uSkinOn > 0.5) {
   // In display terms (the texture as painted): hue, saturation, brightness.
   vec3 c = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
   float mx = max(c.r, max(c.g, c.b));
@@ -177,24 +189,34 @@ if (uDyeOn > 0.5) {
     else if (mx == c.g) hue = ((c.b - c.r) / (mx - mn) + 2.0) / 6.0;
     else hue = ((c.r - c.g) / (mx - mn) + 4.0) / 6.0;
   }
-  // The dyed cloth: strongly saturated reds to golds (skin ~0.45, leather ~0.6 stay out), not the near-black seams.
-  float cloth = smoothstep(0.68, 0.8, sat) * smoothstep(0.18, 0.3, mx) * (1.0 - smoothstep(0.15, 0.2, hue) * step(hue, 0.9));
-  // Red (and crimson) parts take the main dye, orange and gold ones the trim's.
+  float hs = hue > 0.5 ? hue - 1.0 : hue;
+  // His skin: on the texture's skin islands (vSkin, baked by tools/operator/african.ts: his leather is painted the
+  // same orange-brown), the skin-coloured paint (not the face paint's bright orange, the seams, the beads).
+  gSkin = vSkin * smoothstep(0.004, 0.016, hs) * (1.0 - smoothstep(0.075, 0.09, hs)) * smoothstep(0.38, 0.5, sat) * (1.0 - smoothstep(0.86, 0.93, sat))
+        * smoothstep(0.1, 0.16, mx) * (1.0 - smoothstep(0.74, 0.82, mx));
+  // The dyed cloth: strongly saturated reds to golds, not the near-black seams.
+  float cloth = uDyeOn * smoothstep(0.68, 0.8, sat) * smoothstep(0.18, 0.3, mx) * (1.0 - smoothstep(0.15, 0.2, hue) * step(hue, 0.9));
   float redness = 1.0 - smoothstep(0.025, 0.065, hue < 0.5 ? hue : 0.0);
   vec3 dye = mix(uDyeGold, uDyeRed, redness);
-  // Its light and pattern: the texel's brightness against the paint's own (a mid red ~0.6, a mid orange ~0.85).
   float lit = mx / mix(0.85, 0.62, redness);
-  vec3 dyed = dye * pow(clamp(lit, 0.0, 1.5), 2.2);
-  diffuseColor.rgb = mix(diffuseColor.rgb, dyed, cloth);
+  diffuseColor.rgb = mix(diffuseColor.rgb, dye * pow(clamp(lit, 0.0, 1.5), 2.2), cloth);
+  // Real skin: the tone; the paint's light and shade mostly from a blurred read of it (its drawn muscle lines
+  // soften away: the model's own form and the scene's lights shade him), kept at ~35% of its depth.
+  vec3 cb = pow(max(texture2D(map, vMapUv, 3.0).rgb, vec3(0.0)), vec3(1.0 / 2.2));
+  float mxb = max(cb.r, max(cb.g, cb.b));
+  float shade = clamp(pow(mix(mxb, mx, 0.3) / 0.45, 0.35), 0.72, 1.18);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uSkin * pow(shade, 2.2), gSkin);
+  if (uSkinDbg > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.0, 0.0), gSkin);
 }
 if (uMann > 0.5) {
   float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   diffuseColor.rgb = vec3(0.34, 0.35, 0.37) * (0.85 + 0.6 * lum);
 }`,
-      );
+      )
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, gSkin);");
   };
   mat.customProgramCacheKey = () => `warriorNative:${tier === 0 ? "L" : "S"}`;
-  return { mat, way, mann, hair, spear };
+  return { mat, way, mann, hair, spear, tone };
 }
 
 /** His locomotion clips and the speed (m/s) each is played at its own rate (measured from its feet at load). */

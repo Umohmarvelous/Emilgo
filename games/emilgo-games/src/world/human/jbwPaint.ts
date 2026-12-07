@@ -4,6 +4,7 @@
 // Mayan warriors: a Maasai red shuka (sash and tie), a jaguar pelt (skirt, armbands, the cord's tail),
 // a tanned hide top with a Mayan step-fret band, black war trousers, rawhide leg lacing, Maasai
 // beadwork collars, bronze, bone claws, wound cotton at the wrists.
+import { COLOURWAYS, SKIN_TONES } from "./colourways";
 import { Color, type Material, type Matrix4, MeshPhysicalMaterial, type WebGLProgramParametersWithUniforms } from "three";
 
 /** The clock her evolution's light pulses on (Human.update keeps it: index.ts mythicClock). */
@@ -19,6 +20,8 @@ export interface PaintCtl {
   spear: { value: number };
   /** her colourway (WAYS index) */
   way: { value: number };
+  /** the skin tone (colourways.ts SKIN_TONES index; 0 "natural": the operator's own) */
+  tone?: { value: number };
   /** 1: a plain mannequin (other players in the lobby rooms), every part one clay grey */
   mann: { value: number };
   /**
@@ -38,6 +41,25 @@ export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix
   mat ??= new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.6, sheen: 0.35, sheenColor: new Color(0x6b4a3a), sheenRoughness: 0.6, clearcoat: 0.04, clearcoatRoughness: 0.5 }) as unknown as M;
   const uRest = { value: rest }, hair = { value: 1 }, spear = { value: 1 }, way = { value: 0 }, mann = { value: 0 };
   const evo = { value: 1 }, core = { value: new Color(1, 0.62, 0.16) };
+  // 7 Dec 2026: the colourways past her seven hand-set ones, and the skin tone (colourways.ts), set as she's drawn
+  const tone = { value: 0 };
+  const wCloth = { value: new Color() }, wTrim = { value: new Color() }, wMetal = { value: new Color() }, wPelt = { value: new Color() }, wDark = { value: new Color() };
+  const toneC = { value: new Color() }, toneOn = { value: 0 };
+  const prev = mat.onBeforeRender;
+  mat.onBeforeRender = function (this: Material, ...args: Parameters<Material["onBeforeRender"]>) {
+    prev.apply(this, args);
+    const w = COLOURWAYS[Math.max(0, Math.min(COLOURWAYS.length - 1, Math.round(way.value)))];
+    if (w.cloth >= 0) {
+      wCloth.value.setHex(w.cloth);
+      wTrim.value.setHex(w.trim);
+      wMetal.value.setHex(w.metal);
+      wPelt.value.setHex(w.pelt);
+      wDark.value.setHex(w.dark);
+    }
+    const t = SKIN_TONES[Math.round(tone.value)];
+    toneOn.value = t && t.hex >= 0 ? 1 : 0;
+    if (toneOn.value) toneC.value.setHex(t.hex);
+  };
   const hook = (sh: WebGLProgramParametersWithUniforms) => {
     sh.uniforms.uRest = uRest;
     sh.uniforms.uEvo = evo;
@@ -47,6 +69,13 @@ export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix
     sh.uniforms.uSpear = spear;
     sh.uniforms.uWay = way;
     sh.uniforms.uMann = mann;
+    sh.uniforms.uWCloth = wCloth;
+    sh.uniforms.uWTrim = wTrim;
+    sh.uniforms.uWMetal = wMetal;
+    sh.uniforms.uWPelt = wPelt;
+    sh.uniforms.uWDark = wDark;
+    sh.uniforms.uToneC = toneC;
+    sh.uniforms.uToneOn = toneOn;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float _part; uniform mat4 uRest; flat varying float vMat; varying vec3 vRest;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMat = _part; vRest = (uRest * vec4(position, 1.0)).xyz;");
@@ -54,6 +83,7 @@ export function jbwPaint<M extends Material = MeshPhysicalMaterial>(rest: Matrix
       .replace("#include <common>", `#include <common>
 flat varying float vMat; varying vec3 vRest; uniform float uHair; uniform float uSpear; uniform float uWay; uniform float uMann;
 uniform float uEvo; uniform vec3 uCore; uniform float uPulse;
+uniform vec3 uWCloth; uniform vec3 uWTrim; uniform vec3 uWMetal; uniform vec3 uWPelt; uniform vec3 uWDark; uniform vec3 uToneC; uniform float uToneOn;
 // colourways: jaguar, night, jade, ash, royal, obsidian (gold on black), bloodmoon (crimson on black)
 const vec3 PELT_A[7] = vec3[7](vec3(0.3, 0.15, 0.035), vec3(0.014, 0.012, 0.014), vec3(0.3, 0.15, 0.035), vec3(0.5, 0.5, 0.48), vec3(0.55, 0.34, 0.04), vec3(0.016, 0.014, 0.012), vec3(0.2, 0.008, 0.006));
 const vec3 PELT_B[7] = vec3[7](vec3(0.42, 0.24, 0.07), vec3(0.035, 0.03, 0.034), vec3(0.42, 0.24, 0.07), vec3(0.68, 0.67, 0.64), vec3(0.78, 0.52, 0.1), vec3(0.045, 0.04, 0.034), vec3(0.32, 0.018, 0.012));
@@ -64,6 +94,16 @@ const vec3 THREAD[7] = vec3[7](vec3(0.03, 0.06, 0.28), vec3(0.02, 0.02, 0.02), v
 const vec3 TROUSER[7] = vec3[7](vec3(0.022, 0.019, 0.017), vec3(0.016, 0.015, 0.016), vec3(0.012, 0.03, 0.022), vec3(0.16, 0.16, 0.16), vec3(0.02, 0.016, 0.012), vec3(0.012, 0.011, 0.012), vec3(0.02, 0.008, 0.008));
 const vec3 BAND[7] = vec3[7](vec3(0.42, 0.08, 0.025), vec3(0.2, 0.02, 0.01), vec3(0.0, 0.28, 0.2), vec3(0.03, 0.06, 0.28), vec3(0.7, 0.48, 0.08), vec3(0.68, 0.46, 0.08), vec3(0.45, 0.015, 0.01));
 const vec3 METAL[7] = vec3[7](vec3(0.55, 0.34, 0.14), vec3(0.26, 0.17, 0.09), vec3(0.75, 0.55, 0.2), vec3(0.62, 0.62, 0.64), vec3(0.95, 0.7, 0.25), vec3(1.0, 0.74, 0.3), vec3(0.3, 0.27, 0.26));
+// past the seventh: the colourway's five colours (colourways.ts), each part's from them
+vec3 wPA(int w){ return w < 7 ? PELT_A[w] : uWPelt*0.62; }
+vec3 wPB(int w){ return w < 7 ? PELT_B[w] : uWPelt; }
+vec3 wInk(int w){ return w < 7 ? INK[w] : uWDark*0.5; }
+vec3 wCA(int w){ return w < 7 ? CLOTH_A[w] : uWCloth*0.72; }
+vec3 wCB(int w){ return w < 7 ? CLOTH_B[w] : uWCloth; }
+vec3 wTh(int w){ return w < 7 ? THREAD[w] : uWTrim; }
+vec3 wTr(int w){ return w < 7 ? TROUSER[w] : uWDark; }
+vec3 wBand(int w){ return w < 7 ? BAND[w] : uWTrim*0.85; }
+vec3 wMet(int w){ return w < 7 ? METAL[w] : uWMetal; }
 // ÀṢẸ's engravings: West African sign lines (chevrons and eye-diamonds, in bands round her), in her rest frame
 float glyphs(vec3 p){
   float a = atan(p.x, p.z)*7.6394, y = p.y*48.0;
@@ -106,6 +146,8 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
   // 11 bangle 12 armband 13 shaft 14 blade 15 strap 16 tail 17 armbead 18 wrap (jbw-edit.ts) 19 dread 20 cuff (jbw-hair.ts)
   if (M == 0) {
     c = mix(vec3(0.062, 0.03, 0.018), vec3(0.11, 0.055, 0.032), n1); gR = 0.5 + 0.06*n2;
+    // a skin tone chosen (colourways.ts): the same mottle round it
+    if (uToneOn > 0.5) c = uToneC * mix(0.78, 1.12, n1);
   } else if (M == 1) {
     // necklaces: rows of glass beads, the pendants brass
     float k = p.y*300.0 + n1*2.0;
@@ -117,7 +159,7 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     c = mix(vec3(0.03, 0.015, 0.01), c, smoothstep(1.86, 1.7, p.y) * 0.8 + 0.2); gR = 0.75;
   } else if (M == 3 || M == 11) {
     // bronze, dark with wear
-    c = METAL[WY]*(0.75 + 0.3*n1); gR = 0.35; gM = 1.0;
+    c = wMet(WY)*(0.75 + 0.3*n1); gR = 0.35; gM = 1.0;
   } else if (M == 4) {
     // the bead roll at her waist: bone and red, alternate rows
     float k = p.y*160.0 + n1;
@@ -130,14 +172,14 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
       vec2 g = vec2(ang*16.0, bandY/0.3*3.0); vec2 f = fract(g), cl = floor(g);
       float fret = mod(cl.x + cl.y, 2.0) < 1.0 ? step(f.y, f.x) : step(f.x, f.y);
       float edge = step(bandY, 0.03) + step(0.27, bandY);
-      c = mix(mix(BAND[WY], vec3(0.02, 0.015, 0.012), fret*fade(g.x)), METAL[WY]*1.1, min(1.0, edge)); gR = 0.7;
+      c = mix(mix(wBand(WY), vec3(0.02, 0.015, 0.012), fret*fade(g.x)), wMet(WY)*1.1, min(1.0, edge)); gR = 0.7;
     }
   } else if (M == 7 || M == 12) {
     // jaguar pelt: tawny gold, paler low, black rosettes
     float ink; float heart = pelt(p, ink);
-    c = mix(PELT_A[WY], PELT_B[WY], n1) * (0.85 + 0.25*vn(p*300.0));
+    c = mix(wPA(WY), wPB(WY), n1) * (0.85 + 0.25*vn(p*300.0));
     c = mix(c, c*0.62, heart);
-    c = mix(c, INK[WY], ink*fade(p.y*34.0));
+    c = mix(c, wInk(WY), ink*fade(p.y*34.0));
     if (WY == 4) { gM = 0.6; gR = 0.45; }
     gR = 0.85;
   } else if (M == 6 || M == 10) {
@@ -145,13 +187,13 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
     vec2 g = vec2(ang*(M == 6 ? 5.0 : 9.0), p.y*(M == 6 ? 18.0 : 30.0));
     vec2 f = fract(g);
     float blk = max(step(f.x, 0.07), step(f.y, 0.07))*fade(g.y), blu = max(step(abs(f.x - 0.5), 0.025), step(abs(f.y - 0.5), 0.025))*fade(g.y);
-    c = mix(CLOTH_A[WY], CLOTH_B[WY], n1);
+    c = mix(wCA(WY), wCB(WY), n1);
     c = mix(c, vec3(0.03, 0.02, 0.02), blk*0.85);
-    c = mix(c, THREAD[WY], blu*0.8);
+    c = mix(c, wTh(WY), blu*0.8);
     gR = 0.82;
   } else if (M == 8 || M == 16) {
     // black war trousers (and the tassel's cord, fused into them): cotton dyed in iron and mud, the weave just showing
-    c = mix(TROUSER[WY], TROUSER[WY]*2.0 + 0.008, n1) * (0.85 + 0.3*n2); gR = 0.9;
+    c = mix(wTr(WY), wTr(WY)*2.0 + 0.008, n1) * (0.85 + 0.3*n2); gR = 0.9;
   } else if (M == 9) {
     // rawhide strips bound with crossed thongs
     c = mix(vec3(0.33, 0.22, 0.12), vec3(0.45, 0.32, 0.18), n1);
@@ -204,5 +246,5 @@ float pelt(vec3 p, out float ink){ vec3 q = p*34.0; vec3 i = floor(q); float d1 
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = gM;")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = gR;");
   };
-  return { mat, hook, hair, spear, way, mann, evo, core };
+  return { mat, hook, hair, spear, way, mann, evo, core, tone };
 }

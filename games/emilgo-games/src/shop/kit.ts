@@ -7,6 +7,10 @@
 //   back     the weapon across her back: her spear, or one a rank gives
 //   skin     her kit's colourway: the jaguar default, or one bought or earned
 //   flair    the frame on her name card and profile (rank rewards)
+//   tone     (7 Dec 2026) the skin's own colour, real skin tones, free for everyone (colourways.ts SKIN_TONES)
+//
+// 7 Dec 2026 (the owner: "create up to 20-25 skins tone, colours, clothes … players can apply them on all
+// operators"): ten skin tones and fifteen more colourways (colourways.ts), on the African Warrior and ÀṢẸ alike.
 //
 // Each item is FREE (the defaults), bought with CP (CP is only earned by playing, as the figurines were),
 // a RANK reward: unlocked for good the moment a player's rank reaches it, and presented then
@@ -27,8 +31,8 @@
 import { divisionIndex } from "../content/validate";
 import { rankOf, TIERS } from "../rank/ladder";
 
-export type KitSlot = "hair" | "face" | "back" | "skin" | "flair";
-export const KIT_SLOTS: readonly KitSlot[] = ["hair", "face", "back", "skin", "flair"];
+export type KitSlot = "hair" | "face" | "back" | "skin" | "flair" | "tone";
+export const KIT_SLOTS: readonly KitSlot[] = ["hair", "face", "back", "skin", "flair", "tone"];
 /** CODM's rarities, by colour: what the reward screen and the store tiles wear. */
 export type Rarity = "common" | "rare" | "epic" | "legendary" | "mythic";
 export const RARITY_COLOUR: Record<Rarity, string> = { common: "#9aa3ad", rare: "#3d9bff", epic: "#b25cff", legendary: "#ffb22e", mythic: "#ff3d3d" };
@@ -48,6 +52,8 @@ export interface KitItem {
   was?: string[];
   /** It covers the head: no hair shows under it. */
   coversHair?: boolean;
+  /** Its swatch on the tile (a colourway's cloth and trim, a skin tone), as CSS colours. */
+  swatch?: [string, string?];
 }
 
 export const KIT: readonly KitItem[] = [
@@ -55,7 +61,7 @@ export const KIT: readonly KitItem[] = [
   { id: "locs", slot: "hair", name: "Ochre Locs", blurb: "Her own long locs, rolled in red ochre, gathered at the crown.", rarity: "common" },
   { id: "bare", slot: "face", name: "Bare Face", blurb: "Nothing between you and them.", rarity: "common" },
   { id: "spear", slot: "back", name: "Iron Spear", blurb: "ÀṢẸ's own spear, across her back (the Warrior goes bare-backed).", rarity: "common" },
-  { id: "jaguar", slot: "skin", name: "Jaguar", blurb: "Jaguar pelt, a Maasai red shuka, black war trousers.", rarity: "common" },
+  { id: "jaguar", slot: "skin", name: "Jaguar", blurb: "Jaguar pelt, a Maasai red shuka, black war trousers.", rarity: "common", swatch: ["#a8221a", "#e0902a"] },
   { id: "plain", slot: "flair", name: "Recruit", blurb: "A plain frame. Every frame after it is earned.", rarity: "common" },
   // hair, for CP
   { id: "afro", slot: "hair", name: "Crown Afro", blurb: "A full, round afro.", rarity: "rare", cp: 1800 },
@@ -63,10 +69,10 @@ export const KIT: readonly KitItem[] = [
   { id: "nubian", slot: "hair", name: "Nubian Bob", blurb: "The thick, layered bob of Nubia's archers.", rarity: "rare", cp: 1500 },
   { id: "headwrap", slot: "hair", name: "War Wrap", blurb: "A madder-red cloth wound high round the head.", rarity: "rare", cp: 1200 },
   // skins (colourways)
-  { id: "ash", slot: "skin", name: "Ash Ghost", blurb: "White clay and a snow-leopard pelt: seen once, at dawn.", rarity: "epic", cp: 2500 },
-  { id: "night", slot: "skin", name: "Night Raid", blurb: "Black panther pelt, oxblood cloth, dark bronze. On the Warrior: violet.", rarity: "rare", rank: "pro-2", was: ["outfit_midnight"] },
-  { id: "jade", slot: "skin", name: "Mayan Jade", blurb: "Jade and turquoise, a jaguar knight's colours.", rarity: "epic", rank: "master-1", was: ["outfit_ankara"] },
-  { id: "royal", slot: "skin", name: "Royal Gold", blurb: "Gold cloth, a gold leopard, polished gold.", rarity: "legendary", rank: "grandmaster-2", was: ["outfit_gold"] },
+  { id: "ash", slot: "skin", name: "Ash Ghost", blurb: "White clay and a snow-leopard pelt: seen once, at dawn.", rarity: "epic", cp: 2500, swatch: ["#3a3b40", "#d6d6da"] },
+  { id: "night", slot: "skin", name: "Night Raid", blurb: "Black panther pelt, oxblood cloth, dark bronze. On the Warrior: violet.", rarity: "rare", rank: "pro-2", was: ["outfit_midnight"], swatch: ["#3a1660", "#b58cff"] },
+  { id: "jade", slot: "skin", name: "Mayan Jade", blurb: "Jade and turquoise, a jaguar knight's colours.", rarity: "epic", rank: "master-1", was: ["outfit_ankara"], swatch: ["#0f5a4a", "#9fe8c8"] },
+  { id: "royal", slot: "skin", name: "Royal Gold", blurb: "Gold cloth, a gold leopard, polished gold.", rarity: "legendary", rank: "grandmaster-2", was: ["outfit_gold"], swatch: ["#23207a", "#e0b23c"] },
   // rank rewards: masks, weapons, frames
   { id: "frame_bronze", slot: "flair", name: "Bronze Spear", blurb: "A bronze frame, crossed spears.", rarity: "rare", rank: "rookie-3" },
   { id: "iron_spear", slot: "back", name: "Long Spear", blurb: "A long iron-headed spear on an ash shaft.", rarity: "rare", rank: "pro-1" },
@@ -79,17 +85,46 @@ export const KIT: readonly KitItem[] = [
   { id: "pharaoh_mask", slot: "face", name: "Pharaoh's Mask", blurb: "The gold of the boy king, worn into battle.", rarity: "legendary", rank: "grandmaster-3", coversHair: true },
   { id: "frame_mythic", slot: "flair", name: "Mythic Flame", blurb: "A frame that burns.", rarity: "mythic", rank: "mythic-1" },
   // 1 Dec 2026, evening: colourways bought in the Store (catalog.ts), on either operator
-  { id: "obsidian", slot: "skin", name: "Obsidian Gold", blurb: "Black and gold, the colours of a king's guard. On the Warrior: gold.", rarity: "legendary", product: "way_obsidian" },
-  { id: "bloodmoon", slot: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth under a red moon. On the Warrior: a hotter red.", rarity: "legendary", product: "way_bloodmoon" },
+  { id: "obsidian", slot: "skin", name: "Obsidian Gold", blurb: "Black and gold, the colours of a king's guard. On the Warrior: gold.", rarity: "legendary", product: "way_obsidian", swatch: ["#121214", "#e8b54a"] },
+  { id: "bloodmoon", slot: "skin", name: "Blood Moon", blurb: "Crimson pelt and black cloth under a red moon. On the Warrior: a hotter red.", rarity: "legendary", product: "way_bloodmoon", swatch: ["#a80a14", "#ff4a22"] },
+  // 7 Dec 2026: skin tones (free: everyone's own skin) and fifteen colourways, on every operator
+  { id: "natural", slot: "tone", name: "Natural", blurb: "The operator's own skin.", rarity: "common", swatch: ["#5a3322"] },
+  { id: "ebony", slot: "tone", name: "Ebony", blurb: "The deepest brown-black.", rarity: "common", swatch: ["#3b2219"] },
+  { id: "umber", slot: "tone", name: "Umber", blurb: "Deep, cool brown.", rarity: "common", swatch: ["#4a2c1f"] },
+  { id: "mahog", slot: "tone", name: "Mahogany", blurb: "Rich red-brown.", rarity: "common", swatch: ["#5c3424"] },
+  { id: "chestn", slot: "tone", name: "Chestnut", blurb: "Warm dark brown.", rarity: "common", swatch: ["#6e412b"] },
+  { id: "cocoa", slot: "tone", name: "Cocoa", blurb: "Medium-deep brown.", rarity: "common", swatch: ["#7d4b32"] },
+  { id: "bronze", slot: "tone", name: "Bronze", blurb: "Sun-warmed brown.", rarity: "common", swatch: ["#8d5a3b"] },
+  { id: "caramel", slot: "tone", name: "Caramel", blurb: "Golden brown.", rarity: "common", swatch: ["#a06a45"] },
+  { id: "honey", slot: "tone", name: "Honey", blurb: "Light golden brown.", rarity: "common", swatch: ["#b67e55"] },
+  { id: "golden", slot: "tone", name: "Golden", blurb: "Light, warm and golden.", rarity: "common", swatch: ["#c8946a"] },
+  { id: "sand", slot: "tone", name: "Sand", blurb: "Light, warm beige.", rarity: "common", swatch: ["#dcae86"] },
+  { id: "kente", slot: "skin", name: "Kente Emerald", blurb: "Kente's green and gold, woven for a king.", rarity: "epic", cp: 2000, swatch: ["#0e6b3c", "#f2c418"] },
+  { id: "adire", slot: "skin", name: "Adire Indigo", blurb: "Yoruba indigo resist-dye, gold at the edges.", rarity: "epic", cp: 2000, swatch: ["#1d2a6b", "#e9b84a"] },
+  { id: "ivory", slot: "skin", name: "Ivory & Gold", blurb: "White cloth and gold: a chief's festival best.", rarity: "epic", cp: 2200, swatch: ["#e6dcc6", "#c9902a"] },
+  { id: "sahara", slot: "skin", name: "Sahara Dune", blurb: "Sand and saddle-brown, for the long crossing.", rarity: "rare", cp: 1500, swatch: ["#c98a4a", "#6b3a1e"] },
+  { id: "savanna", slot: "skin", name: "Savanna Olive", blurb: "Olive and grass-gold: hard to see in the bush.", rarity: "rare", cp: 1500, swatch: ["#6b7a2e", "#d9a441"] },
+  { id: "coral", slot: "skin", name: "Coral Coast", blurb: "Coral and turquoise from the Swahili shore.", rarity: "rare", cp: 1800, swatch: ["#e0533a", "#2bb3a8"] },
+  { id: "maasai", slot: "skin", name: "Maasai Scarlet", blurb: "Scarlet shuka, cobalt beads.", rarity: "rare", cp: 1800, swatch: ["#c8102e", "#1f4fbf"] },
+  { id: "nile", slot: "skin", name: "Nile Teal", blurb: "River teal and temple gold.", rarity: "rare", cp: 1800, swatch: ["#16838e", "#e3c565"] },
+  { id: "himba", slot: "skin", name: "Himba Ochre", blurb: "Red ochre and cream, the Himba's colours.", rarity: "rare", cp: 1500, swatch: ["#b5541c", "#e8d2a6"] },
+  { id: "harmat", slot: "skin", name: "Harmattan Haze", blurb: "Dust-blue and bone: the dry wind's colours.", rarity: "epic", cp: 2000, swatch: ["#9fb4c4", "#f0ece0"] },
+  { id: "sunset", slot: "skin", name: "Lagos Sunset", blurb: "Orange and purple over the lagoon.", rarity: "rare", rank: "rookie-2", swatch: ["#ff7a1a", "#8a1fb0"] },
+  { id: "bush", slot: "skin", name: "Bush Commando", blurb: "Forest drab and khaki, for the long patrol.", rarity: "rare", rank: "pro-2", swatch: ["#2f3a22", "#8a7a4a"] },
+  { id: "zulu", slot: "skin", name: "Zulu Shield", blurb: "Black and white, like an impi's cowhide shield.", rarity: "epic", rank: "legendary-1", swatch: ["#161616", "#f2f2f2"] },
+  { id: "rosegold", slot: "skin", name: "Rose Gold Queen", blurb: "Wine-dark cloth, rose-gold trims.", rarity: "legendary", rank: "master-1", swatch: ["#6a1838", "#f0b8a0"] },
+  { id: "neon", slot: "skin", name: "Afrofuture Neon", blurb: "Black cloth, neon-cyan trims: the future, from here.", rarity: "legendary", rank: "grandmaster-1", swatch: ["#141420", "#22e6c8"] },
 ];
 
 export const KIT_BY_ID: Record<string, KitItem> = Object.fromEntries(KIT.map((k) => [k.id, k]));
-export const KIT_DEFAULT: Record<KitSlot, string> = { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain" };
+export const KIT_DEFAULT: Record<KitSlot, string> = { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain", tone: "natural" };
+/** The plain kit on the wire (every slot its default). */
+export const WIRE_DEFAULT = ".".repeat(KIT_SLOTS.length - 1);
 const NONE: ReadonlySet<string> = new Set();
 
 export type Worn = Record<KitSlot, string>;
 
-/** "hair.face.back.skin.flair" (the wire's `fg`); defaults come out empty, so the plain kit is "....". */
+/** "hair.face.back.skin.flair.tone" (the wire's `fg`); defaults come out empty, so the plain kit is ".....". */
 export function wornToWire(w: Worn): string {
   return KIT_SLOTS.map((s) => (w[s] === KIT_DEFAULT[s] ? "" : w[s])).join(".");
 }

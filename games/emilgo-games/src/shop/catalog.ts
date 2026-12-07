@@ -17,7 +17,7 @@
 
 import { divisionIndex } from "../content/validate";
 import { parseBadge } from "../rank/awards";
-import { wornAllowed } from "./kit";
+import { WIRE_DEFAULT, wornAllowed } from "./kit";
 import { ASHE_PRODUCT } from "./mythic";
 import { rankOf } from "../rank/ladder";
 import { cleanLook, DEFAULT_LOOK, DESIGN_BY_ID, EXTRA_BY_ID, HOODIE_COLORS, OUTFIT_BY_ID, type ExtraId, type HoodieDesign, type Look } from "../world/human/wardrobe";
@@ -129,7 +129,7 @@ export function allowedLook(want: WireLook | null | undefined, owned: ReadonlySe
   if (parseBadge(want.aw)) out.aw = want.aw;
   // The kit: known ids in their slots; a rank reward only from its rank, on the server's own count of XP
   // (CP items are kept on the phone, as CP is: checked for a known id only).
-  if (typeof want.fg === "string") { const fg = wornAllowed(want.fg, xp, owned); if (fg !== "....") out.fg = fg; }
+  if (typeof want.fg === "string") { const fg = wornAllowed(want.fg, xp, owned); if (fg !== WIRE_DEFAULT) out.fg = fg; }
   if (look.myth && look.myth > 1) out.my = look.myth;
   if (look.core) out.co = look.core;
   if (look.mythOff) out.mo = look.mythOff;

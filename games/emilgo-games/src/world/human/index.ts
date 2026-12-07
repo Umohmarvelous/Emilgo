@@ -48,7 +48,8 @@ import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
 import { CLIPS as OP_CLIPS, kitShift, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
-import { jbwPaint, mythicClock, WAYS, type PaintCtl } from "./jbwPaint";
+import { jbwPaint, mythicClock, type PaintCtl } from "./jbwPaint";
+import { TONE_INDEX, WAY_INDEX } from "./colourways";
 import { KIT_BONE, kitMaterial, kitOn, loadKit } from "./kit";
 import { type GamePose, WarriorNativeRig } from "./warriorNative";
 import { KIT_BY_ID, KIT_DEFAULT, type Worn } from "../../shop/kit";
@@ -689,7 +690,8 @@ export class Human {
     const w = this.worn, mann = this.mannequin;
     // (the clay tint only on the warrior standing in for the mannequin while its file comes)
     c.mann.value = mann && this.native?.spec !== MANNEQUIN_SPEC ? 1 : 0;
-    c.way.value = Math.max(0, WAYS.indexOf(w.skin as (typeof WAYS)[number]));
+    c.way.value = WAY_INDEX[w.skin] ?? 0;
+    if (c.tone) c.tone.value = TONE_INDEX[w.tone] ?? 0;
     const covered = !!KIT_BY_ID[w.face]?.coversHair;
     c.hair.value = w.hair === KIT_DEFAULT.hair && !covered ? 1 : 0;
     c.spear.value = w.back === KIT_DEFAULT.back ? 1 : 0;

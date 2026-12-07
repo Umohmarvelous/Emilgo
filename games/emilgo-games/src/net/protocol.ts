@@ -412,7 +412,7 @@ export function parseClient(raw: string): ClientMsg | null {
       if (aw) look.aw = aw;
       // The operator's kit worn, "hair.face.back.skin.flair" (shop/kit.ts; allowedLook checks each id). 1 Dec 2026:
       // up to 64 (it was the figurine's id, 16: a kit with a mask and a weapon was dropped whole).
-      const fg = str(l.fg, 64);
+      const fg = str(l.fg, 96);
       if (fg) look.fg = fg;
       // ÀṢẸ's evolution (1–5) and core (0–3), and v9's switches: never read here before 1 Dec 2026 (others saw
       // evolution 1, the first core). allowedLook checks them for range.
