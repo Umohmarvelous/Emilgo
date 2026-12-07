@@ -60,7 +60,7 @@ const KIND: Record<Kind, { s: [number, number] }> = {
 const TINT: Record<BladeKind, [number, number]> = {
   lush: [0x6e7438, 0x4f682c],
   mix: [0x948a4c, 0x747c42],
-  dry: [0xb59a5e, 0x9c8a50],
+  dry: [0x9c8650, 0x877a46],
 };
 
 const _m = new Matrix4();

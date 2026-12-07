@@ -63,6 +63,14 @@ export const LOOKS = {
   night: { exposure: 1.05, temp: -0.25, tint: 0.0, contrast: 1.12, saturation: 0.9, lift: [0.0, 0.006, 0.012], gain: [1.05, 1.0, 0.94], vignette: 0.45, grain: 0.35 },
   /** Rain: grey-green, low saturation. */
   rain: { exposure: 1.02, temp: -0.1, tint: -0.08, contrast: 1.06, saturation: 0.82, lift: [0.004, 0.006, 0.006], gain: [1.0, 1.0, 0.98], vignette: 0.4, grain: 0.3 },
+  /**
+   * v11 (the owner: "remember to color grade the entire terrain and game visuals"; CODM-like, a little less bright):
+   * the Africa world by day: a film's teal-and-orange: the light warm on skin, earth and laterite, the shadows a
+   * cool teal-blue, the greens held back so the savanna reads dry gold, firm contrast, a touch darker overall.
+   */
+  africa: { exposure: 0.92, temp: 0.35, tint: 0.04, contrast: 1.16, saturation: 0.9, lift: [0.0, 0.006, 0.012], gain: [1.06, 1.0, 0.9], vignette: 0.42, grain: 0.28 },
+  /** v11: the Africa world's night: moonlit blue-teal, the fires and lamps kept warm by the gain. */
+  africaNight: { exposure: 1.0, temp: -0.35, tint: -0.03, contrast: 1.14, saturation: 0.82, lift: [0.0, 0.007, 0.016], gain: [1.05, 0.99, 0.92], vignette: 0.5, grain: 0.35 },
   /** The lobby's golden-hour street. */
   lobby: { exposure: 1.05, temp: 0.5, tint: 0.05, contrast: 1.08, saturation: 1.0, lift: [0.008, 0.004, 0.0], gain: [1.04, 1.0, 0.94], vignette: 0.42, grain: 0.2 },
 } satisfies Record<string, GradeLook>;

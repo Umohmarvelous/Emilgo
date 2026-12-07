@@ -24,7 +24,7 @@ interface Shape {
 const SHAPE: Record<BladeKind, Shape> = {
   lush: { blades: 16, h: [0.28, 0.62], w: [0.034, 0.05], lean: [0.12, 0.42], straw: 0.08 },
   mix: { blades: 14, h: [0.26, 0.72], w: [0.026, 0.044], lean: [0.1, 0.4], straw: 0.4 },
-  dry: { blades: 12, h: [0.4, 0.95], w: [0.018, 0.032], lean: [0.08, 0.32], straw: 0.85 },
+  dry: { blades: 13, h: [0.32, 0.8], w: [0.018, 0.032], lean: [0.08, 0.32], straw: 0.85 },
 };
 
 /** The tallest a clump of this kind gets (m, before the clump's own scale): the wind bends by height in it. */

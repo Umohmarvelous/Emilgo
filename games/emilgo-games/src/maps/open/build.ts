@@ -86,6 +86,8 @@ const PVS_EYE = 3.0;
 
 export interface OpenWorld {
   readonly layout: OpenLayout;
+  /** v11: built as night (its film look follows). */
+  readonly night: boolean;
   readonly space: Space;
   readonly group: Group;
   readonly fog: Fog;
@@ -1758,6 +1760,7 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
 
   return {
     layout: L,
+    night,
     space,
     group,
     fog,

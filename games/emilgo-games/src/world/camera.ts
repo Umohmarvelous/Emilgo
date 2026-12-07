@@ -412,8 +412,10 @@ export class CameraRig {
     // Down the sights: closer in over the shoulder.
     const dist = this.dist * (1 - 0.42 * this.adsK);
     this.centreK += (this.centre - this.centreK) * (1 - Math.exp(-dt * 5));
-    const sh = SHOULDER * (1 - this.centreK) + 0.12 * this.adsK;
-    this.wantPos.set(this.pivot.x - d.x * dist + rx * sh, Math.max(this.floor + 0.25, this.pivot.y - d.y * dist), this.pivot.z - d.z * dist + rz * sh);
+    // v11: down the sights a little further right and up, so the African Warrior's tall feathered headdress clears
+    // the crosshair (it filled part of the view left of it).
+    const sh = SHOULDER * (1 - this.centreK) + 0.24 * this.adsK;
+    this.wantPos.set(this.pivot.x - d.x * dist + rx * sh, Math.max(this.floor + 0.25, this.pivot.y - d.y * dist + 0.1 * this.adsK), this.pivot.z - d.z * dist + rz * sh);
     // v9 (row 17): never under a hill behind you.
     if (this.ground) this.wantPos.y = Math.max(this.wantPos.y, this.ground(this.wantPos.x, this.wantPos.z) + 0.35);
     // Aim straight ahead from the shoulder, so the player sits left of centre.

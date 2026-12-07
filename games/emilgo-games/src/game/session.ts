@@ -2806,7 +2806,7 @@ export class Game {
     const slot: { tier: Tier; id: string; night: boolean; p: Promise<OpenWorld>; w: OpenWorld | null } = { tier, id, night, p: Promise.resolve(null as unknown as OpenWorld), w: null };
     slot.p = this.loadV3().then((v) => v.buildOpenWorldIdle(id === "max-world" ? v.buildMaxWorld() : v.buildNaijaWorld(), this.spec, { night, onStep: this.buildSteps(id) }, id === "max-world" ? 16 : 8)).then((w) => {
       // Low has no grade pass: the look reaches the lights instead.
-      if (tier === 0) gradeLights(w.group, LOOKS.naija);
+      if (tier === 0) gradeLights(w.group, id === "max-world" ? (night ? LOOKS.africaNight : LOOKS.africa) : LOOKS.naija);
       slot.w = w;
       return w;
     }).then(async (w) => {

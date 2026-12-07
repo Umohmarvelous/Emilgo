@@ -1474,12 +1474,14 @@ export class FfaMode implements GameMode {
     // v7 (H4): heavy loot: too much carried to sprint or slide.
     h.controls.setLaden(live && !!m.module<TreasureModule>("treasure")?.laden(me.index));
 
-    // Lights Out: the film look darkens with the city.
+    // Lights Out: the film look darkens with the city. (v11: the Africa world its own film grade, day and night.)
+    const base = this.world.layout.props?.length ? (this.world.night ? LOOKS.africaNight : LOOKS.africa) : LOOKS.naija;
     if (this.dimmed > 0.01) {
-      this.dimLook.exposure = LOOKS.naija.exposure * (1 - 0.7 * this.dimmed);
-      this.dimLook.saturation = LOOKS.naija.saturation * (1 - 0.35 * this.dimmed);
+      Object.assign(this.dimLook, base);
+      this.dimLook.exposure = base.exposure * (1 - 0.7 * this.dimmed);
+      this.dimLook.saturation = base.saturation * (1 - 0.35 * this.dimmed);
       h.draw(this.dimLook);
-    } else h.draw(LOOKS.naija);
+    } else h.draw(base);
   }
 
   /** The places' sounds where the camera is, and the score's state: low health, the final circle, a fight, or exploring. */
