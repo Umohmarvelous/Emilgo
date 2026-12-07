@@ -1555,6 +1555,7 @@ export class Screens {
         <div class="row-set"><span class="lbl"><b>Arrange the buttons</b><small>Drag every button where you want it and resize it. Saved for landscape and portrait apart</small></span><span class="seg"><button data-act="arrange-ctl">Arrange</button><button data-act="arrange-reset">Reset</button></span></div>
         <div class="row-set"><span class="lbl"><b>Sprint</b><small>Toggle: tap on, tap off. Hold: sprint while held. Auto: a full push sprints</small></span>${seg("sprintMode", s.sprintMode, [["toggle", "Toggle"], ["hold", "Hold"], ["auto", "Auto"]])}</div>
         <div class="row-set"><span class="lbl"><b>Mouse</b><small>Computer: click to take the mouse (Esc gives it back), or drag as a stick</small></span>${seg("mouseLook", s.mouseLook, [["lock", "Mouse look"], ["stick", "Joystick"]])}</div>
+        ${sw("stickTurn", "Camera follows the stick", "Pushing the move stick (or A / D) sideways turns the view with you, so you stay in sight. Phones, tablets and computers, either way up")}
         ${sw("autoCam", "Camera drifts back behind you", "Off: the camera stays where you leave it")}
         ${sw("firstPerson", "Start in first person", "Switch any time with the eye button")}
         <div class="label" style="margin:14px 0 6px">All controls</div>

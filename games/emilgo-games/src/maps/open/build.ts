@@ -113,6 +113,8 @@ export interface OpenWorld {
   cellOn(x: number, z: number): boolean;
   /** Compile every shader off the main thread where the browser can (before the first frame). */
   warm(renderer: WebGLRenderer, scene: Scene, camera: Camera): Promise<void>;
+  /** v11: every model the world draws fetched, made and compiled (behind the loading screen). */
+  preload(): Promise<void>;
   /** Baked PVS: how many cells each cell can see, on average and at most. */
   readonly pvs: { mean: number; max: number; ms: number };
   dispose(): void;
@@ -1819,6 +1821,9 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     },
     stats: () => ({ cells: drawn, pvsCut: cut }),
     cellOn: (x, z) => onCell[cellIndex(x, z)] === 1,
+    async preload() {
+      await Promise.all([props?.preload(), grass instanceof AfricaGrass ? grass.preload() : undefined]);
+    },
     async warm(renderer, scene, camera) {
       // Everything on for the compile, so no material is missed; the next update() hides what's out of view.
       for (const c of cells) for (const o of c.objects) o.visible = true;

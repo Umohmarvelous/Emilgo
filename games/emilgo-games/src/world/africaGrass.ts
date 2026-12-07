@@ -85,8 +85,9 @@ interface Cell {
 interface Pool {
   ims: InstancedMesh[];
   cap: number;
-  /** v11: its shaders compiled (drawn only then). */
+  /** v11: its shaders compiled (drawn only then), and that compile. */
   ready: boolean;
+  warm: Promise<void>;
 }
 
 export class AfricaGrass {
@@ -183,6 +184,19 @@ export class AfricaGrass {
     };
     m.customProgramCacheKey = () => `af-grass2:${reach}`;
     return m;
+  }
+
+  /** v11: the grass and stones ready before the match shows (their model fetched, their shaders compiled). */
+  async preload(): Promise<void> {
+    this.load();
+    await africaMesh("rocks", 0, this.spec.pbr);
+    const waits: Promise<void>[] = [];
+    for (const k of KINDS) {
+      const mod = this.models.get(k);
+      const p = mod ? this.pool(k, mod, 1) : null;
+      if (p) waits.push(p.warm);
+    }
+    await Promise.all(waits);
   }
 
   update(cam: Vector3, focus: Vector3 = cam): void {
@@ -325,16 +339,14 @@ export class AfricaGrass {
       ims.push(im);
     }
     const ready = !!p?.ready;
-    p = { ims, cap, ready };
-    this.pools.set(k, p);
-    if (!ready) {
-      const q = p;
-      void warmUp(ims).then(() => {
+    const q: Pool = { ims, cap, ready, warm: Promise.resolve() };
+    this.pools.set(k, q);
+    if (!ready)
+      q.warm = warmUp(ims).then(() => {
         q.ready = true;
         this.dirty = true;
       });
-    }
-    return p;
+    return q;
   }
 
   private dropMesh(im: InstancedMesh): void {

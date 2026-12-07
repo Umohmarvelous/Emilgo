@@ -47,23 +47,36 @@ const SPECS: TierSpec[] = [
 /** GPUs of the low-end class, and software rendering. */
 export const LOW_END_GPU = /Mali-(?:[34]\d\d|T\d+|G[0-5]\d(?!\d))|PowerVR|Adreno \(TM\) (?:[3-5]\d\d|60\d|61[0-2])(?!\d)|SwiftShader|llvmpipe/i;
 
-/** What Auto would pick on this device. */
-export function autoTier(gl?: WebGLRenderingContext | WebGL2RenderingContext | null): Tier {
-  if (lowEnd()) return 0;
-  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints ?? 0) > 1;
-  let gpu = "";
+/**
+ * v11 (the owner: "default graphics is mid, but i want the game to watch for each type of device and determine which
+ * graphic to start the game with but default is mid if the game app cannot identify the user's device"): the GPU's
+ * class, where the browser names it. Flagship phone chips (Snapdragon 8 Gen 2 and up, Dimensity 9200 and up, Exynos
+ * Xclipse) and computers' own graphics cards start on High.
+ */
+export const HIGH_END_GPU =
+  /GeForce (?:RTX|GTX (?:1[6-9]|[2-9]\d)\d\d)|RTX [A-Z]?\d{3,4}|Radeon (?:RX ?[5-9]\d{2,3}|Pro)|Apple M\d (?:Pro|Max|Ultra)|Adreno \(TM\) (?:7[4-9]\d|[89]\d\d)(?!\d)|Immortalis|Xclipse|Mali-G7[2-9]0/i;
+
+/** The browser's name for the GPU ("" where it hides it). */
+export function gpuName(gl?: WebGLRenderingContext | WebGL2RenderingContext | null): string {
   try {
     const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-    if (gl && ext) gpu = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+    if (gl && ext) return String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+    // Firefox and newer Chrome give the cleaned name on the plain RENDERER.
+    if (gl) return String(gl.getParameter(gl.RENDERER) ?? "");
   } catch {
     /* hidden */
   }
-  // The low-end class (SPEC-V2 §8: Tecno, Infinix, itel — Helio G and Unisoc
-  // chips with Mali-G52 / G57, PowerVR, older Adreno) gets Low and its 30 fps.
-  if (LOW_END_GPU.test(gpu)) return 0;
-  // v7 (the owner: "default graphics to medium on laptops and on mobile will be low"): every phone and tablet starts
-  // on Low, every computer on Medium. High and Max only by choice (Settings → Graphics).
-  if (mobile) return 0;
+  return "";
+}
+
+/** What Auto would pick on this device: Low for the weak class, High for the strong one, else Medium. */
+export function autoTier(gl?: WebGLRenderingContext | WebGL2RenderingContext | null): Tier {
+  const gpu = gpuName(gl);
+  // The low-end class (SPEC-V2 §8: Tecno, Infinix, itel — Helio G and Unisoc chips with Mali-G52 / G57, PowerVR,
+  // older Adreno), software rendering, and phones with 2 GB or 4 slow cores: Low and its 30 fps.
+  if (LOW_END_GPU.test(gpu) || lowEnd()) return 0;
+  if (HIGH_END_GPU.test(gpu)) return 2;
+  // Everything else, and anything we can't name (an iPhone's "Apple GPU", a hidden renderer): Medium.
   return 1;
 }
 

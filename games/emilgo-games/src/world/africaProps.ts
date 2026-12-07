@@ -167,8 +167,9 @@ interface Pool {
   cast: boolean;
   /** Instances drawn; the first `shadowN` of them (near the player) cast shadows. */
   n: number;
-  /** v11: its shaders compiled (drawn only then: no frame waits on a compile). */
+  /** v11: its shaders compiled (drawn only then: no frame waits on a compile), and that compile. */
   ready: boolean;
+  warm: Promise<void>;
   shadowN: number;
 }
 interface Big {
@@ -178,6 +179,7 @@ interface Big {
   asked: boolean;
   /** v11: its shaders compiled. */
   ready?: boolean;
+  warm?: Promise<void>;
 }
 
 export class PropField {
@@ -269,13 +271,84 @@ export class PropField {
     return undefined;
   }
 
+  /** A model's meshes, once both its levels have come (true: made now). */
+  private makeKind(k: Kind): boolean {
+    if (k.asked) return false;
+    const [ln, lf] = this.levels(k.id);
+    const mn = this.want(k.id, ln);
+    const mf = ln === lf ? mn : this.want(k.id, lf);
+    if (mn === undefined || mf === undefined) return false;
+    k.asked = true;
+    const total = k.xs.length;
+    k.pools = [mn ? this.pool(mn, total, true, k.id) : null, mf && mf !== mn ? this.pool(mf, total, false, k.id) : null];
+    return true;
+  }
+
+  /** A mountain, cliff or the arch: its meshes, once its model has come. */
+  private makeBig(b: Big): void {
+    if (b.objs.length) return;
+    const [ln] = this.levels(b.p.m);
+    const m = this.want(b.p.m, ln);
+    if (!m) return;
+    // (The arch has no height grid: it stays whole, close up too.)
+    const am = AFRICA_MODELS[b.p.m];
+    const fade = am?.hm !== undefined;
+    for (const part of m.parts) {
+      const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2], DRY[b.p.m] ?? DRY_DEFAULT, this.unlitK) : part.material);
+      _q.setFromAxisAngle(_up, b.p.rot);
+      mesh.matrix.compose(_p.set(b.p.x, b.p.y, b.p.z), _q, _s.set(b.p.s, b.p.sy ?? b.p.s, b.p.s));
+      mesh.matrixAutoUpdate = false;
+      mesh.matrixWorldNeedsUpdate = true;
+      mesh.receiveShadow = this.spec.shadows;
+      mesh.visible = false;
+      this.group.add(mesh);
+      b.objs.push(mesh);
+    }
+    b.warm = warmUp(b.objs).then(() => void (b.ready = true));
+  }
+
+  /**
+   * v11 (the owner: "let us make loading of the game and every assets when the player is on the loading screen ...
+   * does not start game until everything is fully loaded"): every model this world draws, both its levels, fetched
+   * now and its meshes made and compiled, so nothing streams in or compiles once you've landed. `step` is told how
+   * many of them are done.
+   */
+  async preload(step?: (done: number, total: number) => void): Promise<void> {
+    const ids: [string, AfricaLevel][] = [];
+    for (const k of this.kinds) {
+      const [ln, lf] = this.levels(k.id);
+      ids.push([k.id, ln]);
+      if (lf !== ln) ids.push([k.id, lf]);
+    }
+    for (const b of this.bigs) ids.push([b.p.m, this.levels(b.p.m)[0]]);
+    const uniq = [...new Map(ids.map((e) => [`${e[0]}.${e[1]}`, e])).values()];
+    let done = 0;
+    step?.(0, uniq.length);
+    await Promise.all(
+      uniq.map(([id, l]) => {
+        const key = `${id}.${l}`;
+        this.asked.add(key);
+        return africaMesh(id, l, this.spec.pbr).then((m) => {
+          if (this.dead) return;
+          this.ready.set(key, m);
+          step?.(++done, uniq.length);
+        });
+      }),
+    );
+    if (this.dead) return;
+    for (const k of this.kinds) this.makeKind(k);
+    for (const b of this.bigs) this.makeBig(b);
+    this.dirty = true;
+    await Promise.all([...this.kinds.flatMap((k) => k.pools.map((p) => p?.warm)), ...this.bigs.map((b) => b.warm)]);
+  }
+
   /** A level of a model on screen: a mesh per part over one shared buffer, big enough for every prop of it. */
   private pool(mesh: AfricaMesh, total: number, cast: boolean, id = ""): Pool {
     const tree = this.spec.tier >= 1 && AFRICA_MODELS[id]?.cat === "tree";
     const h = AFRICA_MODELS[id]?.size[1] ?? 1;
     const attr = new InstancedBufferAttribute(new Float32Array(total * 16), 16);
     attr.setUsage(DynamicDrawUsage);
-    const pool: Pool = { ims: [], attr, cast, n: 0, shadowN: 0, ready: false };
+    const pool: Pool = { ims: [], attr, cast, n: 0, shadowN: 0, ready: false, warm: Promise.resolve() };
     for (const part of mesh.parts) {
       const im = new InstancedMesh(part.geometry, tree ? swayOf(part.material, h, this.time) : part.material, 0);
       im.instanceMatrix = attr;
@@ -290,7 +363,7 @@ export class PropField {
       this.group.add(im);
       pool.ims.push(im);
     }
-    void warmUp(pool.ims).then(() => {
+    pool.warm = warmUp(pool.ims).then(() => {
       pool.ready = true;
       this.dirty = true;
     });
@@ -352,17 +425,7 @@ export class PropField {
       const d = Math.hypot(dx, dz);
       // A model is fetched the first time a square holding it comes within reach.
       if (d < reach)
-        for (const k of sq.kinds) {
-          if (k.asked) continue;
-          const [ln, lf] = this.levels(k.id);
-          const mn = this.want(k.id, ln);
-          const mf = ln === lf ? mn : this.want(k.id, lf);
-          if (mn === undefined || mf === undefined) continue;
-          k.asked = true;
-          const total = k.xs.length;
-          k.pools = [mn ? this.pool(mn, total, true, k.id) : null, mf && mf !== mn ? this.pool(mf, total, false, k.id) : null];
-          changed = true;
-        }
+        for (const k of sq.kinds) if (this.makeKind(k)) changed = true;
       let st = 0;
       if (d < this.view) {
         let on = d < ALWAYS;
@@ -394,26 +457,7 @@ export class PropField {
     }
     for (const b of this.bigs) {
       const d = Math.hypot(cam.x - b.p.x, cam.z - b.p.z) - b.r;
-      if (!b.objs.length && d < reach + 60) {
-        const [ln] = this.levels(b.p.m);
-        const m = this.want(b.p.m, ln);
-        if (m) {
-          // (The arch has no height grid: it stays whole, close up too.)
-          const am = AFRICA_MODELS[b.p.m];
-          const fade = am?.hm !== undefined;
-          for (const part of m.parts) {
-            const mesh = new Mesh(part.geometry, fade ? fadeNear(part.material, [am.size[0] / 2, am.size[2] / 2], DRY[b.p.m] ?? DRY_DEFAULT, this.unlitK) : part.material);
-            _q.setFromAxisAngle(_up, b.p.rot);
-            mesh.matrix.compose(_p.set(b.p.x, b.p.y, b.p.z), _q, _s.set(b.p.s, b.p.sy ?? b.p.s, b.p.s));
-            mesh.matrixAutoUpdate = false;
-            mesh.matrixWorldNeedsUpdate = true;
-            mesh.receiveShadow = this.spec.shadows;
-            this.group.add(mesh);
-            b.objs.push(mesh);
-          }
-          void warmUp(b.objs).then(() => void (b.ready = true));
-        }
-      }
+      if (!b.objs.length && d < reach + 60) this.makeBig(b);
       for (const o of b.objs) o.visible = d < this.view && !!b.ready;
     }
   }

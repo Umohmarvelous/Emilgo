@@ -96,6 +96,8 @@ export interface Settings {
   moveStick: "fixed" | "float";
   /** Desktop mouse: pointer lock (default) or a virtual look stick (SPEC-V3). */
   mouseLook: "lock" | "stick";
+  /** v11: the move stick's sideways push (or A/D) turns the camera too, on every device (controls.ts stickTurn). */
+  stickTurn: boolean;
   /** Camera sensitivity, fraction of the maximum (180°/s). */
   sensH: number;
   sensV: number;
@@ -234,6 +236,7 @@ export function defaults(host: Host): Settings {
     arachnophobia: false,
     moveStick: "fixed",
     mouseLook: "lock",
+    stickTurn: true,
     // Reduced sensitivity: 0.3 of the maximum (SPEC-V2 §4.2).
     sensH: 0.3,
     sensV: 0.3,
@@ -353,6 +356,7 @@ export function loadSettings(host: Host): Settings {
     out.lookAccel = clamp(Number(out.lookAccel), 0, 3);
     out.lookDead = Math.round(clamp(Number(out.lookDead), 0, 12));
     if (out.mouseLook !== "lock" && out.mouseLook !== "stick") out.mouseLook = base.mouseLook;
+    if (typeof out.stickTurn !== "boolean") out.stickTurn = base.stickTurn;
     // v8 (B3): Ball Haunt is gone: a saved "rlgl" (or anything unknown) becomes Free For All.
     out.game = "ffa";
     delete (out as { mode?: unknown }).mode;

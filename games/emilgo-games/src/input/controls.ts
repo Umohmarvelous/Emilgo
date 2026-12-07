@@ -116,6 +116,13 @@ export class Controls {
   /** One-thumb: full radians a second the camera turns with the stick pushed fully sideways (v6: 2.1 → 2.6, sooner). */
   thumbTurn = 2.6;
   private thumbAt = 0;
+  /**
+   * v11 (the owner: "I need the camera view moving at the same time the player controls the joystick ... applied in
+   * all devices including desktop ... landscape or portrait"): the move stick's sideways push (or A/D, or a pad's
+   * stick) turns the view that way on every device and either way up, so the camera swings round behind you as you
+   * go and keeps you in sight. On by default; Settings → Controls → "Camera follows the stick".
+   */
+  stickTurn = true;
   /** Touch look: sensitivity (both axes, and each), acceleration, dead zone (px), the touch point, aim from FIRE. */
   readonly pad = { sens: 1, h: 1, v: 1, accel: 1.4, dead: 3, dot: false, fireAim: true };
   /** The move stick sits fixed in the corner, or floats where the thumb lands. */
@@ -584,7 +591,7 @@ export class Controls {
     this.thumbAt = now;
     // One-thumb: the sideways part of the stick (past a small dead zone, so walking ahead doesn't drift) turns the
     // view that way, so the camera swings round behind you as you go (v6: from a lighter push, more at once).
-    if (this.enabled && this.thumbMode && this.sticks.move.id !== null) {
+    if (this.enabled && (this.thumbMode ? this.sticks.move.id !== null : this.stickTurn && this.move.x !== 0)) {
       const x = this.move.x;
       const k = Math.min(1, Math.max(0, (Math.abs(x) - 0.12) / 0.88));
       this.padYaw += Math.sign(x) * Math.pow(k, 1.35) * this.thumbTurn * this.pad.sens * dt;

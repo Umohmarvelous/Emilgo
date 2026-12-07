@@ -46,6 +46,9 @@ export const TEXTURES = [
   ["leaves", "ph", "forest_leaves_02", "fallen leaves"],
   ["mud", "ph", "brown_mud_leaves_01", "mud and leaves"],
   ["dryMud", "ph", "dry_mud_field_001", "dry cracked mud"],
+  // v11 (the owner: "download terrain assets online and use in the game"): the open worlds' red laterite and dry earth.
+  ["laterite", "ph", "red_laterite_soil_stones", "red laterite soil with stones"],
+  ["dryEarth", "ph", "dry_ground_rocks", "dry ground with stones"],
   ["sand", "ph", "sand_01", "sand"],
   ["snow", "ph", "snow_02", "snow"],
   ["rock", "ph", "aerial_rocks_02", "rock ground"],

@@ -16,8 +16,10 @@ export const WALL_LIB: Record<"day" | "night", (TexName | null)[]> = {
 
 /** The ground atlas's textures (GROUND_KINDS order: asphalt, laterite, paving, grass, earth, sand, snow; then lush grass). */
 export const GROUND_LIB: Record<"day" | "night", TexName[]> = {
-  day: ["asphalt", "gravel", "paving", "grass", "dirt", "sand", "snow", "grassLush"],
-  night: ["roadDamaged", "gravel", "paving", "grassSparse", "mud", "sand", "snow", "grass"],
+  // v11: the laterite, the grass and the bare earth from new Poly Haven scans (red laterite with stones, a real
+  // sparse grass, dry ground with stones), where they were grey gravel, leafy ground cover and park dirt.
+  day: ["asphalt", "laterite", "paving", "grassSparse", "dryEarth", "sand", "snow", "grassLush"],
+  night: ["roadDamaged", "laterite", "paving", "grassSparse", "dryEarth", "sand", "snow", "grass"],
 };
 
 /** The ground atlas's empty eighth tile, and the flat normal. */

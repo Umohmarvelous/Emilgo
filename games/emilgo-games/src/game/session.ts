@@ -22,7 +22,7 @@
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
 import { avatarInner, shrinkPicture } from "../ui/avatars";
-import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, BackSide, Mesh, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
 import { Sound } from "../audio/sound";
 import { familyOn, modeOn, setLiveOff, NET } from "../config";
@@ -281,6 +281,9 @@ export class Game {
     // v6 max (3.4): compressed textures (the worlds' baked atlases) for what this GPU takes.
     initKtx2(this.renderer);
     setWarmTarget(this.renderer, this.scene, this.camera);
+    // v11 (the freezes): checking each shader's log waits for its compile (a stall per new shader); the dev build
+    // still checks.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
@@ -2806,6 +2809,11 @@ export class Game {
       if (tier === 0) gradeLights(w.group, LOOKS.naija);
       slot.w = w;
       return w;
+    }).then(async (w) => {
+      // v11 (the owner: "loading screen does not start game until everything is fully loaded behind the loading
+      // screen"): every model the world draws comes now, made and compiled, not as you near it in the match.
+      await w.preload().catch(() => {});
+      return w;
     });
     // Couldn't load (offline since boot): forget it, so the next try fetches again.
     slot.p.catch(() => {
@@ -3021,7 +3029,7 @@ export class Game {
     this.view = "game";
     this.stage.interactive = false;
     this.flow.reset("play");
-    this.screens.hide();
+    // (The loading screen goes once the shaders are ready: holdForWarm.)
     this.sound.hush(false);
     this.touch.classList.add("live");
     this.setActions(true);
@@ -3036,33 +3044,24 @@ export class Game {
     this.settings.played++;
     saveSettings(this.host, this.settings);
     this.rotator.prompt();
-    this.warmScene();
+    // v11: nothing drawn (the loading screen still up) until every shader the match draws with has compiled in the
+    // background: the first frames used to stop on each one.
+    this.holdForWarm(gm);
   }
 
-  /**
-   * v8 (B12, the launch check): every shader the match can need, compiled as it starts, not on first use. On a
-   * throttled phone the first power-up, the first pickup's glass, the map's far cells each stalled a frame for a
-   * quarter to over a second as their programs built. Everything hidden is shown for the compile's walk of the
-   * scene (synchronous: nothing is drawn meanwhile) and hidden again; the programs link in the background.
-   */
-  private warmScene(): void {
-    requestAnimationFrame(() => {
-      const hidden: Object3D[] = [];
-      this.scene.traverse((o) => {
-        if (!o.visible) {
-          hidden.push(o);
-          o.visible = true;
-        }
-      });
-      try {
-        void this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
-      } catch {
-        /* a compile failure shows on first use, as before */
-      } finally {
-        for (const o of hidden) o.visible = false;
-      }
-    });
+  /** v11: hold the first frame of a match behind the loading screen until its shaders are compiled (≤ 12 s). */
+  private holdForWarm(gm: FfaMode): void {
+    this.holdDraw = true;
+    const done = () => {
+      if (this.gm !== gm || !this.holdDraw) return;
+      this.holdDraw = false;
+      if (this.screens.name === "room") this.screens.hide();
+    };
+    void warmAll().then(done, done);
+    setTimeout(done, 12000);
   }
+
+
 
   /** Free For All is over, or left: put Red Light, Green Light's world back as it was. */
   private endFfa(): void {
@@ -3329,6 +3328,7 @@ export class Game {
     // Touch look: "Camera sensitivity" scales both axes; the horizontal and vertical sliders (0.3 = 1×) each axis.
     this.controls.setPad(s.sens, s.sensH / 0.3, (s.sensV / 0.3) * 0.8, s.lookAccel, s.lookDead, s.lookDot, s.fireAim);
     this.controls.mouseMode = s.mouseLook;
+    this.controls.stickTurn = s.stickTurn;
     this.controls.setStyle(s.stickSize, s.stickOpacity, s.sprintMode);
     this.hud.map.setSize(s.mapSize);
     this.hud.setFeedOn(s.killFeed);
