@@ -204,6 +204,8 @@ export class WarriorNativeRig {
   readonly ctl: PaintCtl;
   readonly rest: Record<BoneName, V3>;
   readonly triangles: number;
+  private readonly levels: readonly import("three").BufferGeometry[];
+  private readonly trisAt: readonly number[];
   readonly rootBone: Bone;
   private readonly bones: Bone[];
   private readonly order: number[];
@@ -243,14 +245,18 @@ export class WarriorNativeRig {
     this.mesh = mesh;
     this.rest = tmpl.rest;
     this.triangles = tmpl.triangles;
+    this.levels = tmpl.levels;
+    this.trisAt = tmpl.trisAt;
     this.clips = tmpl.clips;
     this.speedOf = tmpl.speedOf as Record<Loco, number>;
     this.yawOf = tmpl.yawOf;
 
     const clone = tmpl.clone();
+    // (his own full mesh: the lighter levels' meshes share its skin, and only their geometry is used)
     let srcSkinned: SkinnedMesh | null = null;
+    const full = tmpl.levels[3];
     clone.traverse((o) => {
-      if (!srcSkinned && (o as SkinnedMesh).isSkinnedMesh) srcSkinned = o as SkinnedMesh;
+      if ((o as SkinnedMesh).isSkinnedMesh && (!srcSkinned || (o as SkinnedMesh).geometry === full)) srcSkinned = o as SkinnedMesh;
     });
     if (!srcSkinned) throw new Error("Cloned African Warrior has no SkinnedMesh");
     const sm = srcSkinned as SkinnedMesh;
@@ -324,6 +330,19 @@ export class WarriorNativeRig {
     }
     this.mixer.update(0);
     this.refreshLocal();
+  }
+
+  private levelNow = 3;
+  /** His detail level (0 far … 3 his own): the same skin and vertices, fewer triangles. */
+  setLevel(level: number): void {
+    const l = Math.max(0, Math.min(3, level));
+    if (l === this.levelNow) return;
+    this.levelNow = l;
+    this.mesh.geometry = this.levels[l];
+  }
+
+  trianglesAt(level: number): number {
+    return this.trisAt[Math.max(0, Math.min(3, level))];
   }
 
   bone(name: BoneName): Bone {

@@ -554,6 +554,9 @@ export class Human {
         this.rebone();
         this.bones[0].removeFromParent();
         this.native = new WarriorNativeRig(nativeOpTemplate()!, this.mesh, this.tier);
+        // (one body, in the lobby: his finest; in a match, the crowd's level for his distance)
+        if (this.featured) this.level = 3;
+        this.native.setLevel(this.level);
         this.opMat = this.native.material;
         this.ctl = this.native.ctl;
         this.anim.mocap = true;
@@ -756,7 +759,7 @@ export class Human {
 
   /** Triangles this person would cost at a detail level (builds it if needed, cached). */
   trianglesAt(level: Detail): number {
-    if (this.op && operatorNative(this.look.body)) return this.native?.triangles ?? nativeOpTemplate()?.triangles ?? 15529;
+    if (this.op && operatorNative(this.look.body)) return this.native?.trianglesAt(level) ?? nativeOpTemplate()?.trisAt[level] ?? 15529;
     const b = this.bodyAt(level);
     if (this.op) return b.triangles;
     if (!this.gear && !this.zkind) return b.triangles;
@@ -814,7 +817,10 @@ export class Human {
   setDetail(level: Detail): void {
     if (level === this.level) return;
     this.level = level;
-    if (this.native) return;
+    if (this.native) {
+      this.native.setLevel(level);
+      return;
+    }
     this.body = this.bodyAt(level);
     this.mesh.geometry = this.geometryFor(this.body, level);
     if (this.shadow) this.castShadows(true);

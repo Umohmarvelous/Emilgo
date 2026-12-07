@@ -36,6 +36,9 @@ export interface NativeOpTemplate {
   scene: Group;
   clips: Record<string, AnimationClip>;
   triangles: number;
+  /** His geometry per detail level (0 far … 3 the file's own; tools/operator/african.ts), all on the same skin. */
+  levels: BufferGeometry[];
+  trisAt: number[];
   rest: Record<BoneName, V3>;
   /** Each locomotion clip's own ground speed (m/s), measured from its feet: the rate it is played at for a speed. */
   speedOf: Record<string, number>;
@@ -211,14 +214,20 @@ function readBody(head: any, buf: ArrayBuffer, at: number): OpBody {
 }
 
 function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeOpTemplate {
-  let skinned: SkinnedMesh | null = null;
+  const meshes: SkinnedMesh[] = [];
   scene.traverse((o) => {
-    if (!skinned && (o as SkinnedMesh).isSkinnedMesh) skinned = o as SkinnedMesh;
+    if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
   });
-  if (!skinned) throw new Error("african_warrior.glb has no SkinnedMesh");
-  const sm = skinned as SkinnedMesh;
+  const tri = (g: BufferGeometry) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  meshes.sort((a, b) => tri(b.geometry) - tri(a.geometry));
+  const sm = meshes[0];
+  if (!sm) throw new Error("african_warrior.glb has no SkinnedMesh");
   const sk = sm.skeleton;
-  const triangles = (sm.geometry.index ? sm.geometry.index.count : sm.geometry.attributes.position.count) / 3;
+  const triangles = tri(sm.geometry);
+  // (the lighter levels, lightest first, then his own; a file without them uses his own at every level)
+  const levels = [...meshes.slice(1).reverse().map((m) => m.geometry), sm.geometry];
+  while (levels.length < 4) levels.unshift(levels[0]);
+  const trisAt = levels.map(tri);
   const posByJoint = new Map<string, V3>();
   const m = new Matrix4();
   const v = new Vector3();
@@ -272,7 +281,7 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeO
     if (tr) for (let i = 0; i < tr.values.length; i += 4, k++) sum += 2 * Math.atan2(tr.values[i + 1], tr.values[i + 3]);
     yawOf[n] = k ? sum / k : 0;
   }
-  return { scene, clips, triangles, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
+  return { scene, clips, triangles, levels, trisAt, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
 }
 
 let loading: Promise<void> | null = null;
@@ -280,7 +289,7 @@ let loading: Promise<void> | null = null;
 export function loadOperators(): Promise<void> {
   loading ??= Promise.all([
     bodyUrl("m").then((url) =>
-      new GLTFLoader().loadAsync(url).then((gltf) => {
+      import("three/examples/jsm/libs/meshopt_decoder.module.js").then(({ MeshoptDecoder }) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url)).then((gltf) => {
         nativeOp = buildNativeTemplate(gltf.scene, gltf.animations);
       }),
     ),
