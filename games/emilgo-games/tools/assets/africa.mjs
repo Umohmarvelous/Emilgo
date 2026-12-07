@@ -92,6 +92,9 @@ export const MODELS = [
   // v11 (row 12, the owner: "mythic gun models"): the Mythic pistol, "Drakefire Pistol" by Teliri (CC-BY 4.0); its
   // barrel lies along the model's y (gunsView.ts turns it into the guns' frame).
   ["drakefire", "bee02e85f22d4eaaa3c0144f11204843", "rock", { w: 0.26 }],
+  // v11 (row 5, the owner: "chest model"): the treasure chests, "Old wooden chest" by Yury Misiyuk (CC-BY 4.0), the
+  // size of the drawn one (treasure.ts CHEST); split at its lid's seam where it's used (the lid swings).
+  ["chest", "45f93c78e5174036801bfb535c139ac7", "rock", { w: 0.8 }],
 ];
 
 await MeshoptSimplifier.ready;

@@ -70,6 +70,9 @@ import type { MapMark } from "../ui/minimap";
 import type { PlayHudState } from "../ui/play";
 import type { Hud } from "../ui/hud";
 import { el } from "../ui/dom";
+import { africaMesh, type AfricaMesh } from "../assets/africa";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { warmUp } from "../graphics/warm";
 import type { Tier } from "../graphics/tiers";
 import { t } from "../ui/i18n";
 import { merge, part } from "./geo";
@@ -252,6 +255,9 @@ export function chestLock(): BufferGeometry {
 const LOCK_AT: [number, number, number] = [0, CHEST.h - 0.01, CHEST.d / 2 + 0.024];
 /** The lid swung open this far (radians, back past upright). */
 export const LID_OPEN = 1.95;
+/** v11: the downloaded chest's lid seam (m up, at its 0.8 m width) and its hinge's distance behind the middle. */
+const CHEST_SEAM = 0.447;
+const CHEST_HINGE_Z = 0.185;
 /** v8 (B4): where the popped lock lies in front of an open chest. */
 const LOCK_REST: [number, number, number] = [0.12, 0.016, CHEST.d / 2 + 0.16];
 
@@ -612,6 +618,7 @@ export class TreasureView {
   /** v8 (B4): the line-up's slots last drawn lit (to pop the ones just found). */
   private carryLit = "";
   private time = 0;
+  private gone = false;
   /** The upload panel (middle of the screen) and what it shows now. */
   private readonly panel = el("div", "tr-upload");
   private readonly panelTitle = el("b");
@@ -671,6 +678,10 @@ export class TreasureView {
         this.group.add(root);
       }
     }
+    // v11 (row 5, the owner: "chest model"): the downloaded chest once it has come (the drawn one till then).
+    void africaMesh("chest", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
+      if (m && !this.gone) this.useChestModel(m);
+    });
     // The machine.
     const body = new Mesh(machineGeometry(), new MeshLambertMaterial({ vertexColors: true }));
     const lit = new Mesh(machineLitGeometry(), new MeshBasicMaterial({ vertexColors: true }));
@@ -1360,7 +1371,66 @@ export class TreasureView {
     return !!tm && tm.count[i] > 0 && tm.foundOf(m, m.squads[i]) >= tm.need;
   }
 
+  /**
+   * v11: "Old wooden chest" by Yury Misiyuk (CC BY 4.0) for every box: split at its lid's seam (CHEST_SEAM) into the
+   * body and the lid on its hinge (the back of the seam), so the lid still swings; its own lock plate (the drawn
+   * padlock goes). Shown once its shaders are compiled.
+   */
+  private useChestModel(m: AfricaMesh): void {
+    const part = m.parts[0];
+    if (!part) return;
+    const src = part.geometry.index ? part.geometry : part.geometry.clone();
+    if (!src.index) {
+      const n = src.attributes.position.count;
+      src.setIndex(Array.from({ length: n }, (_, i) => i));
+    }
+    const idx = src.index!;
+    const pos = src.attributes.position;
+    const body: number[] = [];
+    const lid: number[] = [];
+    for (let t = 0; t < idx.count; t += 3) {
+      const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+      const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+      (cy > CHEST_SEAM ? lid : body).push(a, b, c);
+    }
+    const sub = (list: number[]) => {
+      const g = src.clone();
+      g.setIndex(list);
+      return g;
+    };
+    const bodyG = sub(body);
+    // The lid with its hinge at the origin (the drawn lid's frame: closing towards +z).
+    const lidG = sub(lid).translate(0, -CHEST_SEAM, CHEST_HINGE_Z);
+    const openLid = lidG.clone().applyMatrix4(new Matrix4().makeRotationX(-LID_OPEN)).translate(0, CHEST_SEAM, -CHEST_HINGE_Z);
+    const openG = mergeGeometries([bodyG, openLid]) ?? src;
+    const mat = part.material;
+    const swap = () => {
+      if (this.gone) return;
+      this.closed.geometry = src;
+      this.closed.material = mat;
+      this.opened.geometry = openG;
+      this.opened.material = mat;
+      for (const o of this.openers) {
+        const [b] = o.root.children as Mesh[];
+        b.geometry = bodyG;
+        b.material = mat;
+        o.lid.geometry = lidG;
+        o.lid.material = mat;
+        o.lid.position.set(0, CHEST_SEAM, -CHEST_HINGE_Z);
+        o.lock.visible = false;
+        o.lock.scale.setScalar(0.0001);
+      }
+    };
+    const probe = [new Mesh(src, mat), new Mesh(openG, mat)];
+    this.group.add(...probe);
+    void warmUp(probe).then(() => {
+      for (const p of probe) p.removeFromParent();
+      swap();
+    });
+  }
+
   dispose(): void {
+    this.gone = true;
     this.traps.dispose();
     // v8 (B4): the opening chests' parts (one body, lid and lock shared by all of them).
     const o = this.openers[0];
