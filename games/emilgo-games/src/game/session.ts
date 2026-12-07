@@ -22,7 +22,7 @@
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
 import { avatarInner, shrinkPicture } from "../ui/avatars";
-import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFShadowMap, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, BackSide, Mesh, type Object3D, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
 import { Sound } from "../audio/sound";
 import { familyOn, modeOn, setLiveOff, NET } from "../config";
@@ -53,6 +53,7 @@ import { Rotator, gameSize } from "../ui/rotate";
 import { EMOTE_PACK, PRODUCT_BY_ID, fromWire, toWireLook } from "../shop/catalog";
 import { ShopClient } from "../shop/client";
 import { Hud } from "../ui/hud";
+import { setWarmTarget, warmScene as warmAll } from "../graphics/warm";
 import { busyWhile } from "../ui/busy";
 import { QuickChat } from "../ui/quickchat";
 import { Scoreboard } from "../ui/scoreboard";
@@ -279,6 +280,7 @@ export class Game {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
     // v6 max (3.4): compressed textures (the worlds' baked atlases) for what this GPU takes.
     initKtx2(this.renderer);
+    setWarmTarget(this.renderer, this.scene, this.camera);
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
@@ -286,7 +288,9 @@ export class Game {
     this.renderer.info.autoReset = false;
     this.spec = tierSpec(settings.graphics, this.renderer.getContext());
     this.renderer.shadowMap.enabled = this.spec.shadows;
-    this.renderer.shadowMap.type = this.spec.tier === 2 ? PCFSoftShadowMap : PCFShadowMap;
+    // v11 (the freezes): one shadow filter for every tier. Changing it recompiled every shader at once (a graphics
+    // change froze the game for seconds: 87 s measured on a software GPU).
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     const aniso = this.renderer.capabilities.getMaxAnisotropy();
     setMaxAnisotropy(aniso);
     setTextureAnisotropy(this.spec.tier === 2 ? Math.min(8, aniso) : 4);
@@ -1558,6 +1562,7 @@ export class Game {
   // ── Frame ─────────────────────────────────────────────────────────────────
 
   private render(frameDt: number): void {
+    if (this.holdDraw) return;
     if (this.pendingRatio > 0) {
       this.renderer.setPixelRatio(Math.min(this.pendingRatio, this.spec.maxPixelRatio));
       this.pendingRatio = 0;
@@ -1838,6 +1843,9 @@ export class Game {
   }
 
   private pendingRatio = 0;
+  /** v11: nothing drawn while a big change's shaders compile in the background (graphics/warm.ts). */
+  private holdDraw = false;
+  private warming: Promise<void> | null = null;
   private readonly sizeNow = new Vector2();
 
   private renderOnce(): void {
@@ -2581,9 +2589,12 @@ export class Game {
           this.settings.graphics = d.val as Settings["graphics"];
           this.showSettings();
           busyWhile(t("Applying graphics"), () => {
+            this.warming = null;
             this.applySettings();
             saveSettings(this.host, this.settings);
             if (this.screens.name === "settings") this.showSettings();
+            // (The panel stays until the shaders are ready.)
+            return this.warming ?? undefined;
           });
           break;
         }
@@ -3326,14 +3337,20 @@ export class Game {
     if (spec.tier !== this.spec?.tier || spec.name !== this.spec?.name) {
       const changed = !!this.spec && spec.tier !== this.spec.tier;
       this.spec = spec;
+      const shadowsWere = this.renderer.shadowMap.enabled;
       this.renderer.shadowMap.enabled = spec.shadows;
-      // Medium: basic shadows; High: full, soft (SPEC-V2 §6.3).
-      this.renderer.shadowMap.type = spec.tier === 2 ? PCFSoftShadowMap : PCFShadowMap;
       this.crowd.tier = spec.tier;
       this.crowd.setShadows(spec.shadows);
       this.stage?.setSpec(spec);
       ensureScanLevels(spec.tier);
       if (changed && this.stage) this.stage.setLook(this.myLook(), this.settings.lobbyPose);
+      // v11 (the freezes): a new level's shaders (shadows on or off change every lit one; the people's and the
+      // stage's new looks) compiled in the background first, with nothing drawn meanwhile (the loading panel is up),
+      // so no frame blocks on a compile. (Fresh only on a change of shadows; otherwise mostly the cache.)
+      if (changed || shadowsWere !== spec.shadows) {
+        this.holdDraw = true;
+        this.warming = warmAll().then(() => void (this.holdDraw = false));
+      }
     }
     this.quality.setMode(s.graphics === "low" ? "saver" : s.graphics === "high" || s.graphics === "max" ? "sharp" : "auto");
     if (this.gm && !this.paused) this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);

@@ -12,13 +12,14 @@
 // (and the ones round it). Shadows: the props near the player sit first in the buffer, and the shadow pass draws
 // only those (onBeforeShadow), where it drew every square's every prop in sight (+200 draws a shadow frame).
 
-import { DoubleSide, DynamicDrawUsage, type Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector3, type Object3D } from "three";
+import { DoubleSide, DynamicDrawUsage, type Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector2, Vector3, type Object3D } from "three";
 import { AFRICA_MODELS } from "../content/africaModels";
 import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
 import type { Prop } from "../maps/open/naija";
 import type { TierSpec } from "../graphics/tiers";
 import { MOUNTAIN_CUT } from "../maps/open/max";
 import { WIND_GLSL, WIND_U } from "../maps/open/grass";
+import { warmUp } from "../graphics/warm";
 
 const CELL = 100;
 /** Inside this (m, to the square's edge): the tier's level; past it, the low one. */
@@ -63,12 +64,18 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
   f.polygonOffset = true;
   f.polygonOffsetFactor = -1;
   f.polygonOffsetUnits = -2;
+  // v11 (the freezes): its size and dryness as uniforms, so every scan shares one program (they each compiled their
+  // own, stalling the frame as each came into sight).
+  const uHalf = { value: new Vector2(half[0], half[1]) };
+  const uDry = { value: dry };
   f.onBeforeCompile = (sh) => {
+    sh.uniforms.uHalf = uHalf;
+    sh.uniforms.uDry = uDry;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vCut;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCut = position.xz / vec2(${half[0].toFixed(2)}, ${half[1].toFixed(2)});`);
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; uniform vec2 uHalf;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCut = position.xz / uHalf;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vCut;")
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; uniform float uDry;")
       .replace(
         "void main() {",
         `void main() {
@@ -81,11 +88,11 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
           float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           // Greenish (even a grey sage): green above red. All of it warms a little; the greens go most of the way.
           float g = clamp((diffuseColor.g - diffuseColor.r) * 8.0 + (diffuseColor.g - diffuseColor.b) * 2.0, 0.0, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.28, 1.0, 0.7), (0.45 + 0.55 * g) * ${dry.toFixed(2)});
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.28, 1.0, 0.7), (0.45 + 0.55 * g) * uDry);
         }`,
       );
   };
-  f.customProgramCacheKey = () => `af-scan-${m.type}-${half[0]}-${half[1]}-${dry}`;
+  f.customProgramCacheKey = () => `af-scan2-${m.type}`;
   faded.set(key, f);
   return f;
 }
@@ -106,19 +113,22 @@ function swayOf(src: Material, h: number, time: { value: number }): Material {
   let m = SWAYED.get(key);
   if (m) return m;
   m = src.clone();
+  // v11 (the freezes): the height a uniform, so the trees share programs (each part of each tree compiled its own).
+  const uH = { value: h };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
+    sh.uniforms.uH = uH;
     Object.assign(sh.uniforms, WIND_U);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;" + WIND_GLSL).replace(
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime; uniform float uH;" + WIND_GLSL).replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
       {
         mat4 mi = modelMatrix * instanceMatrix;
         vec3 org = (mi * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        float k = clamp(transformed.y / ${h.toFixed(3)}, 0.0, 1.0);
+        float k = clamp(transformed.y / uH, 0.0, 1.0);
         k *= k;
         float ph = fract(sin(dot(floor(org.xz), vec2(12.99, 78.23))) * 43758.5) * 6.2832;
-        vec2 bend = windBend(org.xz, uTime + ph * 0.3) * ${(h * 0.09).toFixed(3)} * k;
+        vec2 bend = windBend(org.xz, uTime + ph * 0.3) * (uH * 0.09) * k;
         // The leaves' own flutter: quick, small, more in a gust.
         float fl = sin(uTime * 6.3 + dot(transformed, vec3(3.1, 2.3, 1.7)) + ph) * (0.04 + 0.1 * uGust) * k;
         bend += vec2(-uWindDir.y, uWindDir.x) * fl;
@@ -128,7 +138,7 @@ function swayOf(src: Material, h: number, time: { value: number }): Material {
       }`,
     );
   };
-  m.customProgramCacheKey = () => `af-tree:${src.uuid}:${h}`;
+  m.customProgramCacheKey = () => "af-tree2";
   SWAYED.set(key, m);
   return m;
 }
@@ -157,6 +167,8 @@ interface Pool {
   cast: boolean;
   /** Instances drawn; the first `shadowN` of them (near the player) cast shadows. */
   n: number;
+  /** v11: its shaders compiled (drawn only then: no frame waits on a compile). */
+  ready: boolean;
   shadowN: number;
 }
 interface Big {
@@ -164,6 +176,8 @@ interface Big {
   r: number;
   objs: Object3D[];
   asked: boolean;
+  /** v11: its shaders compiled. */
+  ready?: boolean;
 }
 
 export class PropField {
@@ -261,7 +275,7 @@ export class PropField {
     const h = AFRICA_MODELS[id]?.size[1] ?? 1;
     const attr = new InstancedBufferAttribute(new Float32Array(total * 16), 16);
     attr.setUsage(DynamicDrawUsage);
-    const pool: Pool = { ims: [], attr, cast, n: 0, shadowN: 0 };
+    const pool: Pool = { ims: [], attr, cast, n: 0, shadowN: 0, ready: false };
     for (const part of mesh.parts) {
       const im = new InstancedMesh(part.geometry, tree ? swayOf(part.material, h, this.time) : part.material, 0);
       im.instanceMatrix = attr;
@@ -276,6 +290,10 @@ export class PropField {
       this.group.add(im);
       pool.ims.push(im);
     }
+    void warmUp(pool.ims).then(() => {
+      pool.ready = true;
+      this.dirty = true;
+    });
     return pool;
   }
 
@@ -307,7 +325,7 @@ export class PropField {
     pool.attr.needsUpdate = true;
     for (const im of pool.ims) {
       im.count = n;
-      im.visible = n > 0;
+      im.visible = n > 0 && pool.ready;
       im.castShadow = castNow && pool.shadowN > 0;
       if (n) im.computeBoundingSphere();
     }
@@ -393,9 +411,10 @@ export class PropField {
             this.group.add(mesh);
             b.objs.push(mesh);
           }
+          void warmUp(b.objs).then(() => void (b.ready = true));
         }
       }
-      for (const o of b.objs) o.visible = d < this.view;
+      for (const o of b.objs) o.visible = d < this.view && !!b.ready;
     }
   }
 

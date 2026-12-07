@@ -30,6 +30,7 @@ import { WIND_GLSL, WIND_U } from "../maps/open/grass";
 import type { OpenLayout } from "../maps/open/naija";
 import { patchField } from "../maps/open/patches";
 import { BLADE_TOP, bladeClump, type BladeKind } from "./bladeGrass";
+import { warmUp } from "../graphics/warm";
 
 const CELL = 50;
 /** Clumps tried per 50 m cell by tier (a share stays, by the clumping field). */
@@ -84,6 +85,8 @@ interface Cell {
 interface Pool {
   ims: InstancedMesh[];
   cap: number;
+  /** v11: its shaders compiled (drawn only then). */
+  ready: boolean;
 }
 
 export class AfricaGrass {
@@ -152,10 +155,12 @@ export class AfricaGrass {
     const m = src.clone();
     m.side = DoubleSide;
     const reach = this.reach;
+    const uH = { value: h };
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = this.time;
+      sh.uniforms.uH = uH;
       Object.assign(sh.uniforms, WIND_U);
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;" + WIND_GLSL).replace(
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime; uniform float uH;" + WIND_GLSL).replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         {
@@ -163,11 +168,11 @@ export class AfricaGrass {
           vec3 org = (mi * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           vec3 wp = (mi * vec4(transformed, 1.0)).xyz;
           float far = 1.0 - smoothstep(${(reach * 0.65).toFixed(1)}, ${reach.toFixed(1)}, distance(org.xz, cameraPosition.xz));
-          float tip = clamp(transformed.y / ${h.toFixed(3)}, 0.0, 1.0);
+          float tip = clamp(transformed.y / uH, 0.0, 1.0);
           tip *= tip;
           float ph = fract(sin(dot(floor(wp.xz * 1.7), vec2(12.99, 78.23))) * 43758.5) * 6.2832;
           vec2 own = vec2(cos(ph), sin(ph)) * sin(uTime * (1.1 + ph * 0.2) + ph) * 0.05;
-          vec2 bend = (windBend(wp.xz, uTime) * 0.55 + own) * tip * ${Math.min(1.5, h / 0.6).toFixed(2)};
+          vec2 bend = (windBend(wp.xz, uTime) * 0.55 + own) * tip * min(1.5, uH / 0.6);
           vec2 ax = vec2(mi[0].x, mi[0].z);
           vec2 az = vec2(mi[2].x, mi[2].z);
           transformed.xz += vec2(dot(bend, ax) / dot(ax, ax), dot(bend, az) / dot(az, az));
@@ -176,7 +181,7 @@ export class AfricaGrass {
       );
       sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);");
     };
-    m.customProgramCacheKey = () => `af-grass:${src.uuid}:${reach}`;
+    m.customProgramCacheKey = () => `af-grass2:${reach}`;
     return m;
   }
 
@@ -287,7 +292,7 @@ export class AfricaGrass {
       first.instanceColor!.needsUpdate = true;
       for (const im of pool.ims) {
         im.count = o;
-        im.visible = o > 0;
+        im.visible = o > 0 && pool.ready;
         if (o) im.computeBoundingSphere();
       }
     }
@@ -319,8 +324,16 @@ export class AfricaGrass {
       this.group.add(im);
       ims.push(im);
     }
-    p = { ims, cap };
+    const ready = !!p?.ready;
+    p = { ims, cap, ready };
     this.pools.set(k, p);
+    if (!ready) {
+      const q = p;
+      void warmUp(ims).then(() => {
+        q.ready = true;
+        this.dirty = true;
+      });
+    }
     return p;
   }
 

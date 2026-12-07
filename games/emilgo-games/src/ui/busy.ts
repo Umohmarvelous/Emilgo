@@ -164,18 +164,25 @@ export function watchLoads(): void {
  * The panel, with `text` (e.g. "Applying graphics"), before heavy work: `run` goes after the panel is on screen;
  * the panel stays at least MIN_MS and until the assets it set off are in.
  */
-export function busyWhile(text: string, run: () => void): void {
+export function busyWhile(text: string, run: () => void | Promise<unknown>): void {
   panels++;
   label = text;
   paint();
   const t0 = performance.now();
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
+      let after: Promise<unknown> | void = undefined;
+      let pending = false;
       try {
-        run();
+        after = run();
       } finally {
+        // v11: a change that returns a promise (shaders compiling in the background) keeps the panel up until it's done.
+        if (after) {
+          pending = true;
+          void after.catch(() => {}).finally(() => void (pending = false));
+        }
         const wait = () => {
-          if (performance.now() - t0 < MIN_MS || inflight > 0) {
+          if (performance.now() - t0 < MIN_MS || inflight > 0 || pending) {
             // Never stuck: 25 s at most.
             if (performance.now() - t0 < 25000) return void setTimeout(wait, 120);
           }
