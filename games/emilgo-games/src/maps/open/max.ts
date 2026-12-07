@@ -59,6 +59,17 @@ function unb64(s: string): Uint8Array {
 export const MOUNTAIN_CUT = 0.72;
 /** v11: a scan is raised at most this many times its width's scale (more is a needle). */
 const MOUNTAIN_RISE = 1.3;
+/**
+ * v11: how far each model's foot reaches from its middle (m at scale 1: the furthest of its points within 0.6 m of
+ * the ground, measured from the baked models). acacia7 and palm2 are clusters of trunks; a date palm's dead fronds
+ * lie on the ground round it (counted to 1.5 m, its trunk's ring).
+ */
+const CONTACT: Record<string, number> = {
+  acacia1: 0.6, acacia5: 0.3, acacia7: 16.4, acacia8: 1.9, baobab1: 3.3, baobab2: 3.6, datepalm: 1.5, candelabra: 1.4,
+  palm2: 17, palm5: 0.4, palm8: 2.7, pine: 0.4, rocks: 6.9,
+};
+/** A cluster's one-trunk stand-in where the ground under it isn't level. */
+const SINGLE: Record<string, string> = { palm2: "palm5", acacia7: "acacia5" };
 const smooth01 = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
@@ -312,6 +323,19 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
   };
 
   const terrain = new Terrain(H, h);
+  /** The lowest and highest ground round (x, z) out to r (its middle and eight points round it). */
+  const footGround = (x: number, z: number, r: number): [number, number] => {
+    let lo = terrain.at(x, z);
+    let hi = lo;
+    if (r > 0.05) {
+      for (let q = 0; q < 8; q++) {
+        const g = terrain.at(x + dcos(q * 0.7854) * r, z + dsin(q * 0.7854) * r);
+        if (g < lo) lo = g;
+        if (g > hi) hi = g;
+      }
+    }
+    return [lo, hi];
+  };
 
   // ── What grows where: a jittered 8 m lattice, each point its own hash ──
   const inVillage = (x: number, z: number, m: number) => villages.some((v) => Math.hypot(v.x - x, v.z - z) < v.r + m);
@@ -348,9 +372,19 @@ export function buildMaxWorld(seed = 1957): OpenLayout {
       if (onRoad(x, z, 3) || inVillage(x, z, 4) || slopeAt(x, z) > 0.45) continue;
       if (W_RIVERS.some((rv) => lineDist(rv.pts, x, z) < rv.w * 1.6)) continue;
       const tree = u1 < p;
-      const m = tree ? pick(u2, list) : "rocks";
+      let m = tree ? pick(u2, list) : "rocks";
       const s = tree ? 0.8 + u3 * 0.45 : 0.5 + u2 * 1.3;
-      props.push({ m, x, y, z, rot: u4 * 6.283, s });
+      // v11 (the owner: "Why are there grasses, trees, rocks and other things floating on air?"): seated on the
+      // lowest ground its foot touches (a cluster's trunks, a rock's rim), not its middle's height. On a slope a
+      // cluster of trunks 30 m across gives way to one tree, and a rock that would sink more than its own height on
+      // the uphill side isn't put there.
+      let [lo, hi] = footGround(x, z, (CONTACT[m] ?? 0.5) * s);
+      if (hi - lo > 1 && SINGLE[m]) {
+        m = SINGLE[m];
+        [lo, hi] = footGround(x, z, (CONTACT[m] ?? 0.5) * s);
+      }
+      if (!tree && hi - lo > 1.1 * s) continue;
+      props.push({ m, x, y: Math.min(y, lo) - 0.08, z, rot: u4 * 6.283, s });
     }
   }
 

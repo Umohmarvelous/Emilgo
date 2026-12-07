@@ -1,65 +1,65 @@
-// v10 (row 12): the Africa world's grass from the three downloaded patches (the owner: "every model downloaded",
-// nothing low-quality built in code), in place of grass.ts's drawn tufts there.
+// v10 (row 12): the Africa world's grass, in place of grass.ts's drawn tufts there.
 //
-//   which      by biome where the ground is grass: forest and wet highland the green "grass" clumps, savanna the
-//              "grassmix" (green and dry tufts together), the Sahel and the karoo the "drygrass" (long thin blades,
-//              tinted straw); each patch tinted a little (lush to straw) so no two read alike
+// v11 (the owner: "Why are there grasses ... floating on air?", "What is this green grass assets remove it or replace
+// it with something more realistic. I do not want a sharp edge"): the three downloaded patches are gone. They were
+// 37k–151k-triangle scans cut to ~400 triangles for Medium (their blades merged into big flat green shards), and each
+// was 5–22 m across, laid flat at its middle's height: on a slope its low side hung in the air. Now:
+//
+//   which      clumps of real blades (bladeGrass.ts), by biome where the ground is grass: forest and wet highland the
+//              lush green ones, savanna mixed green and straw, the Sahel and the karoo tall dry straw; each clump
+//              its own shade so no two read alike
 //   where      strewn at random through each 50 m cell (seeded by the cell: no grid), on the grass ground only,
-//              where nothing stands, about half the ground covered, a hair into the terrain
-//   when       a cell is made the first time the camera comes near it (one every third frame) and dropped far off;
-//              the three models are fetched once, when the first cell wants them
-//   the look   the shared wind (grass.ts WIND_GLSL) bends each vertex by its height in the patch, so gusts roll
-//              across the ground; lit as the ground (normal up: no black backs); past 65% of the reach it sinks away
-//   tiers      Low: none (as before). Medium: the low cut (drygrass the medium cut: its low smears), out to 40 m.
-//              High/Max: the tier's cut, out to 50 m.
-//   v11 (P8, the owner: "more grass, visibly"): DENSE times the tufts (4 Medium, 4.5 High) within FULL m and a share of
-//              them further (they sink away there), the mixed tufts a little larger, and drawn as the props
-//              are (P7): one draw per kind's part for every cell in front of the camera (a cell beside or behind it
-//              only when close), refilled when a cell comes or goes, the camera crosses a cell or turns 20°; was a
-//              draw per cell per part, every cell round the camera.
+//              where nothing stands, thick in some places and thin in others (a small clumping field), each one
+//              seated on the lowest ground under it, its roots a few cm in (0.6 m across: nothing hangs)
+//   when       a cell is made the first time the camera comes near it (one every third frame) and dropped far off
+//   the look   the shared wind (grass.ts WIND_GLSL) bends each blade by its height, so gusts roll across the
+//              ground; lit as the ground (normal up: no black backs); past 65% of the reach it sinks away
+//   tiers      Low: none (as before). Medium: CLUMPS[1] tries a cell, out to 40 m. High/Max: more, out to 50 m.
+//              Drawn as the props are (P7): one draw per kind for every cell in front of the camera (a cell beside
+//              or behind it only when close), refilled when a cell comes or goes, the camera crosses a cell or turns 20°.
 //
-// The "grass" source carries a painted ground slab (one triangle after the cut): dropped by its material.
+// The stones (v11, row 8): heaps from the downloaded rocks, seated the same way.
 
-import { Color, DoubleSide, DynamicDrawUsage, type Group, InstancedMesh, type Material, Matrix4, Quaternion, Vector3 } from "three";
-import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
+import { Color, DoubleSide, DynamicDrawUsage, type Group, InstancedMesh, type Material, Matrix4, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Vector3 } from "three";
+import { africaMesh, type AfricaMesh } from "../assets/africa";
 import { AFRICA_MODELS } from "../content/africaModels";
 import type { Space } from "../game/core/space";
 import type { TierSpec } from "../graphics/tiers";
 import { biomeAt } from "../maps/open/africa";
-import { patchTint, WIND_GLSL, WIND_U } from "../maps/open/grass";
+import { WIND_GLSL, WIND_U } from "../maps/open/grass";
 import type { OpenLayout } from "../maps/open/naija";
 import { patchField } from "../maps/open/patches";
+import { BLADE_TOP, bladeClump, type BladeKind } from "./bladeGrass";
 
 const CELL = 50;
-/** v11 (P8): tries per cell (was 110 at every tier). */
-const TRIES = 110;
-const DENSE = [0, 4, 4.5, 5];
+/** Clumps tried per 50 m cell by tier (a share stays, by the clumping field). */
+const CLUMPS = [0, 2200, 3800, 4800];
 /** A cell beside or behind the camera still drawn within this (m); in front, out to the reach. */
 const NEAR = 14;
 /** Cells drawn when their bearing from the camera is within this of its heading (the screen's half-width + margin). */
 const HALF_VIEW = (78 * Math.PI) / 180;
-/** Every tuft within FULL m of the camera; past it a share of them (FAR by tier: the rest sink away there anyway). */
+/** Every clump within FULL m of the camera; past it a share of them (FAR by tier: the rest sink away there anyway). */
 const FULL = 22;
-const FAR = [0, 0.3, 0.42, 0.5];
+const FAR = [0, 0.35, 0.45, 0.55];
 /** Refill after the camera moved this far (the full ring follows it). */
 const REFILL_MOVE = 5;
-const KINDS = ["grass", "grassmix", "drygrass", "rocks", "grassrock"] as const;
-/**
- * v11 (row 8, the owner: "more stones and clusters"): stones strewn round you too, from the downloaded rocks: the
- * rock cluster made small (a heap of stones 0.9-1.8 m across) on any open ground by biome, and the grassy rock on
- * the grass. Seen, not stood on (no solid: they're ankle-high). Their own material (no sway), the low cut.
- */
-const STONES: ReadonlySet<string> = new Set(["rocks", "grassrock"]);
-/** Stone heaps per 50 m cell by biome (grassy rocks: a third of it, on grass). */
+const KINDS = ["lush", "mix", "dry", "rocks"] as const;
+const BLADES: ReadonlySet<string> = new Set(["lush", "mix", "dry"]);
+/** Stone heaps per 50 m cell by biome. */
 const STONES_PER: Partial<Record<string, number>> = { desert: 56, karoo: 64, sahel: 48, highland: 64, savanna: 36, forest: 12, beach: 12 };
 type Kind = (typeof KINDS)[number];
-/** Each kind's scale (the downloaded patches are 7.6 m, 4 × 2.6 m and 21.7 m across) and how many of a cell's tries stay. */
-const KIND: Record<Kind, { s: [number, number]; per: number }> = {
-  grass: { s: [0.65, 0.95], per: 70 },
-  grassmix: { s: [1.0, 1.45], per: 95 },
-  drygrass: { s: [0.75, 1.0], per: 22 },
-  rocks: { s: [0.07, 0.15], per: 0 },
-  grassrock: { s: [0.8, 1.5], per: 0 },
+/** Each kind's scale range. */
+const KIND: Record<Kind, { s: [number, number] }> = {
+  lush: { s: [0.8, 1.25] },
+  mix: { s: [0.8, 1.3] },
+  dry: { s: [0.8, 1.2] },
+  rocks: { s: [0.07, 0.15] },
+};
+/** Each blade kind's shade range (sRGB, the tips': the roots are darker), from its driest to its greenest. */
+const TINT: Record<BladeKind, [number, number]> = {
+  lush: [0x6e7438, 0x4f682c],
+  mix: [0x948a4c, 0x747c42],
+  dry: [0xb59a5e, 0x9c8a50],
 };
 
 const _m = new Matrix4();
@@ -68,6 +68,7 @@ const _p = new Vector3();
 const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _c = new Color();
+const _c2 = new Color();
 
 /** A cell's tufts by kind: 16 floats (matrix) and 3 (tint) per tuft. */
 interface Cell {
@@ -90,7 +91,6 @@ export class AfricaGrass {
   private readonly n: number;
   private readonly made = new Map<number, Cell>();
   private readonly pools = new Map<Kind, Pool>();
-  private readonly tries: number;
   private dirty = false;
   private lastCell = -1;
   private lastYaw = 1e9;
@@ -109,7 +109,6 @@ export class AfricaGrass {
   ) {
     this.reach = spec.tier >= 2 ? 50 : 40;
     this.n = Math.ceil((L.half * 2) / CELL);
-    this.tries = Math.round(TRIES * (DENSE[spec.tier] ?? 3));
     if (import.meta.env.DEV) (window as unknown as { __afGrass: AfricaGrass }).__afGrass = this;
   }
 
@@ -130,13 +129,20 @@ export class AfricaGrass {
     if (this.loading) return;
     this.loading = true;
     for (const k of KINDS) {
-      const lvl = (STONES.has(k) ? 0 : Math.max(k === "drygrass" ? 1 : 0, africaLevel("grass", this.spec.tier, this.spec.max))) as AfricaLevel;
-      void africaMesh(k, lvl, this.spec.pbr).then((m) => {
+      if (BLADES.has(k)) {
+        const geometry = bladeClump(k as BladeKind, k.length * 7 + 3);
+        const base = this.spec.pbr ? new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }) : new MeshLambertMaterial({ vertexColors: true });
+        const mesh: AfricaMesh = { id: k, level: 0, parts: [{ geometry, material: base }], tris: (geometry.index?.count ?? 0) / 3 };
+        this.models.set(k, { mesh, mats: [this.sway(base, BLADE_TOP)], h: BLADE_TOP });
+        base.dispose();
+        continue;
+      }
+      void africaMesh(k, 0, this.spec.pbr).then((m) => {
         if (!m) return void this.models.set(k, null);
-        const keep = m.parts.filter((p) => !/paint/i.test(p.material.name) && ((p.geometry.index?.count ?? p.geometry.attributes.position.count) > 6));
         const h = AFRICA_MODELS[k]?.size[1] ?? 1;
-        const mesh = { ...m, parts: keep };
-        this.models.set(k, { mesh, mats: keep.map((p) => (STONES.has(k) ? p.material : this.sway(p.material, h))), h });
+        this.models.set(k, { mesh: m, mats: m.parts.map((p) => p.material), h });
+        // (The cells already hold its places: drawn from the next refill.)
+        this.dirty = true;
       });
     }
   }
@@ -181,7 +187,7 @@ export class AfricaGrass {
     const ci = Math.floor((cam.x + H) / CELL);
     const cj = Math.floor((cam.z + H) / CELL);
     const r = Math.ceil(this.reach / CELL) + 1;
-    if (this.tick++ % 3 === 0 && this.models.size === KINDS.length) {
+    if (this.tick++ % 3 === 0) {
       let best = -1;
       let bestD = this.reach + 10;
       for (let j = cj - r; j <= cj + r; j++) {
@@ -331,46 +337,56 @@ export class AfricaGrass {
     let s = ((i * 73856093) ^ (j * 19349663) ^ 0x5bd1e995) >>> 0 || 1;
     s = (s % 2147483646) + 1;
     const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    const pts: Record<Kind, number[]> = { grass: [], grassmix: [], drygrass: [], rocks: [], grassrock: [] };
-    // One try per kind's share: a point, its biome picks the kind; it stays if that kind's density says so.
-    const tries = this.tries;
+    const pts: Record<Kind, number[]> = { lush: [], mix: [], dry: [], rocks: [] };
+    const at = (x: number, z: number) => L.terrain?.at(x, z) ?? 0;
+    /** The lowest ground under something r across round (x, z): seated there, no side of it hangs. */
+    const seat = (x: number, z: number, r: number) => {
+      let y = at(x, z);
+      for (let q = 0; q < 6; q++) y = Math.min(y, at(x + Math.cos(q * 1.047) * r, z + Math.sin(q * 1.047) * r));
+      return y;
+    };
+    // The clumps: a point, its biome picks the kind; it stays where the clumping field is thick enough.
+    const tries = CLUMPS[this.spec.tier] ?? CLUMPS[3];
     for (let t = 0; t < tries; t++) {
       const x = x0 + rnd() * CELL;
       const z = z0 + rnd() * CELL;
       const a = rnd() * 6.2832;
       const u = rnd();
       const v = rnd();
+      const w = rnd();
       if (L.groundAt(x, z) !== "grass") continue;
-      const y = L.terrain?.at(x, z) ?? 0;
-      const b = biomeAt(x, z, y);
+      const y0 = at(x, z);
+      const b = biomeAt(x, z, y0);
       const lush = patchField(x, z, 60, 41);
+      // Thick in places, thin or bare between (tufts gather; a lawn's evenness reads false).
+      const thick = patchField(x, z, 7, 47);
+      if (u > 0.2 + 0.8 * thick * thick) continue;
       const dry = b === "sahel" || b === "karoo" || b === "desert";
-      const k: Kind = dry ? "drygrass" : b === "forest" || (b === "highland" && lush > 0.5) || lush > 0.62 ? "grass" : "grassmix";
-      if (u * TRIES > KIND[k].per) continue;
-      if (space.topNear(x, z, 1.2) > 0.05) continue;
+      const k: Kind = dry || lush < 0.28 ? "dry" : b === "forest" || (b === "highland" && lush > 0.5) || lush > 0.62 ? "lush" : "mix";
+      if (k === "dry" && w > 0.55) continue;
+      if (space.topNear(x, z, 0.5) > 0.05) continue;
       const sc = KIND[k].s[0] + (KIND[k].s[1] - KIND[k].s[0]) * v;
-      pts[k].push(x, y - 0.04, z, a, sc, dry ? lush * 0.25 : lush, rnd());
+      pts[k].push(x, seat(x, z, 0.3 * sc) - 0.04, z, a, sc, Math.min(1, Math.max(0, lush * 1.4 - 0.2)), rnd());
     }
-    // The stones (v11): a heap or a grassy rock where the ground is open, by biome.
+    // The stones (v11): a heap where the ground is open, by biome.
     const st = 96;
     for (let t = 0; t < st; t++) {
       const x = x0 + rnd() * CELL;
       const z = z0 + rnd() * CELL;
       const a = rnd() * 6.2832;
       const u = rnd();
-      const v = rnd();
       const ground = L.groundAt(x, z);
       if (ground !== "grass" && ground !== "earth" && ground !== "sand") continue;
-      const y = L.terrain?.at(x, z) ?? 0;
+      const y = at(x, z);
       if (y < 0.4) continue;
       const b = biomeAt(x, z, y);
       const per = STONES_PER[b] ?? 0;
       if (u * 96 > per) continue;
       if (space.topNear(x, z, 1.2) > 0.05) continue;
-      const k: Kind = ground === "grass" && v < 0.33 ? "grassrock" : "rocks";
-      const sc = KIND[k].s[0] + (KIND[k].s[1] - KIND[k].s[0]) * rnd();
+      const sc = KIND.rocks.s[0] + (KIND.rocks.s[1] - KIND.rocks.s[0]) * rnd();
+      const r = ((AFRICA_MODELS.rocks?.size[0] ?? 12) / 2) * sc * 0.8;
       // (−1: a stone's grey, not a grass tint.)
-      pts[k].push(x, y - (k === "rocks" ? 0.03 : 0.08), z, a, sc, -1, rnd());
+      pts.rocks.push(x, seat(x, z, r) - 0.05, z, a, sc, -1, rnd());
     }
     const mats = {} as Record<Kind, Float32Array>;
     const cols = {} as Record<Kind, Float32Array>;
@@ -387,7 +403,12 @@ export class AfricaGrass {
         _q.setFromAxisAngle(_up, P[o + 3]);
         _m.compose(_p.set(P[o], P[o + 1], P[o + 2]), _q, _s.set(P[o + 4], P[o + 4] * (0.85 + P[o + 6] * 0.3), P[o + 4])).toArray(M, q * 16);
         // (Stones: the red rock's orange cooled toward weathered grey.)
-        (P[o + 5] < 0 ? _c.setRGB(0.72, 0.76, 0.82).multiplyScalar(0.85 + 0.3 * P[o + 6]) : patchTint(P[o + 5], P[o + 6], _c)).toArray(C, q * 3);
+        if (P[o + 5] < 0) _c.setRGB(0.72, 0.76, 0.82).multiplyScalar(0.85 + 0.3 * P[o + 6]);
+        else {
+          const [dryHex, wetHex] = TINT[k as BladeKind];
+          _c.setHex(dryHex).lerp(_c2.setHex(wetHex), P[o + 5]).multiplyScalar(0.88 + 0.24 * P[o + 6]);
+        }
+        _c.toArray(C, q * 3);
       }
     }
     return { cx: x0 + CELL / 2, cz: z0 + CELL / 2, mats, cols, keep };
@@ -397,6 +418,9 @@ export class AfricaGrass {
     for (const p of this.pools.values()) for (const im of p.ims) this.dropMesh(im);
     this.pools.clear();
     this.made.clear();
-    for (const m of this.models.values()) for (const mat of m?.mats ?? []) mat.dispose();
+    for (const [k, m] of this.models) {
+      for (const mat of m?.mats ?? []) mat.dispose();
+      if (BLADES.has(k)) for (const p of m?.mesh.parts ?? []) p.geometry.dispose();
+    }
   }
 }
