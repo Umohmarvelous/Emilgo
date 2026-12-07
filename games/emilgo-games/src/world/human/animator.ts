@@ -25,6 +25,7 @@
 // back (+); about Z swing them out (left side +, right side −); spine/head +X
 // leans forward. Everything here is presentation; the referee never reads it.
 
+import { WARD } from "../../content/items";
 import { MOCAP_DANCES, type EmoteId } from "../../social/emotes";
 import { FALL_TIME, fallOf, fallProgress, ragdollPose, type FallKind } from "./ragdoll";
 import { clip, mirror, mirrorKey, play, playAdd, setScratch, type Clip, type Key, type V3 } from "./keys";
@@ -35,7 +36,7 @@ export type { EmoteId } from "../../social/emotes";
 export type PoseId = "relaxed" | "hip" | "hair" | "hero" | "arms";
 export type ActionId = "fist" | "slap" | "push" | "grab" | "claw" | "lunge" | "emerge" | "powerup" | "ward";
 /** How long each action takes to play, seconds. */
-export const ACTION_SECONDS: Record<ActionId, number> = { fist: 0.45, slap: 0.4, push: 0.5, grab: 0.55, claw: 0.5, lunge: 0.6, emerge: 2.5, powerup: 1.6, ward: 3.35 };
+export const ACTION_SECONDS: Record<ActionId, number> = { fist: 0.45, slap: 0.4, push: 0.5, grab: 0.55, claw: 0.5, lunge: 0.6, emerge: 2.5, powerup: 1.6, ward: WARD.s + 0.35 };
 const HIT_SECONDS = 0.6;
 export const POSES: { id: PoseId; label: string }[] = [
   { id: "relaxed", label: "Relaxed" },
@@ -636,7 +637,7 @@ export function computePose(a: AnimState, out: Pose): void {
   }
 
   // ── A one-off action over everything ──
-  if (a.action) actionPose(a.action, a.actionT, out);
+  if (a.action) actionPose(a.action, a.actionT, out, a.amp);
 
   // ── Hit: a stagger. The blow snaps the chest and head back and twists
   // them; a leg steps back to catch the weight, the arms go out for
@@ -798,7 +799,7 @@ function bell(t: number, a: number, b: number, c: number, d: number): number {
   return 1 - (t - c) / (d - c);
 }
 
-function actionPose(id: ActionId, t: number, out: Pose): void {
+function actionPose(id: ActionId, t: number, out: Pose, amp = 0): void {
   switch (id) {
     case "fist": {
       // Wind up, then a straight right.
@@ -891,7 +892,10 @@ function actionPose(id: ActionId, t: number, out: Pose): void {
       // hip; mid-step with the weight on the back leg, head ducked into the arm, braced against a blast. Held while
       // the disc is up (3 s), released over the last 0.2 s.
       const g = bell(t, 0, 0.06, 0.28, 0.36);
-      const blk = bell(t, 0.3, 0.44, 3.15, 3.35);
+      // 7 Dec 2026: held as long as the shield is (WARD.s); the legs and hips are the gait's while moving, so the
+      // operator runs on behind it (the owner: "the operator can still run very well while holding the glyph").
+      const blk = bell(t, 0.3, 0.44, WARD.s + 0.15, WARD.s + 0.35);
+      const legs = blk * (1 - Math.min(1, amp * 1.6));
       const w = t * 18;
       // the gesture: forearms up before the chest, the hands circling
       for (const [b, s] of [["L", 1], ["R", -1]] as const) {
@@ -903,11 +907,11 @@ function actionPose(id: ActionId, t: number, out: Pose): void {
       out.set("foreArmR", lerp(out.get("foreArmR", 0), -2.1, blk), lerp(out.get("foreArmR", 1), 0.2, blk));
       out.set("upperArmL", lerp(out.get("upperArmL", 0), 0.1, blk), 0, lerp(out.get("upperArmL", 2), 0.18, blk));
       out.set("foreArmL", lerp(out.get("foreArmL", 0), -1.05, blk), lerp(0, -0.4, blk));
-      out.set("thighL", lerp(out.get("thighL", 0), -0.45, blk), out.get("thighL", 1), lerp(out.get("thighL", 2), 0.05, blk));
-      out.set("shinL", lerp(out.get("shinL", 0), 0.35, blk));
-      out.set("thighR", lerp(out.get("thighR", 0), 0.3, blk), out.get("thighR", 1), lerp(out.get("thighR", 2), -0.05, blk));
-      out.set("shinR", lerp(out.get("shinR", 0), 0.38, blk));
-      out.hipsY = lerp(out.hipsY, -0.06, blk);
+      out.set("thighL", lerp(out.get("thighL", 0), -0.45, legs), out.get("thighL", 1), lerp(out.get("thighL", 2), 0.05, blk));
+      out.set("shinL", lerp(out.get("shinL", 0), 0.35, legs));
+      out.set("thighR", lerp(out.get("thighR", 0), 0.3, legs), out.get("thighR", 1), lerp(out.get("thighR", 2), -0.05, blk));
+      out.set("shinR", lerp(out.get("shinR", 0), 0.38, legs));
+      out.hipsY = lerp(out.hipsY, -0.06, legs);
       out.add("spine", -0.06 * blk);
       out.add("chest", -0.08 * blk);
       out.add("neck", 0.12 * blk);

@@ -55,6 +55,7 @@ import { WorldSound } from "../audio/world";
 import { emittersOf, Scenery } from "../world/scenery";
 import { GunsView } from "../world/gunsView";
 import { SpidersView } from "../world/spidersView";
+import { HitFlash } from "../world/hitFlash";
 import { KillCam, type KillCamFrame } from "../world/killCam";
 import { ReplayOverlay } from "../ui/replay";
 import { getLang, t } from "../ui/i18n";
@@ -259,6 +260,8 @@ export class FfaMode implements GameMode {
   private readonly fk = new FieldKit();
   /** v9: damage numbers, hit-direction arcs, badges (ui/juice.ts). */
   private readonly juice = new Juice();
+  /** 7 Dec 2026: what your rounds land on blinks white. */
+  private readonly flash = new HitFlash();
   /** v9: each body's armour as last seen (an armour break), your kills' times (streaks), who last dropped you. */
   private readonly lastAr = new Map<string, number>();
   private readonly killTimes: number[] = [];
@@ -1014,6 +1017,18 @@ export class FfaMode implements GameMode {
         if (e.id === me.id && HIT_KINDS[e.hit] === "spider") {
           this.combat?.hitMark(false, false);
           h.sound.hitMarker(false, false);
+          // 7 Dec 2026: the spider blinks white and its number floats off it (the round's damage at that range).
+          const sp = this.spiders?.nearest(e.x, e.y, e.z);
+          if (sp) {
+            this.flash.flash(sp.root);
+            const kind = GUN_KINDS[e.g] ?? "pistol";
+            const K = GUNS.kinds[kind];
+            const gm = m.module<GunsModule>("guns");
+            const dmg = gm ? gunStats(kind, gm.rarity[me.index]?.[gm.slot[me.index]] ?? 0).dmg : K.dmg;
+            const d = Math.hypot(e.x - me.x, e.z - me.z);
+            const fall = d <= K.near ? 1 : d >= K.far ? K.low : 1 - ((d - K.near) / (K.far - K.near)) * (1 - K.low);
+            this.juice.damage(m.elapsed, `sp${sp.index}`, sp.root.position.x, sp.root.position.y + 0.7, sp.root.position.z, dmg * fall * K.pellets, "body");
+          }
         }
         if (e.id === me.id) {
           const K = GUNS.kinds[GUN_KINDS[e.g] ?? "pistol"];
@@ -1059,6 +1074,8 @@ export class FfaMode implements GameMode {
           const broke = was > 0 && e.ar <= 0;
           const tc = m.get(e.tg);
           if (tc) this.juice.damage(m.elapsed, e.tg, tc.x, tc.h + tc.y + (e.head ? 1.95 : 1.55), tc.z, e.amt, e.head ? "head" : broke ? "break" : "body");
+          // 7 Dec 2026: and they blink white.
+          if (tc) this.flash.flash(h.crowd.human(tc.index)?.mesh);
           if (broke && !dead) {
             this.juice.award("break");
             h.sound.cine("armor-break", 0.9);
@@ -1397,6 +1414,7 @@ export class FfaMode implements GameMode {
     const { goal: flagGoal } = this.view.update(dt, m, h.camera, this.marks, h.rig.firstPerson && target === me);
     if (this.gunsView) this.gunFrame(dt, m, me, kc);
     this.spiders?.update(dt, m, h.camera);
+    this.flash.update(dt);
     this.fieldFrame(m, me);
     this.soundFrame(dt, m, me);
     const trPin = this.treasure?.update(dt, m, h.camera, this.marks).pin ?? null;
@@ -1690,6 +1708,7 @@ export class FfaMode implements GameMode {
 
   /** v9: the juice's frame (numbers follow their body, arcs turn with you, the next badge). */
   private juiceFrame(m: Match, me: Contestant): void {
+
     const { w: W, h: H } = gameSize();
     const cam = this.host.camera;
     this.juice.frame(
@@ -2053,6 +2072,7 @@ export class FfaMode implements GameMode {
     this.vitals?.count.remove();
     this.fk.dispose();
     this.juice.dispose();
+    this.flash.clear();
     this.worldSound.dispose();
     h.scene.remove(this.scenery.group);
     this.scenery.dispose();

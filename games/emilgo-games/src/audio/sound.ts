@@ -2057,6 +2057,34 @@ export class Sound {
     }
   }
 
+  /**
+   * 7 Dec 2026 (the owner: the glyphs "should slow down when appearing and when closing backed with hud sci-fi sound
+   * effects"): a glyph closing: a HUD power-down, a falling filtered sweep and two soft data blips, a fading shimmer.
+   */
+  glyphClose(kind: 1 | 2 | 3 | 4, near: number): void {
+    if (near <= 0.02) return;
+    if (this.sample(`glyph-close`, 0.6 * near, 1)) return;
+    if (this.busy(VOICE_CAP - 12)) return;
+    const t = this.now;
+    const g = Math.min(1, near);
+    const f = kind === 2 ? 1.25 : kind === 3 ? 0.8 : 1;
+    this.sweep(t, 1.4, 3600 * f, 260 * f, { gain: 0.07 * g, q: 3, attack: 0.1 });
+    this.whirl(330 * f, t, 1.5, { gain: 0.04 * g, to: 110 * f, rate: 22, rateTo: 5, type: "triangle", attack: 0.05 });
+    this.tone(1320 * f, t + 0.05, 0.07, { type: "sine", gain: 0.05 * g });
+    this.tone(990 * f, t + 0.2, 0.09, { type: "sine", gain: 0.045 * g });
+    this.shimmer(t + 0.1, 1.3, 1760 * f, 0.018 * g);
+  }
+
+  /** A HUD sci-fi blip as a glyph starts to open (under its own sorcery): two rising data tones. */
+  glyphOpen(near: number, delay = 0): void {
+    if (near <= 0.02 || this.busy(VOICE_CAP - 10)) return;
+    const t = this.now + delay;
+    const g = Math.min(1, near);
+    this.tone(880, t, 0.06, { type: "sine", gain: 0.05 * g });
+    this.tone(1320, t + 0.09, 0.08, { type: "sine", gain: 0.05 * g });
+    this.sweep(t, 0.9, 240, 2600, { gain: 0.05 * g, q: 3, attack: 0.6 });
+  }
+
   /** Sparks spat off a glyph where something struck it: a short sharp crackle. */
   glyphSpark(near: number): void {
     if (near <= 0.05 || this.busy(VOICE_CAP - 8)) return;

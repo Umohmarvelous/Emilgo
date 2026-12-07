@@ -3448,3 +3448,6 @@ body .playhud .pward.up.ctl { box-shadow: inset 0 0 0 1.5px #ffd27a, inset 0 0 1
 /* The weapon panel: the ammo big, the gun's name small, the magazine's lights under them. */
 body .c-weapon.ctl { padding: 5px 10px 5px 12px; text-align: right; }
 body .c-weapon.ctl.down, body .c-weapon.ctl:active { background: linear-gradient(180deg, rgba(96, 70, 22, 0.88), rgba(30, 22, 8, 0.92)) !important; }
+
+/* 7 Dec 2026: nothing of the match shows over its loading screen (session.ts holdForWarm). */
+.ll-hold > :not(.screens):not(.toast):not(.netstatus) { visibility: hidden !important; }

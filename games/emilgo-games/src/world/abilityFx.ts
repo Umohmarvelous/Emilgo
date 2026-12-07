@@ -72,7 +72,9 @@ void main(){
   float crawl = smoothstep(0.992, 1.0, cr)*step(0.5, fract(sin(floor(uT*14.0) + lon)*43.1));
   float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
   float foot = smoothstep(0.06, 0.0, u);
-  float g = 0.012 + rings*0.3 + mer*0.22 + crawl*0.7 + rim*0.35 + foot*0.6;
+  // 7 Dec 2026 (the owner: "more lighting effects"): a band of light climbing the dome, a hotter rim and foot.
+  float band = smoothstep(0.1, 0.0, abs(u - fract(uT*0.35)))*0.5;
+  float g = 0.02 + rings*0.36 + mer*0.26 + crawl*0.9 + rim*0.55 + foot*0.9 + band;
   vec3 c = mix(uC, vec3(1.0, 0.97, 0.88), clamp(crawl + edge, 0.0, 1.0));
   gl_FragColor = vec4(c*(g + edge*1.5)*uA*mix(1.0, 0.35, vIn), 1.0);
 }`;
@@ -222,7 +224,7 @@ export class AbilityFx {
       case "drum": {
         const n = near(e.x, e.z, 80);
         if (n > 0) {
-          this.glyphs.cast(3, e.x, ground(e.x, e.z, e.h), e.z, { scale: (ABILITY.drum.range * 2) / 5.6 / 2.2, life: 1.6 });
+          this.glyphs.cast(3, e.x, ground(e.x, e.z, e.h), e.z, { scale: (ABILITY.drum.range * 2) / 5.6 / 2.2, life: 3.2 });
           sound?.drum?.(mine || n > 0.6);
         }
         return;
@@ -342,8 +344,11 @@ export class AbilityFx {
       d.mesh.position.copy(this._v);
       const u = d.mat.uniforms;
       u.uT.value = d.t;
-      u.uIn.value = Math.min(1, d.t / 0.35);
-      u.uA.value = Math.min(1, (DOME.s - d.t) / 0.5) * (0.85 + 0.15 * Math.sin(d.t * 23));
+      // 7 Dec 2026: burnt in slowly (1.1 s, eased) and closed slowly (1.4 s), brighter, a slow breath through it.
+      const k = Math.min(1, d.t / 1.1);
+      u.uIn.value = k * k * (3 - 2 * k);
+      const out = Math.min(1, (DOME.s - d.t) / 1.4);
+      u.uA.value = out * out * (3 - 2 * out) * (1.25 + 0.2 * Math.sin(d.t * 3.1) + 0.1 * Math.sin(d.t * 23));
     }
     for (const s of this.spears) {
       if (s.t >= s.len) continue;

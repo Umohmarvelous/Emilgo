@@ -39,14 +39,24 @@ export type GlyphKind = 1 | 2 | 3 | 4;
 
 /** Each concept's two colours, how long it stays, its size on the ground (m). */
 const KIND: Record<GlyphKind, { a: [number, number, number]; b: [number, number, number]; spark: [number, number, number]; life: number; size: number }> = {
-  1: { a: [1.0, 0.62, 0.16], b: [1.0, 0.82, 0.35], spark: [1, 0.7, 0.3], life: 3.4, size: 5.2 },
-  2: { a: [0.35, 0.92, 1.0], b: [1.0, 0.8, 0.35], spark: [0.55, 0.9, 1], life: 4.6, size: 5.6 },
-  3: { a: [1.0, 0.7, 0.18], b: [0.95, 0.45, 0.1], spark: [1, 0.45, 0.12], life: 3.8, size: 5.6 },
-  4: { a: [0.92, 0.94, 1.0], b: [0.7, 0.55, 1.0], spark: [0.8, 0.75, 1], life: 3.2, size: 6.4 },
+// 7 Dec 2026 (the owner: "the glyph sfx and visuals [should] stay more longer time on the screen ... it should slow
+// down when appearing and when closing"): every glyph lasts about twice as long, draws itself in at SLOW of its old
+// pace, and eases out over FADE (was 3.2–4.6 s, drawn at full speed, gone in 0.7 s).
+  1: { a: [1.0, 0.62, 0.16], b: [1.0, 0.82, 0.35], spark: [1, 0.7, 0.3], life: 6.5, size: 5.2 },
+  2: { a: [0.35, 0.92, 1.0], b: [1.0, 0.8, 0.35], spark: [0.55, 0.9, 1], life: 8, size: 5.6 },
+  3: { a: [1.0, 0.7, 0.18], b: [0.95, 0.45, 0.1], spark: [1, 0.45, 0.12], life: 7, size: 5.6 },
+  4: { a: [0.92, 0.94, 1.0], b: [0.7, 0.55, 1.0], spark: [0.8, 0.75, 1], life: 6.5, size: 6.4 },
 };
 const MAX = 4;
 const SPARKS = [80, 160, 260] as const;
-const FADE = 0.7;
+const FADE = 1.6;
+/** The reveal's pace against the old one (the shaders and the sparks run on this slowed clock). */
+const SLOW = 0.6;
+/** Eased 0 → 1. */
+const ease = (x: number): number => {
+  const k = Math.min(1, Math.max(0, x));
+  return k * k * (3 - 2 * k);
+};
 /** The plane spans ±K in the shader's units (the glyph's rim is at 1). */
 const K = 2.4;
 
@@ -283,6 +293,10 @@ export class Glyphs {
   /** v11 (row 16): told of each glyph as it's cast (its sound: Sound.glyph), and of each spark burst. */
   onCast: ((kind: GlyphKind, x: number, y: number, z: number, scale: number, delay: number) => void) | null = null;
   onBurst: ((x: number, y: number, z: number) => void) | null = null;
+  /** 7 Dec 2026: told as a glyph starts closing (its HUD power-down: Sound.glyphClose). */
+  onClose: ((kind: GlyphKind, x: number, y: number, z: number) => void) | null = null;
+  /** Where the guide arrows were laid (they stay put there until you're well past them). */
+  private arrowAt: { x: number; z: number; fx: number; fz: number } | null = null;
 
   constructor(
     private readonly tier: Tier,
@@ -425,6 +439,7 @@ export class Glyphs {
   arrows(from: { x: number; z: number } | null, to: { x: number; z: number } | null): void {
     if (!from || !to) {
       this.arrowOn = 0;
+      this.arrowAt = null;
       return;
     }
     const dx = to.x - from.x;
@@ -432,11 +447,21 @@ export class Glyphs {
     const d = Math.hypot(dx, dz);
     if (d < 1) {
       this.arrowOn = 0;
+      this.arrowAt = null;
       return;
     }
     if (this.arrowOn === 0) this.arrowT = 0;
     this.arrowOn = 1;
-    this.fwd.set(dx / d, 0, dz / d);
+    // 7 Dec 2026 (the owner: "The arrow glyph stays in one direction and place through out not moving while the
+    // operator is moving"): laid once where you stood, pointing the way, and left there; laid again only when you've
+    // gone 9 m from that spot or the way has turned more than ~35°.
+    const a = this.arrowAt;
+    const fx0 = dx / d;
+    const fz0 = dz / d;
+    if (a && Math.hypot(from.x - a.x, from.z - a.z) < 9 && fx0 * a.fx + fz0 * a.fz > 0.82) return;
+    this.arrowAt = { x: from.x, z: from.z, fx: fx0, fz: fz0 };
+    if (a) this.arrowT = 0;
+    this.fwd.set(fx0, 0, fz0);
     // Lay the strip on the ground: 2 m ahead, 10 m long (or to the target), 1.9 m wide.
     const len = Math.min(10, Math.max(2, d - 2));
     const pos = this.arrowMesh.geometry.attributes.position as BufferAttribute;
@@ -473,6 +498,10 @@ export class Glyphs {
         this.retire(s);
         continue;
       }
+      // the power-down sound as it starts to close
+      if (s.last < life - FADE && age >= life - FADE) this.onClose?.(s.kind, s.x, s.y, s.z);
+      // the slowed clock the reveal runs on
+      const ta = age * SLOW;
       if (s.follow) {
         s.x = _at.x;
         s.y = _at.y;
@@ -482,14 +511,14 @@ export class Glyphs {
         s.disc.rotation.set(0, _at.yaw, 0);
       }
       s.disc.visible = age > 0;
-      const fade = Math.min(1, (life - age) / FADE);
+      const fade = ease((life - age) / FADE) * ease(age / 0.9 + 0.15);
       const fu = (s.floor.material as ShaderMaterial).uniforms;
-      fu.uT.value = age;
+      fu.uT.value = ta;
       fu.uFl.value = this.flicker;
       fu.uFade.value = fade;
       s.orbits.forEach((o, k) => {
         const u = (o.material as ShaderMaterial).uniforms;
-        u.uT.value = s.kind === 4 ? age + 1 : age;
+        u.uT.value = s.kind === 4 ? ta + 1 : ta;
         u.uFl.value = this.flicker;
         u.uFade.value = fade;
         const r = (s.size / K) * (0.45 + k * 0.1);
@@ -499,10 +528,10 @@ export class Glyphs {
       });
       if (s.pillar.parent) {
         const u = (s.pillar.material as ShaderMaterial).uniforms;
-        u.uT.value = age;
+        u.uT.value = ta;
         u.uFade.value = fade;
       }
-      if (age > 0) this.emitFor(s, age, dt);
+      if (age > 0) this.emitFor(s, ta, dt, life * SLOW);
       s.last = age;
     }
     this.stepSparks(dt);
@@ -540,7 +569,7 @@ export class Glyphs {
   }
 
   /** The sparks a glyph throws this frame: off the welding tip while it draws, crackle bursts from the rim after. */
-  private emitFor(s: Slot, age: number, dt: number): void {
+  private emitFor(s: Slot, age: number, dt: number, life: number): void {
     const share = this.tier === 0 ? 0.35 : this.tier === 1 ? 0.7 : 1;
     const tint = KIND[s.kind].spark;
     const R = s.size / K;
@@ -552,7 +581,7 @@ export class Glyphs {
       const sn = Math.sin(s.stand);
       const fwd = { x: sn, y: 0.1, z: c };
       const rim = (an: number) => ({ x: s.x + Math.cos(an) * R * c, y: s.y + Math.sin(an) * R, z: s.z - Math.cos(an) * R * sn });
-      if (s.last < 0.05 && age >= 0.05) for (let k = 0; k < 18; k++) { const p = rim((k / 18) * 6.283); this.emit(p.x, p.y, p.z, Math.ceil(3 * share), 2.2, 1, tint, s.y - 1.4, fwd); }
+      if (s.last * SLOW < 0.05 && age >= 0.05) for (let k = 0; k < 18; k++) { const p = rim((k / 18) * 6.283); this.emit(p.x, p.y, p.z, Math.ceil(3 * share), 2.2, 1, tint, s.y - 1.4, fwd); }
       if (age > 0.4 && Math.random() < dt * 6 * share) { const p = rim(Math.random() * 6.283); this.emit(p.x, p.y, p.z, 6 + ((Math.random() * 8) | 0), 1.8, 1.2, tint, s.y - 1.4, fwd); }
       return;
     }
@@ -567,12 +596,12 @@ export class Glyphs {
       const rr = Math.min(1, P * 1.15) * R;
       this.emit(s.x + Math.cos(an) * rr, y, s.z + Math.sin(an) * rr, Math.ceil(dt * 160 * share), 2.2, 2.2, tint, s.y);
     }
-    if (s.kind === 4 && s.last < 0.12 && age >= 0.12)
+    if (s.kind === 4 && s.last * SLOW < 0.12 && age >= 0.12)
       for (let k = 0; k < 24; k++) {
         const an = (k / 24) * 6.283;
         this.emit(s.x + Math.cos(an) * 0.4, y, s.z + Math.sin(an) * 0.4, Math.ceil(6 * share), 4, 2.5, tint, s.y, { x: Math.cos(an), y: 0.2, z: Math.sin(an) });
       }
-    if (P >= 0.6 && age < s.life - s.delay - FADE && Math.random() < dt * (s.kind === 4 ? 9 : s.kind === 2 ? 2 : 5) * share) {
+    if (P >= 0.6 && age < life - FADE * SLOW && Math.random() < dt * (s.kind === 4 ? 9 : s.kind === 2 ? 2 : 5) * share) {
       const an = Math.random() * 6.283;
       const rr = (Math.random() < 0.6 ? 1 : 0.7) * R;
       this.emit(s.x + Math.cos(an) * rr, y, s.z + Math.sin(an) * rr, 8 + ((Math.random() * 10) | 0), 2.4, 1.6, tint, s.y);

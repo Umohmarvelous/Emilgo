@@ -241,6 +241,21 @@ export class SpidersView {
     return Math.max(0, 1 - Math.hypot(cam.x - x, cam.z - z) / 45);
   }
 
+  /** 7 Dec 2026: the spider body nearest (x, y, z) within `r` m (where a round landed), for its hit flash. */
+  nearest(x: number, y: number, z: number, r = 1.6): { root: Object3D; index: number } | null {
+    let best: Body | null = null;
+    let bd = r * r;
+    for (const b of this.bodies.values()) {
+      const p = b.root.position;
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2 * 0.25 + (p.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = b;
+      }
+    }
+    return best ? { root: best.root, index: best.index } : null;
+  }
+
   events(list: readonly MatchEvent[], m: Match, cam: Vector3): void {
     const sm = this.mod(m);
     if (!sm) return;

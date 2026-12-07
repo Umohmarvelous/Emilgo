@@ -63,13 +63,18 @@ export type ItemEffect =
  * used a press: a quick two-hand gesture, then the block pose behind a Mandala disc that stops bullets from the
  * front (within `cone` of where you face) for `s` seconds. While it's up you can't fire or sprint.
  */
-export const WARD = { s: 3, max: 5, cone: Math.cos((70 * Math.PI) / 180), gesture: 0.35 } as const;
+// 7 Dec 2026 (the owner: "The glyph for shielding bullets should stay much longer and the operator can still run very
+// well while holding the glyph in the pose"): 8 s (was 3), and you run (and sprint) behind it; still no firing.
+export const WARD = { s: 8, max: 5, cone: Math.cos((70 * Math.PI) / 180), gesture: 0.35 } as const;
 /**
  * 2 Dec 2026 (the ÀṢẸ doc's Ancestral Ward, built as designed): an all-round glyph dome round the operator for `s`
  * seconds, `r` m across its foot: rounds fired from outside it break on it from any side; from inside (she, a
  * squadmate by her) they go out. Unlike the Glyph Shield, she can shoot while it's up.
  */
-export const DOME = { s: 4, r: 2.4 } as const;
+// 7 Dec 2026 (the owner: the glyph round the operator "should not be that big ... and it should stay longer on screen";
+// "every creature attacking [the] operator ... cannot touch my operator model until that glyph expires"): 8 s (was 4),
+// 2 m (was 2.4); creatures are driven off it (game/modules/spiders.ts).
+export const DOME = { s: 8, r: 2 } as const;
 /** The backpack action that means "use a Glyph Shield" (a slot no backpack has). */
 export const WARD_SLOT = 15;
 

@@ -16,6 +16,11 @@ import type { Space } from "./space";
 /** v8 (A14): pushing more than this far (radians) to the side of where the camera looks is a strafe. */
 const STRAFE_AT = 0.5;
 
+/** 7 Dec 2026: how long a jump press waits for the body to be able to jump (s). */
+const JUMP_BUFFER = 0.35;
+/** 7 Dec 2026: how far above the floor (m), just off an edge and falling slowly, a jump still takes. */
+const COYOTE = 0.3;
+
 export type Status = "alive" | "finished" | "eliminated";
 /**
  * moved: caught by the doll; time: the clock ran out; noball: every ball was
@@ -79,6 +84,8 @@ export interface Contestant {
   /** Jump requests: a counter, so a repeated or lost message can't double or drop one. */
   inJump: number;
   jumpSeen: number;
+  /** 7 Dec 2026: seconds a jump press is still waiting to be taken (pressed in the air, or standing up). */
+  jumpBuf: number;
   /** Attack requests: (counter << 2) | kind (1 fist, 2 slap, 3 push). Grab requests: a counter. */
   inAttack: number;
   attackSeen: number;
@@ -114,11 +121,11 @@ export interface Contestant {
 }
 
 /** A fresh contestant's movement state (shared by the referee and the online client). */
-type Motion = "bst" | "grip" | "y" | "vy" | "h" | "stance" | "inStance" | "stanceT" | "inSprint" | "sprinting" | "tac" | "inTac" | "tacDone" | "swim" | "stamina" | "rested" | "inJump" | "jumpSeen" | "inAttack" | "attackSeen" | "inGrab" | "grabSeen" | "ball" | "stun" | "forgive" | "act" | "cool" | "actKind" | "slide" | "hop" | "ground";
+type Motion = "bst" | "grip" | "y" | "vy" | "h" | "stance" | "inStance" | "stanceT" | "inSprint" | "sprinting" | "tac" | "inTac" | "tacDone" | "swim" | "stamina" | "rested" | "inJump" | "jumpSeen" | "jumpBuf" | "inAttack" | "attackSeen" | "inGrab" | "grabSeen" | "ball" | "stun" | "forgive" | "act" | "cool" | "actKind" | "slide" | "hop" | "ground";
 
 export function freshMotion(): Pick<Contestant, Motion> {
   return {
-    bst: NO_BOOST, grip: 0, y: 0, vy: 0, h: 0, stance: 0, inStance: 0, stanceT: 0, inSprint: false, sprinting: false, tac: 0, inTac: false, tacDone: false, swim: false, stamina: 1, rested: 9, inJump: 0, jumpSeen: 0,
+    bst: NO_BOOST, grip: 0, y: 0, vy: 0, h: 0, stance: 0, inStance: 0, stanceT: 0, inSprint: false, sprinting: false, tac: 0, inTac: false, tacDone: false, swim: false, stamina: 1, rested: 9, inJump: 0, jumpSeen: 0, jumpBuf: 0,
     inAttack: 0, attackSeen: 0, inGrab: 0, grabSeen: 0, ball: -1, stun: 0, forgive: 0, act: 0, cool: 0, actKind: "", slide: 0, hop: 0, ground: 9,
   };
 }
@@ -180,12 +187,14 @@ export function moveContestant(c: Contestant, dt: number, course: Course = DEFAU
     wantStance = 0;
     wantSprint = false;
     c.jumpSeen = c.inJump;
+    c.jumpBuf = 0;
   } else if (c.stun > 0) {
     // Hit or shoved: sliding, not steering. Requests made now are dropped.
     ix = iz = 0;
     wantStance = c.stance;
     wantSprint = false;
     c.jumpSeen = c.inJump;
+    c.jumpBuf = 0;
   }
   const grounded = c.y <= 0 && c.vy <= 0;
 
@@ -222,20 +231,26 @@ export function moveContestant(c: Contestant, dt: number, course: Course = DEFAU
   }
 
   // ── Jump: standing, on the ground, once per request ──
-  // v9: a press just before landing (falling, under 0.6 m) waits for the ground, so a chain doesn't need a
-  // frame-perfect tap.
-  const buffered = !grounded && c.vy < 0 && c.y < 0.6;
-  if (c.inJump !== c.jumpSeen && !buffered) {
+  // 7 Dec 2026 (the owner: "The jump button bearly work just works once in a while"): a press used to count only on
+  // the very step it arrived, standing still on the ground: pressed in the air (the jump lasts 0.67 s), a moment
+  // before landing, or while standing up from a crouch, it was thrown away. Now a press waits up to JUMP_BUFFER s
+  // for the body to be able to jump, and walking off an edge leaves COYOTE m in which a jump still takes.
+  if (c.inJump !== c.jumpSeen) {
     c.jumpSeen = c.inJump;
+    c.jumpBuf = JUMP_BUFFER;
+  }
+  const footed = grounded || (c.y < COYOTE && c.vy <= 0 && c.vy > -5);
+  if (c.jumpBuf > 0) {
     // (v6 max: not swimming.)
-    if (grounded && c.stance === 0 && c.stanceT === 0 && !c.swim) {
+    if (footed && c.stance === 0 && !c.swim) {
+      c.jumpBuf = 0;
       // v9 (the owner: "tap the jump button repeatedly while moving forward ... gaining a little more height with
       // each successive tap up to a cap"): a jump taken within MOVE.hopWindow of landing, at a run or faster,
       // chains; each link adds MOVE.hopGain of the height, up to MOVE.hopMax links.
       const chain = c.ground <= MOVE.hopWindow && Math.hypot(c.vx, c.vz) >= MOVE.run * 0.9;
       c.hop = chain ? Math.min(MOVE.hopMax, c.hop + 1) : 0;
       c.vy = Math.sqrt(2 * MOVE.gravity * MOVE.jumpHeight * (1 + MOVE.hopGain * c.hop));
-    }
+    } else c.jumpBuf = Math.max(0, c.jumpBuf - dt);
   }
   if (c.y > 0 || c.vy > 0) {
     // Exact for constant gravity, so the peak is the same at any step size.

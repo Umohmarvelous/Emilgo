@@ -175,8 +175,7 @@ export class ItemsModule implements RuleModule {
       if (c.status !== "alive") continue;
       if (act >= 0) this.packAct(m, c, act);
       this.autoTake(m, c);
-      // v10: behind the Glyph Shield, no sprinting.
-      if (m.effect(c, "ward") > 0) m.noSprint(c);
+      // (7 Dec 2026: you run and sprint behind the Glyph Shield now; v10 stopped the sprint.)
     }
     // v10: Glyph Portals opening: through when it's time; gone if you're out or seated meanwhile.
     for (const c of m.contestants) {

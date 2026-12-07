@@ -3052,9 +3052,13 @@ export class Game {
   /** v11: hold the first frame of a match behind the loading screen until its shaders are compiled (≤ 12 s). */
   private holdForWarm(gm: FfaMode): void {
     this.holdDraw = true;
+    // 7 Dec 2026 (the owner: "In the loading screen the control button at some point after Loading it shows in the
+    // loading screen"): the controls, the HUD and everything else in play stay hidden until the match is drawn.
+    this.uiRoot.classList.add("ll-hold");
     const done = () => {
       if (this.gm !== gm || !this.holdDraw) return;
       this.holdDraw = false;
+      this.uiRoot.classList.remove("ll-hold");
       if (this.screens.name === "room") this.screens.hide();
     };
     void warmAll().then(done, done);
@@ -3066,6 +3070,7 @@ export class Game {
   /** Free For All is over, or left: put Red Light, Green Light's world back as it was. */
   private endFfa(): void {
     this.ffaWait = null;
+    this.uiRoot.classList.remove("ll-hold");
     const gm = this.gm;
     if (!gm) return;
     this.gm = null;

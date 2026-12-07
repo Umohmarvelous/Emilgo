@@ -134,8 +134,12 @@ export class MatchScene {
     this.glyphs = new Glyphs(o.tier, o.groundAt);
     // v11 (row 16): each glyph's sorcery heard where it burns (the camera's ears), sparks too.
     const hear = (x: number, z: number, r: number) => Math.max(0, 1 - Math.hypot(x - this.ear.x, z - this.ear.z) / r);
-    this.glyphs.onCast = (k, x, _y, z, sc, d) => o.sound?.glyph(k, hear(x, z, GLYPH_RANGE), sc, d);
+    this.glyphs.onCast = (k, x, _y, z, sc, d) => {
+      o.sound?.glyphOpen(hear(x, z, GLYPH_RANGE), d);
+      o.sound?.glyph(k, hear(x, z, GLYPH_RANGE), sc, d);
+    };
     this.glyphs.onBurst = (x, _y, z) => o.sound?.glyphSpark(hear(x, z, 40));
+    this.glyphs.onClose = (k, x, _y, z) => o.sound?.glyphClose(k, hear(x, z, GLYPH_RANGE));
     this.abl = new AbilityFx(this.glyphs);
     this.gates = new StrangePortals(o.tier, this.group);
     this.dust = new DustSnap(o.tier);
@@ -206,7 +210,7 @@ export class MatchScene {
             const gy = this.groundY(e.x, e.z, c.h);
             this.glyphs.cast(3, e.x, gy, e.z);
             // v10 (row 15): the glyph portal drop-in: a Celestial ring opens in the sky and the body falls out of it.
-            this.glyphs.cast(2, e.x, gy + 17, e.z, { scale: 0.55, life: 1.4 });
+            this.glyphs.cast(2, e.x, gy + 17, e.z, { scale: 0.55, life: 2.8 });
           }
           if (c === me) this.prints.wipe();
           break;
@@ -259,7 +263,7 @@ export class MatchScene {
           const n = m.module<SpidersModule>("spiders")?.nests[e.n];
           if (e.on === 2 && n && near(n.sx, n.sz, GLYPH_RANGE) > 0) {
             this.glyphs.burst(n.sx, n.sh + 0.4, n.sz, 1);
-            this.glyphs.cast(1, n.sx, this.groundY(n.sx, n.sz, n.sh), n.sz, { scale: 0.35, life: 1.6 });
+            this.glyphs.cast(1, n.sx, this.groundY(n.sx, n.sz, n.sh), n.sz, { scale: 0.35, life: 3.2 });
           }
           break;
         }

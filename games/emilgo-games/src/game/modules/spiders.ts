@@ -22,6 +22,7 @@ import type { Contestant } from "../core/body";
 import type { Match } from "../core/match";
 import type { MatchEvent, RuleModule } from "../core/module";
 import type { Rng } from "../../core/rng";
+import { DOME } from "../../content/items";
 import type { GunsModule } from "./guns";
 import type { ItemsModule } from "./items";
 import type { TreasureModule } from "./treasure";
@@ -143,6 +144,8 @@ export function spiderAt(s: Spider, t: number, out: { x: number; z: number }): {
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const _p = { x: 0, z: 0 };
+/** How far the Ancestral Ward's dome drives the creatures off (m from the operator). */
+const REPEL = DOME.r + 4;
 
 export class SpidersModule implements RuleModule {
   readonly id = "spiders" as const;
@@ -155,6 +158,8 @@ export class SpidersModule implements RuleModule {
   private lastYaw = new Float64Array(0);
   private idleNext = new Float64Array(0);
   private readonly scan: Spider[] = [];
+  /** The spiders driven off by a dome (and still away). */
+  private readonly fled = new Set<number>();
 
   init(m: Match): void {
     this.rng = m.rng("spiders");
@@ -272,6 +277,18 @@ export class SpidersModule implements RuleModule {
         this.end(m, s, null);
         continue;
       }
+      // 7 Dec 2026 (the owner: "once it is activated they all move further and cannot touch my operator model until
+      // that glyph expires and closes"): the Ancestral Ward's dome drives every creature off its quarry: no bites,
+      // and a spider inside REPEL m turns and runs out to it at once.
+      const domed = m.effect(c, "dome") > 0;
+      if (domed) {
+        if (d < REPEL - 0.3 && (t >= s.t1 || !this.fled.has(s.index))) {
+          this.fled.add(s.index);
+          this.flee(m, s, c);
+        }
+        continue;
+      }
+      this.fled.delete(s.index);
       if (d < SPIDERS.bite.r && t - s.bitAt >= SPIDERS.bite.every) {
         s.bitAt = t;
         m.emit({ type: "spbite", s: s.index, tg: c.id });
@@ -319,6 +336,34 @@ export class SpidersModule implements RuleModule {
     this.list[index] = s;
     this.live.push(s);
     return s;
+  }
+
+  /** A leg straight away from c, out to REPEL m from it (the dome's push). */
+  private flee(m: Match, s: Spider, c: Contestant): void {
+    const t = m.elapsed;
+    spiderAt(s, t, _p);
+    let dx = _p.x - c.x;
+    let dz = _p.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= d;
+      dz /= d;
+    }
+    const go = Math.max(0.5, REPEL - d);
+    const dur = Math.max(0.25, go / (s.speed * 1.3));
+    s.px = s.x0;
+    s.pz = s.z0;
+    s.pt = s.t0;
+    s.x0 = r2(_p.x);
+    s.z0 = r2(_p.z);
+    s.t0 = r3(t);
+    s.x1 = r2(_p.x + dx * go);
+    s.z1 = r2(_p.z + dz * go);
+    s.t1 = r3(t + dur);
+    m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
   }
 
   /** The next leg: at its quarry (where they'll be), swerving, stopping short of them; open ground only. */
