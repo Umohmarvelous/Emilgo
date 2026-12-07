@@ -1,0 +1,156 @@
+/* 7 Dec 2026 (the owner: "redesign the ui buttons on the customization page to use the exact HUD design of the game"):
+   Customize wears the match HUD's Field Kit look (styles.css, v11 P4 and row 17): dark olive glass, an olive hairline,
+   cut corners with amber in the cuts, round lenses with amber brackets on their ring, mono caps, lit amber from inside
+   when pressed or on. Scoped to the Customize screen; the panel stands at the left in landscape (the operator in view
+   at the right), at the bottom in portrait. */
+
+[data-screen="customize"] {
+  --cz-amber: #ffb23a;
+  --cz-amber-2: #ffc45c;
+  --cz-ink: #f2e6c9;
+  --cz-dim: #b8b39a;
+  --cz-faint: #8e8a72;
+  --cz-edge: rgba(184, 179, 154, 0.42);
+  --cz-plate: linear-gradient(180deg, rgba(48, 48, 35, 0.86), rgba(13, 14, 10, 0.92));
+  --cz-cut: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  --cz-cut-s: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+
+/* ── The panel: the profile plate's glass, cut at two corners, an amber edge down its left, a slow scan line ── */
+[data-screen="customize"] .sheet {
+  border: 0 !important; border-radius: 0 !important; overflow: hidden;
+  background: linear-gradient(105deg, rgba(10, 14, 18, 0.9) 0%, rgba(18, 22, 26, 0.86) 70%, rgba(18, 22, 26, 0.72) 100%) !important;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+[data-screen="customize"] .sheet::before { content: ""; position: absolute; left: 0; top: 0; bottom: 14px; width: 2px; z-index: 2; background: linear-gradient(#ffc45c, #ff8a2a 60%, transparent); box-shadow: 0 0 6px #ffb23a; pointer-events: none; }
+[data-screen="customize"] .sheet::after { content: ""; position: absolute; right: 0; top: 0; width: 16px; height: 16px; z-index: 2; background: linear-gradient(225deg, #ffc45c 0 5px, transparent 5.5px); pointer-events: none; }
+@media (orientation: landscape) {
+  [data-screen="customize"] .sheet {
+    top: calc(var(--safe-t) + 8px) !important; bottom: calc(var(--safe-b) + 8px) !important; height: auto !important;
+    left: calc(var(--safe-l) + 8px) !important; right: auto !important; width: min(540px, calc(58 * var(--vw1))) !important; transform: none !important;
+  }
+}
+[data-screen="customize"] .sheet-head, [data-screen="customize"] .sheet-tabs, [data-screen="customize"] .sheet-foot { border-color: rgba(184, 179, 154, 0.22) !important; }
+[data-screen="customize"] .sheet-head { padding: 8px 12px; }
+[data-screen="customize"] .sheet-head .h { font: 800 15px var(--num); letter-spacing: 0.18em; color: #fff6e0; text-shadow: 0 1px 2px #000; }
+[data-screen="customize"] .sheet-body { padding: 10px 12px 14px; }
+
+/* ── Round lenses (back): FIRE's ring, amber brackets on it ── */
+[data-screen="customize"] .sheet-head .ibtn {
+  position: relative; width: 38px; height: 38px; border-radius: 50%; border: 0; color: var(--cz-ink); display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 36%, rgba(78, 75, 54, 0.6), rgba(13, 14, 10, 0.9) 70%);
+  box-shadow: inset 0 0 0 1px rgba(184, 179, 154, 0.5), inset 0 0 0 3px rgba(0, 0, 0, 0.32), inset 0 2px 0 rgba(255, 236, 190, 0.14), 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+[data-screen="customize"] .sheet-head .ibtn::before, [data-screen="customize"] .cz-tone::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 280deg, #ffb23a 0 44deg, transparent 0 180deg, rgba(255, 178, 58, 0.55) 0 224deg, transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+}
+
+/* ── Plates: the tabs, the slot chips, every button (the item bar's cut plates) ── */
+[data-screen="customize"] .sheet-tabs { gap: 6px; padding: 8px 12px; }
+[data-screen="customize"] .sheet-tabs .tab, [data-screen="customize"] .kit-chip, [data-screen="customize"] .btn {
+  position: relative; border: 0 !important; border-radius: 0 !important; color: var(--cz-ink);
+  font: 800 10.5px var(--num) !important; letter-spacing: 0.14em; text-transform: uppercase;
+  background: var(--cz-plate) !important; clip-path: var(--cz-cut);
+  box-shadow: inset 0 0 0 1px var(--cz-edge), inset 0 1px 0 rgba(255, 236, 190, 0.16), inset 0 -10px 14px rgba(0, 0, 0, 0.38) !important;
+  transition: background 0.12s, color 0.12s;
+}
+[data-screen="customize"] .sheet-tabs .tab::before, [data-screen="customize"] .kit-chip::before, [data-screen="customize"] .btn::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(135deg, #ffb23a 0 6px, transparent 6.5px), linear-gradient(-45deg, rgba(255, 178, 58, 0.6) 0 6px, transparent 6.5px);
+}
+[data-screen="customize"] .sheet-tabs .tab { height: 32px; padding: 0 16px; opacity: 1; color: var(--cz-dim); }
+[data-screen="customize"] .sheet-tabs .tab::after { display: none !important; }
+[data-screen="customize"] .kit-slots { gap: 6px; margin: 0 0 10px; }
+[data-screen="customize"] .kit-chip { height: 30px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--cz-dim); }
+/* On / pressed: lit amber from inside, the label in amber */
+[data-screen="customize"] .sheet-tabs .tab.on, [data-screen="customize"] .kit-chip.on, [data-screen="customize"] .btn:active:not(:disabled), [data-screen="customize"] .kit-chip:active {
+  color: var(--cz-amber-2) !important;
+  background: radial-gradient(120% 140% at 50% 100%, rgba(255, 178, 58, 0.34), rgba(48, 40, 20, 0.9) 70%) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.75), inset 0 0 14px rgba(255, 178, 58, 0.35), inset 0 1px 0 rgba(255, 236, 190, 0.25) !important;
+  text-shadow: 0 0 6px rgba(255, 178, 58, 0.6);
+}
+[data-screen="customize"] .kit-chip .cz-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 0 50%, var(--b, var(--a)) 50%); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 236, 190, 0.25); }
+
+/* The action buttons: Equip / Buy are amber plates with dark ink (FIRE's colour); Equipped an olive plate with a tick */
+[data-screen="customize"] .btn { height: 30px !important; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+[data-screen="customize"] .btn.primary:not(:disabled) {
+  color: #1a1208 !important; text-shadow: none;
+  background: linear-gradient(180deg, #ffd27a, #ffb23a 55%, #d98a1a) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 236, 190, 0.7), inset 0 -6px 10px rgba(140, 70, 0, 0.35), 0 0 10px rgba(255, 178, 58, 0.35) !important;
+}
+[data-screen="customize"] .btn.primary:not(:disabled)::before { background: linear-gradient(135deg, #fff2c8 0 6px, transparent 6.5px), linear-gradient(-45deg, rgba(120, 60, 0, 0.7) 0 6px, transparent 6.5px); }
+[data-screen="customize"] .btn.primary:disabled { color: var(--cz-faint); opacity: 0.8; }
+[data-screen="customize"] .btn.secondary.on { color: var(--cz-amber-2); }
+[data-screen="customize"] .btn.secondary.on::after { content: "✓"; margin-left: 2px; }
+[data-screen="customize"] .sheet-foot .btn { height: 34px !important; padding: 0 16px; }
+[data-screen="customize"] .sheet-foot .small { color: var(--cz-faint); font: 600 9.5px var(--num); letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* ── The item cards: a cut plate, the rarity's colour down its edge and in its top cut, a swatch where it has one ── */
+[data-screen="customize"] .grid.wide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+[data-screen="customize"] .kit-tile {
+  position: relative; min-height: 0; padding: 8px 8px 8px 11px; gap: 8px; border: 0 !important; border-radius: 0 !important;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 16%, rgba(40, 40, 30, 0.88)), rgba(13, 14, 10, 0.92) 70%) !important;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  box-shadow: inset 0 0 0 1px var(--cz-edge), inset 0 1px 0 rgba(255, 236, 190, 0.12) !important;
+}
+[data-screen="customize"] .kit-tile::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 0; width: 3px; background: var(--rc); box-shadow: 0 0 8px var(--rc); pointer-events: none; }
+[data-screen="customize"] .kit-tile::after { content: ""; position: absolute; left: 0; top: 0; width: 12px; height: 12px; background: linear-gradient(135deg, var(--rc) 0 7px, transparent 7.5px); pointer-events: none; }
+[data-screen="customize"] .kit-tile.on {
+  box-shadow: inset 0 0 0 1.5px var(--cz-amber), inset 0 0 18px rgba(255, 178, 58, 0.28), inset 0 1px 0 rgba(255, 236, 190, 0.2) !important;
+}
+[data-screen="customize"] .kit-tile .kit-try { gap: 3px; }
+[data-screen="customize"] .kit-tile .t { font: 800 12px var(--num); letter-spacing: 0.06em; color: #fff6e0; text-transform: uppercase; }
+[data-screen="customize"] .kit-tile .s { font: 500 10px/1.3 var(--body); color: var(--cz-dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+[data-screen="customize"] .kit-rarity { font: 800 8px var(--num); letter-spacing: 0.16em; }
+[data-screen="customize"] .kit-lock { height: 30px; font: 700 9.5px var(--num); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cz-faint); }
+[data-screen="customize"] .kit-tile.locked .t { color: var(--cz-dim); }
+/* A colourway's swatch: its cloth and its trim, a cut chip with the trim as a band across */
+[data-screen="customize"] .cz-sw {
+  align-self: stretch; height: 26px; margin-bottom: 2px; clip-path: var(--cz-cut-s);
+  background: linear-gradient(160deg, var(--a) 0 58%, var(--b, var(--a)) 58% 74%, var(--a) 74%);
+  box-shadow: inset 0 0 0 1px rgba(255, 236, 190, 0.22), inset 0 -8px 12px rgba(0, 0, 0, 0.35);
+}
+[data-screen="customize"] .kit-h { font: 800 11px var(--num) !important; letter-spacing: 0.18em; color: var(--cz-amber); }
+[data-screen="customize"] .note { font: 600 9.5px var(--num); letter-spacing: 0.06em; color: var(--cz-faint); text-transform: uppercase; }
+
+/* ── Skin tones: a row of round lenses in each tone, FIRE's ring and brackets round each; the worn one lit amber ── */
+[data-screen="customize"] .cz-tones { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 10px 6px; }
+[data-screen="customize"] .cz-tone-b { display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--cz-dim); font: 700 8.5px var(--num); letter-spacing: 0.1em; text-transform: uppercase; }
+[data-screen="customize"] .cz-tone {
+  position: relative; width: 46px; height: 46px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 32%, color-mix(in srgb, var(--a) 70%, #fff) 0 6%, var(--a) 42%, color-mix(in srgb, var(--a) 55%, #000) 100%);
+  box-shadow: inset 0 0 0 1px rgba(184, 179, 154, 0.6), inset 0 0 0 4px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+[data-screen="customize"] .cz-tone-b.on { color: var(--cz-amber-2); }
+[data-screen="customize"] .cz-tone-b.on .cz-tone { box-shadow: inset 0 0 0 2px var(--cz-amber), inset 0 0 0 5px rgba(0, 0, 0, 0.3), 0 0 14px rgba(255, 178, 58, 0.7); }
+[data-screen="customize"] .cz-tone-b.on .cz-tone::before { background: conic-gradient(#ffb23a 0 360deg); }
+[data-screen="customize"] .cz-tone-b:active .cz-tone { transform: scale(0.94); }
+
+/* ── Body tab: the height slider as a HUD bar ── */
+[data-screen="customize"] .slider { accent-color: var(--cz-amber); }
+[data-screen="customize"] .row-set .lbl b { font: 800 11px var(--num); letter-spacing: 0.12em; text-transform: uppercase; }
+
+/* Short landscape screens (phones): everything a size down so the cards get the room. */
+@media (orientation: landscape) and (max-height: 520px) {
+  [data-screen="customize"] .sheet-head { padding: 5px 10px; }
+  [data-screen="customize"] .sheet-head .ibtn { width: 30px; height: 30px; }
+  [data-screen="customize"] .sheet-head .h { font-size: 12px; }
+  [data-screen="customize"] .sheet-tabs { padding: 5px 10px; }
+  [data-screen="customize"] .sheet-tabs .tab { height: 24px; padding: 0 12px; font-size: 9px !important; }
+  [data-screen="customize"] .sheet-body { padding: 7px 10px 10px; }
+  [data-screen="customize"] .kit-slots { gap: 4px; margin-bottom: 7px; }
+  [data-screen="customize"] .kit-chip { height: 24px; padding: 0 9px; font-size: 9px !important; }
+  [data-screen="customize"] .grid.wide { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px; }
+  [data-screen="customize"] .kit-tile { padding: 6px 6px 6px 9px; gap: 5px; }
+  [data-screen="customize"] .cz-sw { height: 14px; }
+  [data-screen="customize"] .kit-tile .t { font-size: 10.5px; }
+  [data-screen="customize"] .kit-tile .s { font-size: 9px; -webkit-line-clamp: 1; }
+  [data-screen="customize"] .btn, [data-screen="customize"] .kit-lock { height: 24px !important; font-size: 9px !important; }
+  [data-screen="customize"] .sheet-foot { padding: 5px 10px; }
+  [data-screen="customize"] .sheet-foot .btn { height: 26px !important; }
+  [data-screen="customize"] .cz-tones { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px 4px; }
+  [data-screen="customize"] .cz-tone { width: 36px; height: 36px; }
+}

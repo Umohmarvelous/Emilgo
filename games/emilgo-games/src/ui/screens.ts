@@ -30,7 +30,8 @@ import { PRODUCTS, PRODUCT_BY_ID } from "../shop/catalog";
 import type { FriendState } from "../social/friends";
 import type { Look } from "../world/human/wardrobe";
 import { awardTitle, awardsBody, emblem } from "./awards";
-import { KIT, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
+import { KIT, KIT_BY_ID, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
+import "./customize.css";
 import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
@@ -777,8 +778,16 @@ export class Screens {
   private kitPanel(kit: StoreState["kit"], cp: number): string {
       const k: NonNullable<StoreState["kit"]> = kit ?? { had: [], worn: { ...KIT_DEFAULT }, trying: "", slot: "op" };
       const SLOT_NAME: Record<KitSlot | "op", string> = { op: "Operator", hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames", tone: "Skin tone" };
-      const slots = `<div class="kit-slots">${(["op", ...KIT_SLOTS] as const).map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
+      // (7 Dec 2026: the HUD's plates, ui/customize.css; the colour slots show what's worn as a dot)
+      const dot = (sl: KitSlot | "op") => {
+        const sw = sl === "skin" || sl === "tone" ? KIT_BY_ID[k.worn[sl]]?.swatch : undefined;
+        return sw ? `<i class="cz-dot" style="--a:${sw[0]};--b:${sw[1] ?? sw[0]}"></i>` : "";
+      };
+      const slots = `<div class="kit-slots">${(["op", "tone", ...KIT_SLOTS.filter((x) => x !== "tone")] as const).map((sl) => `<button class="kit-chip ${k.slot === sl ? "on" : ""}" data-act="kit-slot" data-slot="${sl}">${dot(sl)}${esc(t(SLOT_NAME[sl]))}</button>`).join("")}</div>`;
       if (k.slot === "op") return slots + this.operatorPanel(k.op);
+      // Skin tones (free for everyone): round lenses in each tone, one tap wears it.
+      if (k.slot === "tone")
+        return `${slots}<div class="cz-tones">${KIT.filter((d) => d.slot === "tone").map((d) => `<button class="cz-tone-b ${k.worn.tone === d.id ? "on" : ""}" data-act="kit-wear" data-id="${d.id}" aria-label="${esc(t(d.name))}"><i class="cz-tone" style="--a:${d.swatch?.[0] ?? "#5a3322"}"></i>${esc(t(d.name))}</button>`).join("")}</div><p class="note">${esc(t("Real skin tones, free for everyone, on every operator."))}</p>`;
       const op = k.op;
       const tile = (d: KitItem) => {
         const has = k.had.includes(d.id), worn = k.worn[d.slot] === d.id, trying = k.trying === d.id;
@@ -794,7 +803,7 @@ export class Screens {
               : `<span class="kit-lock">${icon("lock", "", 14)} ${esc(t("Reach"))} ${esc(rankName(d.rank ?? ""))}</span>`;
         return `<div class="tile kit-tile r-${d.rarity}${trying ? " on" : ""}${has ? "" : " locked"}" style="--rc:${RARITY_COLOUR[d.rarity]}">
           <button data-act="kit-try" data-id="${d.id}" class="kit-try" aria-label="${esc(t("Try on"))} ${esc(d.name)}">
-            <span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : d.product ? ` · ${esc(t("Store"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
+            ${d.swatch ? `<i class="cz-sw" style="--a:${d.swatch[0]};--b:${d.swatch[1] ?? d.swatch[0]}"></i>` : ""}<span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : d.product ? ` · ${esc(t("Store"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
           </button>${action}</div>`;
       };
     // (the African Warrior wears his own feathered headdress: hair and masks are ÀṢẸ's)
