@@ -86,6 +86,9 @@ export const MODELS = [
   ["brood", "10bb4cf49d304d64afd2b829666f6caf", "spider", { w: 2.2 }],
   ["spider", "6392e4cfb64d407182fdad2cea9e0abe", "spider", { w: 1.4 }],
   ["runner", "08013f2480d949a18642507cf6d96693", "spider", { w: 1.2 }],
+  // v11 (row 15, the owner: "egg sac model"): the nests' egg sacs, "Monster eggs" by xrooshka (CC-BY 4.0), its
+  // ground plane dropped (the webs kept: they anchor it).
+  ["eggs", "c8e4117714eb423cb5e4e4ab796470cf", "rock", { w: 1.8, drop: "pPlane1" }],
 ];
 
 await MeshoptSimplifier.ready;

@@ -28,7 +28,8 @@ import {
   Vector3,
 } from "three";
 import type { Sound } from "../audio/sound";
-import { africaRig, type AfricaRig } from "../assets/africa";
+import { africaMesh, africaRig, type AfricaRig } from "../assets/africa";
+import { warmUp } from "../graphics/warm";
 import { AFRICA_MODELS } from "../content/africaModels";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
@@ -98,6 +99,12 @@ export class SpidersView {
   private readonly threads: LineSegments;
   private readonly rise: number[] = [];
   private readonly sacTime = { value: 0 };
+  /**
+   * v11 (row 15, the owner: "egg sac model"): the downloaded egg cluster ("Monster eggs" by xrooshka, CC-BY 4.0, webs
+   * and all) in place of the drawn lobes and threads once it has come: one instanced draw per part.
+   */
+  private eggs: InstancedMesh[] = [];
+  private dead = false;
 
   constructor(private readonly o: SpidersViewOpts) {
     const level = o.tier >= 2 ? 1 : 0;
@@ -151,6 +158,22 @@ export class SpidersView {
     this.threads = new LineSegments(tg, new LineBasicMaterial({ color: new Color(0.9, 0.88, 0.8), transparent: true, opacity: 0.45, depthWrite: false }));
     this.threads.frustumCulled = false;
     this.group.add(this.beetles, this.puffs, this.sacs, this.threads);
+    void africaMesh("eggs", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
+      if (!m || this.dead) return;
+      const ims = m.parts.map((p) => {
+        const im = new InstancedMesh(p.geometry, p.material, SPIDERS.nests);
+        im.instanceMatrix.setUsage(DynamicDrawUsage);
+        im.count = 0;
+        im.frustumCulled = false;
+        im.visible = false;
+        im.name = "egg-sacs";
+        return im;
+      });
+      this.group.add(...ims);
+      void warmUp(ims).then(() => {
+        if (!this.dead) this.eggs = ims;
+      });
+    });
   }
 
   /** v10 (row 16): the sacs: rising out of the ground when up, sinking when not; gone when burst. */
@@ -169,6 +192,15 @@ export class SpidersView {
       if (r <= 0.001) continue;
       const e = r * r * (3 - 2 * r);
       const turn = (i * 2.399) % 6.283;
+      if (this.eggs.length) {
+        // The model: rising out of the ground, a slow breath in it.
+        const b = 1 + 0.025 * Math.sin(this.sacTime.value * 2.3 + i);
+        _q.setFromAxisAngle(_up, turn);
+        _m.compose(_v.set(nest.sx, nest.sh - 0.5 * (1 - e), nest.sz), _q, _s.set(e * b, e * (2 - b), e * b));
+        for (const im of this.eggs) im.setMatrixAt(n, _m);
+        n++;
+        continue;
+      }
       const lobes = [[0, 0.3, 0, 0.3], [0.26, 0.2, 0.08, 0.2], [-0.14, 0.18, 0.24, 0.19], [-0.1, 0.17, -0.25, 0.17]] as const;
       for (const [lx, ly, lz, lr] of lobes) {
         const c = Math.cos(turn);
@@ -185,6 +217,14 @@ export class SpidersView {
         tp.setXYZ(nt * 2, nest.sx + Math.cos(a) * 0.12, nest.sh + 0.55 * e, nest.sz + Math.sin(a) * 0.12);
         tp.setXYZ(nt * 2 + 1, nest.sx + Math.cos(a) * reach, nest.sh + 0.01, nest.sz + Math.sin(a) * reach);
       }
+    }
+    if (this.eggs.length) {
+      for (const im of this.eggs) {
+        im.count = n;
+        im.visible = n > 0;
+        im.instanceMatrix.needsUpdate = n > 0;
+      }
+      n = 0;
     }
     this.sacs.count = n;
     this.sacs.instanceMatrix.needsUpdate = n > 0;
@@ -376,6 +416,8 @@ export class SpidersView {
   }
 
   dispose(): void {
+    this.dead = true;
+    for (const im of this.eggs) im.removeFromParent();
     for (const b of this.bodies.values()) b.mixer?.stopAllAction();
     this.bodies.clear();
     this.beetles.geometry.dispose();
