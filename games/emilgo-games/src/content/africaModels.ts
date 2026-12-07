@@ -44,4 +44,5 @@ export const AFRICA_MODELS: Record<string, AfricaModel> = {
   "mudD": {"cat":"building","size":[8.17,3.4,8.59]},
   "hut2": {"cat":"building","size":[10.32,4.4,9.16]},
   "eggs": {"cat":"rock","size":[1.78,0.71,1.8]},
+  "drakefire": {"cat":"rock","size":[0.05,0.1,0.26]},
 };

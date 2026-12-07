@@ -89,6 +89,9 @@ export const MODELS = [
   // v11 (row 15, the owner: "egg sac model"): the nests' egg sacs, "Monster eggs" by xrooshka (CC-BY 4.0), its
   // ground plane dropped (the webs kept: they anchor it).
   ["eggs", "c8e4117714eb423cb5e4e4ab796470cf", "rock", { w: 1.8, drop: "pPlane1" }],
+  // v11 (row 12, the owner: "mythic gun models"): the Mythic pistol, "Drakefire Pistol" by Teliri (CC-BY 4.0); its
+  // barrel lies along the model's y (gunsView.ts turns it into the guns' frame).
+  ["drakefire", "bee02e85f22d4eaaa3c0144f11204843", "rock", { w: 0.26 }],
 ];
 
 await MeshoptSimplifier.ready;
