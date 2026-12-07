@@ -249,6 +249,8 @@ export class FfaMode implements GameMode {
   private fallV = 0;
   private wasAir = false;
   private wasTac = false;
+  private adsWas = false;
+  private slotWas = -1;
   private winded = false;
   private autoWas = false;
   /** HUD A (v4 Phase 3): the watch, the plates, the edges, the zombies' bars. */
@@ -836,6 +838,7 @@ export class FfaMode implements GameMode {
       case "phase":
         if (e.phase === "play") {
           h.sound.voice.say(startLine(m), true);
+          h.sound.cine("braam");
           const b = this.src.def.blurb;
           h.hud.pushFeed(getLang() === "pcm" && b.pcm ? b.pcm : b.en, "info");
           const mu = m.settings.mutator;
@@ -860,6 +863,9 @@ export class FfaMode implements GameMode {
         // The announcer: who is out (you, a teammate, an enemy; the name is on screen).
         const c = m.get(e.id);
         if (c) h.sound.voice.eliminated(c === me ? "you" : m.sameSquad(c, me) ? "mate" : "enemy");
+        // v11 (row 16): you out, the world drops away; the last two left (you one), a heartbeat under a horn.
+        if (c === me) h.sound.cine("down");
+        else if (me.status === "alive" && m.phase === "play" && m.contestants.filter((k) => k.status === "alive").length === 2) h.sound.cine("last-two");
         break;
       }
       case "flag":
@@ -870,18 +876,26 @@ export class FfaMode implements GameMode {
         }
         break;
       case "flare":
-        if (m.phase === "play") h.sound.voice.say("airdrop");
+        if (m.phase === "play") {
+          h.sound.voice.say("airdrop");
+          h.sound.cine("airdrop", 0.8);
+        }
         break;
       case "zone": {
         // A new circle: closing (the last one said as the final circle). Not the first, set as play starts.
         const z = m.module<ZoneModule>("zone");
-        if (z && m.elapsed > 5) h.sound.voice.say(e.phase >= z.phases.length - 1 ? "zone_final" : "zone_closing");
+        if (z && m.elapsed > 5) {
+          const last = e.phase >= z.phases.length - 1;
+          h.sound.voice.say(last ? "zone_final" : "zone_closing");
+          h.sound.cine(last ? "final-circle" : "riser");
+        }
         break;
       }
       case "won": {
         const mine = e.squad >= 0 && e.squad === m.squads[me.index];
         if (mine) h.sound.win();
         else h.sound.lose();
+        h.sound.cine(mine ? "triumph" : "doom");
         const who = e.id ? m.get(e.id) : null;
         h.hud.pushFeed(mine ? t("You won") : who ? `${who.name} ${t("won")}` : t("Match over"), mine ? "safe" : "out");
         break;
@@ -893,6 +907,7 @@ export class FfaMode implements GameMode {
         break;
       case "portal":
         // v10 (row 15): through your own Glyph Portal: the camera there at once (not swept across the world).
+        if (e.id === me.id && e.at === -1) h.sound.cine("portal-out");
         if (e.id === me.id && e.at === -1) h.rig.follow(true, { x: me.x, z: me.z, y: me.y, stance: me.stance, ground: me.h }, h.rig.yaw, 0.12);
         break;
       case "respawn": {
@@ -905,6 +920,7 @@ export class FfaMode implements GameMode {
           // Looking down on yourself as you fall (levelled again as you land: dropFrame).
           h.rig.follow(true, { x: me.x, z: me.z, y: me.y + DROP_H, stance: me.stance, ground: me.h }, h.rig.yaw, 0.55);
           h.sound.dropWhoosh();
+          h.sound.cine("air");
         }
         break;
       }
@@ -927,7 +943,10 @@ export class FfaMode implements GameMode {
         if (e.how === "done" && e.car === this.inCar && e.id !== me.id) h.hud.pushFeed(t("Pulled out of your car"), "out");
         break;
       case "dodge":
-        if (e.id === me.id) h.hud.pushFeed(t("Too fast for the sky"), "safe");
+        if (e.id === me.id) {
+          h.hud.pushFeed(t("Too fast for the sky"), "safe");
+          h.sound.cine("slide");
+        }
         break;
       case "use": {
         // v6 max (3.2): a booster: the surge, and what it does.
@@ -1038,7 +1057,10 @@ export class FfaMode implements GameMode {
           const broke = was > 0 && e.ar <= 0;
           const tc = m.get(e.tg);
           if (tc) this.juice.damage(m.elapsed, e.tg, tc.x, tc.h + tc.y + (e.head ? 1.95 : 1.55), tc.z, e.amt, e.head ? "head" : broke ? "break" : "body");
-          if (broke && !dead) this.juice.award("break");
+          if (broke && !dead) {
+            this.juice.award("break");
+            h.sound.cine("armor-break", 0.9);
+          }
           this.combat?.hitMark(e.head, dead);
           h.sound.hitMarker(e.head, dead);
           h.haptic("select");
@@ -1047,6 +1069,8 @@ export class FfaMode implements GameMode {
           this.fk.hurt();
           // v6: you hear yourself take it (the zone's gas too).
           if (e.hp > 0) h.sound.hurt(e.amt >= 20);
+          // v11 (row 16): nearly gone (once each time you fall under 30).
+          if (e.hp > 0 && e.hp < 30 && e.hp + e.amt >= 30) h.sound.cine("low-hp");
           const by = e.by ? m.get(e.by) : null;
           if (by) {
             // Where it came from, on screen: 0 ahead, + to the right.
@@ -1209,6 +1233,7 @@ export class FfaMode implements GameMode {
         h.crowd.human(i)?.act("grab");
         if (c === me) {
           h.sound.land(1);
+          h.sound.cine("touchdown");
           h.rig.kick(0.5);
           h.haptic("heavy");
         } else h.sound.thud(Math.max(0, 1 - Math.hypot(c.x - me.x, c.z - me.z) / 60));
@@ -1637,6 +1662,8 @@ export class FfaMode implements GameMode {
   private killBadges(m: Match, me: Contestant, tg: Contestant, head: boolean): void {
     const j = this.juice;
     if (!this.firstBloodDone) j.award("first", tg.name);
+    // v11 (row 16): the kill's cinematic hit (the gong for first blood, a stab for a streak).
+    const snd = this.host.sound;
     const now = m.elapsed;
     this.killTimes.push(now);
     while (this.killTimes.length && now - this.killTimes[0] > 4) this.killTimes.shift();
@@ -1644,6 +1671,7 @@ export class FfaMode implements GameMode {
     if (streak >= 4) j.award("multi", `×${streak}`);
     else if (streak === 3) j.award("triple");
     else if (streak === 2) j.award("double");
+    snd.cine(streak >= 4 ? "streak" : streak >= 2 ? "multi" : !this.firstBloodDone ? "first-blood" : head ? "kill-head" : "hit");
     if (this.lastKiller === tg.id) {
       j.award("revenge", tg.name);
       this.lastKiller = null;
@@ -1734,6 +1762,11 @@ export class FfaMode implements GameMode {
     const kind = GUN_KINDS[g.gun[i][s]] ?? "pistol";
     const K = GUNS.kinds[kind];
     h.rig.adsWant = live && c.ads ? 1 : 0;
+    // v11 (row 16): up to the sights, a gun swapped: their cloth-and-metal sounds.
+    if (live && c.ads && !this.adsWas) h.sound.cine("ads");
+    this.adsWas = live && c.ads;
+    if (live && this.slotWas >= 0 && s !== this.slotWas) h.sound.cine("swap");
+    this.slotWas = live ? s : -1;
     // v6: one-thumb portrait keeps you in the middle of the view (down the sights goes back over the shoulder; the
     // kill cam too, or the killer hides you).
     h.rig.centre = c.thumbMode && !c.ads && !this.killCam?.busy ? 1 : 0;

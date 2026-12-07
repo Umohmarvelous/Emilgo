@@ -109,6 +109,8 @@ export class MatchScene {
   private readonly beams = new Map<string, { fromYaw: number; lean: number }>();
   private beat = 0;
   private closingSaid = -1;
+  /** v11 (row 16): where the camera last was (the glyphs' sounds are heard from here). */
+  private readonly ear = { x: 0, z: 0 };
   private readonly state: { elapsed: number; items: ItemsState["items"]; bags: ItemsState["bags"]; crates: ItemsState["crates"] } = { elapsed: 0, items: [], bags: [], crates: [] };
 
   constructor(o: MatchSceneOptions) {
@@ -119,6 +121,10 @@ export class MatchScene {
     this.prints = new Footprints(o.ground);
     this.pickFx = new PickupFx(o.tier);
     this.glyphs = new Glyphs(o.tier, o.groundAt);
+    // v11 (row 16): each glyph's sorcery heard where it burns (the camera's ears), sparks too.
+    const hear = (x: number, z: number, r: number) => Math.max(0, 1 - Math.hypot(x - this.ear.x, z - this.ear.z) / r);
+    this.glyphs.onCast = (k, x, _y, z, sc, d) => o.sound?.glyph(k, hear(x, z, GLYPH_RANGE), sc, d);
+    this.glyphs.onBurst = (x, _y, z) => o.sound?.glyphSpark(hear(x, z, 40));
     this.abl = new AbilityFx(this.glyphs);
     this.dust = new DustSnap(o.tier);
     // v8 (B6): the orbit's absorption pose, once the scoop is done (standing still only: a running body keeps its
@@ -138,6 +144,8 @@ export class MatchScene {
   /** The match's events since the last frame. */
   events(list: readonly MatchEvent[], m: Match, cam: Vector3): void {
     const me = m.contestants[this.o.me];
+    this.ear.x = cam.x;
+    this.ear.z = cam.z;
     const near = (x: number, z: number, range: number) => Math.max(0, 1 - Math.hypot(x - cam.x, z - cam.z) / range);
     for (const e of list) {
       switch (e.type) {
@@ -353,6 +361,8 @@ export class MatchScene {
   }
 
   update(dt: number, m: Match, cam: Vector3, marks: MapMark[], extra?: { target: (NonNullable<PlayHudState["target"]> & { d: number }) | null; objective: string; car?: PlayHudState["car"]; smoke?: boolean }): { pin: ItemPin | null } {
+    this.ear.x = cam.x;
+    this.ear.z = cam.z;
     this.lastMatch = m;
     const zone = m.module<ZoneModule>("zone");
     const items = m.module<ItemsModule>("items");

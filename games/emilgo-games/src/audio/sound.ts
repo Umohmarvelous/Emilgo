@@ -30,6 +30,15 @@ const LOOKAHEAD_S = 0.25;
  * the least important (footsteps first) are simply not started.
  */
 const VOICE_CAP = 32;
+
+/** v11 (row 16): the 25 cinematic sounds (Sound.cine). */
+export const CINE = [
+  "braam", "riser", "final-circle", "hit", "kill-head", "multi", "streak", "first-blood", "armor-break", "down",
+  "triumph", "doom", "air", "touchdown", "portal-in", "portal-out", "reveal", "last-two", "low-hp", "ads", "swap",
+  "slide", "airdrop", "ui-whoosh", "results",
+] as const;
+export type Cine = (typeof CINE)[number];
+
 const TICK_MS = 50;
 
 const hz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
@@ -1442,15 +1451,10 @@ export class Sound {
         this.noise(t + 0.03, 0.28, { gain: 0.08, freq: 5200, type: "highpass" });
         this.tone(220, t + 0.1, 0.4, { type: "sine", gain: 0.06, to: 660 });
         break;
-      case "glyph-shield": // v10: the Glyph Shield: an electric crackle as the disc draws, a bright rising chime.
-        for (let k = 0; k < 6; k++) this.noise(t + 0.35 + k * 0.05, 0.03, { gain: 0.09, freq: 4200 + k * 400, type: "bandpass" });
-        this.tone(330, t + 0.3, 0.5, { type: "triangle", gain: 0.07, to: 990 });
-        this.tone(660, t + 0.45, 0.9, { type: "sine", gain: 0.05, to: 700 });
-        break;
-      case "glyph-portal": // v10: the Glyph Portal: a deep swelling hum and a shimmer rising as it opens.
-        this.tone(110, t, 1.6, { type: "sine", gain: 0.09, to: 220 });
-        this.tone(440, t + 0.2, 1.3, { type: "triangle", gain: 0.04, to: 1320 });
-        for (let k = 0; k < 8; k++) this.noise(t + 0.2 + k * 0.17, 0.05, { gain: 0.05, freq: 3000 + k * 500, type: "bandpass" });
+      case "glyph-shield": // v11: the hands sweep the sign (the glyph's own sorcery is Sound.glyph, as it burns).
+      case "glyph-portal":
+        this.sweep(t, 0.35, 600, 2400, { gain: 0.06, q: 1.4, attack: 0.2 });
+        this.noise(t + 0.3, 0.03, { gain: 0.06, freq: 3600, type: "bandpass" });
         break;
       case "zobo": // A flask: two gulps.
         this.tone(260, t, 0.12, { type: "sine", gain: 0.16, to: 140 });
@@ -1668,6 +1672,8 @@ export class Sound {
     const g = (mine ? 0.22 : 0.1) * near;
     for (const [k, f] of [523, 659, 784, 1047].entries()) this.tone(f, t + k * 0.07, 0.5, { type: "triangle", gain: g * (1 - k * 0.12), attack: 0.004 });
     this.tone(2093, t + 0.28, 0.9, { type: "sine", gain: g * 0.35, attack: 0.002 });
+    // v11 (row 16): yours, a glittering swell under it.
+    if (mine) this.cine("reveal");
   }
 
   /**
@@ -1844,6 +1850,350 @@ export class Sound {
     this.tone(320, t, 0.12, { type: "sine", gain: 0.05, to: 520 });
     if (gold) for (let k = 0; k < 4; k++) this.tone(3100 + k * 340, t + 0.12 + k * 0.05, 0.12, { type: "sine", gain: 0.035, attack: 0.003 });
   }
+  // ── v11 (row 16): the glyphs' sorcery and the cinematic set ──────────────────────────────────────
+  //
+  // The owner: "Glyph light appearing should have its sci-fi sfx like in Doctor Strange" and "more cinematic sfx,
+  // up to 25, for the game feel". Each is synthesised here; a recorded one dropped in custom-assets/sfx (or
+  // assets-site) under `glyph-<1..4>` or `cine-<name>` takes over.
+
+  private crackBuf: AudioBuffer | null = null;
+
+  /** A sparkler's crackle: sparse, sharp ticks of every size (2 s, made once, looped). */
+  private crackleBuf(): AudioBuffer | null {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    if (this.crackBuf) return this.crackBuf;
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 2);
+    const b = ctx.createBuffer(1, len, sr);
+    const d = b.getChannelData(0);
+    let i = 0;
+    while (i < len) {
+      i += Math.floor(sr * (0.0015 + Math.random() * Math.random() * 0.028));
+      const a = 0.2 + Math.random() * 0.8;
+      const n = 6 + Math.floor(Math.random() * 70);
+      for (let k = 0; k < n && i + k < len; k++) d[i + k] += (Math.random() * 2 - 1) * a * Math.exp(-k / (n * 0.3));
+    }
+    this.crackBuf = b;
+    return b;
+  }
+
+  /** Crackle from `at` for `dur`, band-passed round `freq`, swelling over `swell` s then dying away. */
+  private crackle(at: number, dur: number, o: { gain: number; freq: number; swell?: number; q?: number; rate?: number }): void {
+    const ctx = this.ctx;
+    const buf = this.crackleBuf();
+    if (!ctx || !buf || !this.sfx) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = o.rate ?? 1;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = o.freq;
+    f.Q.value = o.q ?? 0.7;
+    const g = ctx.createGain();
+    const sw = Math.max(0.005, Math.min(dur * 0.8, o.swell ?? 0.05));
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain), at + sw);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f).connect(g).connect(this.sfx);
+    this.voices++;
+    src.onended = () => {
+      this.voiceEnded();
+      g.disconnect();
+    };
+    src.start(at, Math.random() * 1.5);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** A whirring ring: a tone whose loudness beats fast (`rate` Hz gliding to `rateTo`), its pitch gliding to `to`. */
+  private whirl(freq: number, at: number, dur: number, o: { gain: number; to?: number; rate?: number; rateTo?: number; type?: OscillatorType; attack?: number }): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfx) return;
+    const osc = ctx.createOscillator();
+    osc.type = o.type ?? "sawtooth";
+    osc.frequency.setValueAtTime(freq, at);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), at + dur);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.setValueAtTime(o.rate ?? 12, at);
+    if (o.rateTo) lfo.frequency.exponentialRampToValueAtTime(o.rateTo, at + dur);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.5;
+    const am = ctx.createGain();
+    am.gain.value = 0.5;
+    lfo.connect(depth).connect(am.gain);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = Math.min(9000, (o.to ?? freq) * 6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain), at + (o.attack ?? 0.3));
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(am).connect(lp).connect(g).connect(this.sfx);
+    this.voices++;
+    osc.onended = () => {
+      this.voiceEnded();
+      g.disconnect();
+      lfo.disconnect();
+    };
+    osc.start(at);
+    lfo.start(at);
+    osc.stop(at + dur + 0.02);
+    lfo.stop(at + dur + 0.02);
+  }
+
+  /** A whoosh: noise through a narrow band sweeping `f0` → `f1`, swelling over `attack` (default most of it). */
+  private sweep(at: number, dur: number, f0: number, f1: number, o: { gain: number; q?: number; attack?: number }): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.noiseBuf || !this.sfx) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.Q.value = o.q ?? 2;
+    f.frequency.setValueAtTime(f0, at);
+    f.frequency.exponentialRampToValueAtTime(f1, at + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain), at + (o.attack ?? dur * 0.65));
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f).connect(g).connect(this.sfx);
+    this.voices++;
+    src.onended = () => {
+      this.voiceEnded();
+      g.disconnect();
+    };
+    src.start(at, Math.random() * 0.5);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** A brass-like swell (the trailer "braam"): a sawtooth through a low-pass that opens and closes. */
+  private brass(freq: number, at: number, dur: number, o: { gain: number; open?: number; attack?: number; to?: number }): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfx) return;
+    const g = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.Q.value = 1.2;
+    const atk = o.attack ?? 0.08;
+    lp.frequency.setValueAtTime(freq * 1.5, at);
+    lp.frequency.exponentialRampToValueAtTime(o.open ?? freq * 9, at + atk + 0.15);
+    lp.frequency.exponentialRampToValueAtTime(freq * 1.2, at + dur);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain), at + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    lp.connect(g).connect(this.sfx);
+    for (const det of [1, 1.006, 0.497]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq * det, at);
+      if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to * det), at + dur);
+      osc.connect(lp);
+      this.voices++;
+      osc.onended = () => {
+        this.voiceEnded();
+        osc.disconnect();
+      };
+      osc.start(at);
+      osc.stop(at + dur + 0.02);
+    }
+  }
+
+  /** An inharmonic ring (a struck singing bowl): partials that beat against a twin a hair off, and fade. */
+  private shimmer(at: number, dur: number, f: number, gain: number): void {
+    const R = [1, 2.76, 5.4, 8.93];
+    for (let k = 0; k < R.length; k++) {
+      const d = dur * (1 - k * 0.18);
+      this.tone(f * R[k], at + k * 0.012, d, { type: "sine", gain: gain / (1 + k * 0.7), attack: 0.015 });
+      this.tone(f * R[k] * 1.004, at + k * 0.012, d, { type: "sine", gain: gain / (1.4 + k * 0.7), attack: 0.02 });
+    }
+  }
+
+  /**
+   * A glyph burning into being (`near` 0–1, `scale` its size; `delay` s before it starts):
+   *   1 Mandala    the welding arc catching, the ring burning itself round: a sparkler's crackle, a whirr spinning up
+   *   2 Celestial  a heartbeat under a rising swell of stars and a bowl's ring
+   *   3 Ancestral  magma: a deep growl swelling under a heavy crackle, cooling to a ring of metal
+   *   4 Shatter    there at once: a lightning crack, a violent spin winding down, a spray of sparks
+   */
+  glyph(kind: 1 | 2 | 3 | 4, near: number, scale = 1, delay = 0): void {
+    if (near <= 0.02) return;
+    if (this.sample(`glyph-${kind}`, 0.75 * near, 1, { delay })) return;
+    if (this.busy(VOICE_CAP - 12)) return;
+    const t = this.now + delay;
+    const g = Math.min(1, near) * (0.75 + 0.25 * Math.min(1.6, scale));
+    switch (kind) {
+      case 1:
+        this.noise(t, 0.035, { gain: 0.18 * g, freq: 5200, type: "highpass" });
+        this.crackle(t, 1.7, { gain: 0.24 * g, freq: 4300, swell: 0.22, q: 0.6 });
+        this.crackle(t + 0.06, 1.3, { gain: 0.12 * g, freq: 1700, swell: 0.4, q: 1.2, rate: 0.7 });
+        this.whirl(170, t + 0.05, 1.6, { gain: 0.05 * g, to: 340, rate: 8, rateTo: 28, attack: 0.55 });
+        this.sweep(t, 0.95, 380, 3400, { gain: 0.09 * g, q: 2.5 });
+        this.shimmer(t + 0.4, 1.5, 1320, 0.028 * g);
+        break;
+      case 2:
+        this.tone(56, t, 0.24, { type: "sine", gain: 0.3 * g, to: 40 });
+        this.tone(56, t + 0.3, 0.24, { type: "sine", gain: 0.22 * g, to: 40 });
+        this.whirl(110, t, 2.3, { gain: 0.07 * g, to: 220, rate: 4, rateTo: 15, type: "triangle", attack: 1.2 });
+        this.sweep(t + 0.1, 1.7, 300, 5200, { gain: 0.06 * g, q: 4 });
+        this.shimmer(t + 0.45, 2.1, 1760, 0.032 * g);
+        this.crackle(t + 0.3, 1.5, { gain: 0.08 * g, freq: 6200, swell: 0.6 });
+        break;
+      case 3:
+        this.whirl(48, t, 2.1, { gain: 0.15 * g, to: 74, rate: 6, rateTo: 11, attack: 0.6 });
+        this.tone(92, t, 0.9, { type: "sine", gain: 0.26 * g, to: 44 });
+        this.sweep(t, 1.3, 200, 1500, { gain: 0.1 * g, q: 1.5 });
+        this.crackle(t + 0.1, 1.9, { gain: 0.2 * g, freq: 1500, swell: 0.6, q: 0.9, rate: 0.6 });
+        this.shimmer(t + 0.95, 1.3, 880, 0.028 * g);
+        break;
+      case 4:
+        this.noise(t, 0.08, { gain: 0.34 * g, freq: 2800, type: "highpass" });
+        this.tone(70, t, 0.95, { type: "sine", gain: 0.4 * g, to: 32 });
+        this.whirl(260, t, 1.7, { gain: 0.07 * g, to: 140, rate: 30, rateTo: 11, attack: 0.02 });
+        this.crackle(t, 1.4, { gain: 0.3 * g, freq: 3600, swell: 0.02, q: 0.5, rate: 1.3 });
+        this.sweep(t, 0.6, 5200, 480, { gain: 0.1 * g, q: 1.5, attack: 0.03 });
+        this.shimmer(t + 0.1, 1.6, 990, 0.03 * g);
+        break;
+    }
+  }
+
+  /** Sparks spat off a glyph where something struck it: a short sharp crackle. */
+  glyphSpark(near: number): void {
+    if (near <= 0.05 || this.busy(VOICE_CAP - 8)) return;
+    const t = this.now;
+    this.crackle(t, 0.38, { gain: 0.2 * near, freq: 4800, swell: 0.01, rate: 1.4 });
+    this.noise(t, 0.025, { gain: 0.1 * near, freq: 6000, type: "highpass" });
+  }
+
+  /** One of the 25 cinematic sounds (CINE): `near` 0–1 for the ones out in the world. */
+  cine(name: Cine, near = 1): void {
+    if (near <= 0.02) return;
+    if (this.sample(`cine-${name}`, 0.8 * near)) return;
+    if (this.busy(VOICE_CAP - 10)) return;
+    const t = this.now;
+    const g = Math.min(1, near);
+    switch (name) {
+      case "braam": // The match is on: the trailer horn, a sub hit under it.
+        this.brass(55, t, 2.6, { gain: 0.16 * g, open: 1400, attack: 0.06 });
+        this.brass(82.4, t, 2.2, { gain: 0.08 * g, open: 1100, attack: 0.08 });
+        this.tone(48, t, 1.4, { type: "sine", gain: 0.4 * g, to: 30 });
+        this.noise(t, 0.06, { gain: 0.2 * g, freq: 1800, type: "highpass" });
+        break;
+      case "riser": // The circle starts closing: a long climb to a cut.
+        this.sweep(t, 2.6, 260, 7000, { gain: 0.09 * g, q: 3, attack: 2.5 });
+        this.whirl(110, t, 2.6, { gain: 0.05 * g, to: 880, rate: 5, rateTo: 24, attack: 2.4 });
+        break;
+      case "final-circle": // The last circle: a low stab and a ticking pulse under it.
+        this.brass(41, t, 1.8, { gain: 0.18 * g, open: 700, attack: 0.03 });
+        this.tone(40, t, 1.2, { type: "sine", gain: 0.45 * g, to: 28 });
+        for (let k = 0; k < 6; k++) this.noise(t + 0.4 + k * 0.25, 0.03, { gain: 0.06 * g, freq: 3800, type: "bandpass" });
+        break;
+      case "hit": // Your kill: a weighty boom with a whip of air.
+        this.tone(62, t, 0.55, { type: "sine", gain: 0.4 * g, to: 34 });
+        this.noise(t, 0.05, { gain: 0.16 * g, freq: 2200, type: "highpass" });
+        this.sweep(t, 0.35, 2400, 400, { gain: 0.06 * g, q: 1.6, attack: 0.02 });
+        break;
+      case "kill-head": // Your headshot kill: the boom and a cold metal ring.
+        this.tone(62, t, 0.55, { type: "sine", gain: 0.4 * g, to: 34 });
+        this.noise(t, 0.04, { gain: 0.18 * g, freq: 3200, type: "highpass" });
+        this.shimmer(t + 0.02, 0.9, 2093, 0.03 * g);
+        break;
+      case "multi": // Two or three quick kills: the boom and a rising stab.
+        this.tone(58, t, 0.6, { type: "sine", gain: 0.4 * g, to: 32 });
+        this.brass(110, t, 0.8, { gain: 0.08 * g, open: 2200, attack: 0.02, to: 165 });
+        this.brass(164.8, t + 0.06, 0.7, { gain: 0.06 * g, open: 2600, attack: 0.02, to: 220 });
+        break;
+      case "streak": // Four and more: a bigger stab, the air torn.
+        this.tone(50, t, 0.9, { type: "sine", gain: 0.5 * g, to: 28 });
+        this.brass(73.4, t, 1.4, { gain: 0.14 * g, open: 2400, attack: 0.03 });
+        this.brass(110, t, 1.2, { gain: 0.1 * g, open: 2800, attack: 0.03 });
+        this.sweep(t, 0.8, 6000, 300, { gain: 0.08 * g, q: 1.2, attack: 0.03 });
+        break;
+      case "first-blood": // The match's first kill (yours): a struck gong.
+        this.shimmer(t, 2.4, 196, 0.08 * g);
+        this.tone(49, t, 1.0, { type: "sine", gain: 0.35 * g, to: 36 });
+        break;
+      case "armor-break": // Their armour gives: plates crack and a spray of shards.
+        this.noise(t, 0.06, { gain: 0.22 * g, freq: 3000, type: "highpass" });
+        this.crackle(t, 0.45, { gain: 0.24 * g, freq: 5200, swell: 0.01, rate: 1.6 });
+        this.tone(1250, t, 0.25, { type: "triangle", gain: 0.04 * g, to: 700 });
+        this.tone(1870, t + 0.01, 0.2, { type: "triangle", gain: 0.03 * g, to: 1100 });
+        break;
+      case "down": // You're out: the world drops away under you.
+        this.tone(90, t, 2.2, { type: "sine", gain: 0.42 * g, to: 24 });
+        this.sweep(t, 1.6, 2600, 120, { gain: 0.08 * g, q: 1.2, attack: 0.1 });
+        this.brass(36.7, t + 0.05, 2.4, { gain: 0.1 * g, open: 400, attack: 0.3, to: 30 });
+        break;
+      case "triumph": // You won: a major horn chord over a boom, a bowl ringing out.
+        this.tone(45, t, 1.6, { type: "sine", gain: 0.45 * g, to: 30 });
+        for (const f of [98, 123.5, 146.8, 196]) this.brass(f, t, 3.2, { gain: 0.06 * g, open: 2600, attack: 0.25 });
+        this.shimmer(t + 0.25, 3, 784, 0.03 * g);
+        break;
+      case "doom": // Someone else won: a low minor horn falling.
+        for (const f of [55, 65.4, 82.4]) this.brass(f, t, 3, { gain: 0.07 * g, open: 700, attack: 0.3, to: f * 0.89 });
+        this.tone(40, t, 1.5, { type: "sine", gain: 0.3 * g, to: 26 });
+        break;
+      case "air": // Dropping in from the sky: wind roaring past.
+        this.sweep(t, 2.6, 300, 1400, { gain: 0.12 * g, q: 0.8, attack: 0.9 });
+        this.sweep(t + 0.2, 2.2, 900, 3400, { gain: 0.05 * g, q: 1.5, attack: 1.2 });
+        break;
+      case "touchdown": // The landing: a heavy boom and dust hissing out.
+        this.tone(58, t, 0.9, { type: "sine", gain: 0.55 * g, to: 26 });
+        this.noise(t, 0.1, { gain: 0.2 * g, freq: 500, type: "lowpass" });
+        this.noise(t + 0.03, 0.9, { gain: 0.06 * g, freq: 1600, type: "bandpass" });
+        break;
+      case "portal-in": // Into a portal: a reversed swell sucked shut.
+        this.sweep(t, 1.1, 600, 6000, { gain: 0.1 * g, q: 3, attack: 1.05 });
+        this.whirl(140, t, 1.1, { gain: 0.06 * g, to: 560, rate: 6, rateTo: 30, attack: 1.0 });
+        this.tone(70, t + 1.05, 0.5, { type: "sine", gain: 0.3 * g, to: 36 });
+        break;
+      case "portal-out": // Out the other side: a soft thump and air spilling out.
+        this.tone(64, t, 0.6, { type: "sine", gain: 0.32 * g, to: 38 });
+        this.sweep(t, 1.0, 5000, 400, { gain: 0.08 * g, q: 1.4, attack: 0.04 });
+        this.shimmer(t + 0.05, 1.2, 1175, 0.024 * g);
+        break;
+      case "reveal": // A treasure found: a glittering swell.
+        this.sweep(t, 1.2, 1200, 8000, { gain: 0.05 * g, q: 4, attack: 1 });
+        for (let k = 0; k < 6; k++) this.tone(1568 * Math.pow(1.122, k), t + 0.5 + k * 0.06, 0.6, { type: "sine", gain: 0.025 * g, attack: 0.005 });
+        this.shimmer(t + 0.9, 1.6, 1046, 0.026 * g);
+        break;
+      case "last-two": // The final two: one heavy heartbeat under a held horn.
+        this.tone(52, t, 0.3, { type: "sine", gain: 0.45 * g, to: 38 });
+        this.tone(52, t + 0.32, 0.3, { type: "sine", gain: 0.34 * g, to: 38 });
+        this.brass(61.7, t + 0.1, 2.6, { gain: 0.08 * g, open: 600, attack: 0.8 });
+        break;
+      case "low-hp": // You're nearly gone: a muffled thump and your ears ringing.
+        this.tone(45, t, 0.5, { type: "sine", gain: 0.4 * g, to: 30 });
+        this.tone(3520, t, 1.8, { type: "sine", gain: 0.012 * g, attack: 0.05 });
+        break;
+      case "ads": // Up to the sights: a cloth rustle and the stock against your cheek.
+        this.noise(t, 0.12, { gain: 0.05 * g, freq: 1500, type: "bandpass" });
+        this.noise(t + 0.08, 0.03, { gain: 0.05 * g, freq: 800, type: "bandpass" });
+        break;
+      case "swap": // A gun swapped: a whip of cloth and the metal settling.
+        this.sweep(t, 0.22, 900, 2600, { gain: 0.06 * g, q: 1.4, attack: 0.12 });
+        this.noise(t + 0.2, 0.04, { gain: 0.08 * g, freq: 2800, type: "bandpass" });
+        this.tone(1900, t + 0.2, 0.06, { type: "triangle", gain: 0.03 * g });
+        break;
+      case "slide": // A quick dodge: a scrape and a rush.
+        this.noise(t, 0.45, { gain: 0.08 * g, freq: 700, type: "bandpass" });
+        this.sweep(t, 0.4, 2000, 600, { gain: 0.05 * g, q: 1.2, attack: 0.05 });
+        break;
+      case "airdrop": // A supply drop called in: a far drone passing over and a thump.
+        this.whirl(70, t, 3.2, { gain: 0.07 * g, to: 58, rate: 18, rateTo: 14, attack: 1.4 });
+        this.sweep(t, 3.2, 400, 900, { gain: 0.04 * g, q: 1, attack: 1.6 });
+        break;
+      case "ui-whoosh": // A menu opens over the game: an airy whoosh.
+        this.sweep(t, 0.3, 700, 3000, { gain: 0.05 * g, q: 1.2, attack: 0.18 });
+        break;
+      case "results": // The results slam in.
+        this.tone(55, t, 0.8, { type: "sine", gain: 0.4 * g, to: 30 });
+        this.noise(t, 0.08, { gain: 0.18 * g, freq: 1400, type: "highpass" });
+        this.brass(110, t, 1.2, { gain: 0.06 * g, open: 1600, attack: 0.02 });
+        break;
+    }
+  }
+
 }
 
 function clamp01(v: number): number {

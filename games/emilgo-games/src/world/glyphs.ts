@@ -280,6 +280,9 @@ export class Glyphs {
   private readonly fwd = new Vector3();
   /** Frames left of the warm-up (every material drawn once, invisibly, so the first real cast doesn't stall). */
   private warm = 2;
+  /** v11 (row 16): told of each glyph as it's cast (its sound: Sound.glyph), and of each spark burst. */
+  onCast: ((kind: GlyphKind, x: number, y: number, z: number, scale: number, delay: number) => void) | null = null;
+  onBurst: ((x: number, y: number, z: number) => void) | null = null;
 
   constructor(
     private readonly tier: Tier,
@@ -363,6 +366,7 @@ export class Glyphs {
     z: number,
     o: { stand?: number; scale?: number; life?: number; delay?: number; follow?: Slot["follow"] } = {},
   ): void {
+    this.onCast?.(kind, x, y, z, o.scale ?? 1, o.delay ?? 0);
     if (this.live.length >= MAX) this.retire(this.live[0]);
     const s = this.slots.find((k) => !this.live.includes(k))!;
     const K_ = KIND[kind];
@@ -577,6 +581,7 @@ export class Glyphs {
 
   /** A burst of sparks where something struck (a bullet on the shield). */
   burst(x: number, y: number, z: number, kind: GlyphKind = 1): void {
+    this.onBurst?.(x, y, z);
     this.emit(x, y, z, this.tier === 0 ? 8 : 16, 3, 1.5, KIND[kind].spark, y - 1.5);
   }
 

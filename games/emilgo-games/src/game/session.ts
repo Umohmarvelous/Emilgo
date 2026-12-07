@@ -1855,6 +1855,7 @@ export class Game {
   private pause(): void {
     if (!this.gm || this.paused || this.screens.name === "results" || this.view !== "game") return;
     this.paused = true;
+    this.sound.cine("ui-whoosh");
     this.controls.reset();
     this.controls.releasePointer();
     this.wheel.close();
@@ -3184,6 +3185,7 @@ export class Game {
     // v4: the cinematic's sting (the win/lose cue at the match's end was the short one).
     if (this.ffaRes.won) this.sound.victory();
     else this.sound.defeat();
+    this.sound.cine("results");
     const res = this.ffaRes;
     const results = () =>
       this.screens.ffaResults(
