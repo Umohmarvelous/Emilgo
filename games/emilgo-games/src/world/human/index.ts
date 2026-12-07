@@ -46,7 +46,7 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { CLIPS as OP_CLIPS, kitShift, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
+import { CLIPS as OP_CLIPS, kitShift, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
 import { jbwPaint, mythicClock, WAYS, type PaintCtl } from "./jbwPaint";
 import { KIT_BONE, kitMaterial, kitOn, loadKit } from "./kit";
@@ -553,10 +553,13 @@ export class Human {
         this.body = this.bodyAt(this.level);
         this.rebone();
         this.bones[0].removeFromParent();
-        this.native = new WarriorNativeRig(nativeOpTemplate()!, this.mesh, this.tier);
+        const mt = this.mannequin ? mannequinTemplate() : null;
+        this.native = new WarriorNativeRig(mt ?? nativeOpTemplate()!, this.mesh, this.tier);
         // (one body, in the lobby: his finest; in a match, the crowd's level for his distance)
         if (this.featured) this.level = 3;
         this.native.setLevel(this.level);
+        // (shown as the mannequin but its file not here yet: fetched, and swapped in when it comes)
+        if (this.mannequin && !mt) queueMicrotask(() => this.nativeFor(true));
         this.opMat = this.native.material;
         this.ctl = this.native.ctl;
         this.anim.mocap = true;
@@ -646,14 +649,46 @@ export class Human {
   setKit(worn: Worn, mannequin = false): void {
     this.worn = { ...worn };
     this.mannequin = mannequin;
+    if (this.native) this.nativeFor(mannequin);
     this.showKit();
+  }
+
+  /**
+   * 7 Dec 2026: the owner's rigged mannequin (op/mannequin.glb, its own skeleton and idle) for other players in the
+   * lobby rooms, or back to the African Warrior. Until its file has come (fetched the first time one is shown) the
+   * warrior stands in, in clay grey.
+   */
+  private nativeFor(mann: boolean): void {
+    if (!this.native || (this.native.spec === MANNEQUIN_SPEC) === mann) return;
+    const t = mann ? mannequinTemplate() : nativeOpTemplate();
+    if (!t) {
+      if (mann)
+        void loadMannequin().then(() => {
+          if (this.mannequin && this.native) {
+            this.nativeFor(true);
+            this.showKit();
+          }
+        });
+      return;
+    }
+    for (const it of this.items.values()) for (const m of it.meshes) { this.mesh.remove(m); (m.material as Material).dispose(); }
+    this.items.clear();
+    this.band?.removeFromParent();
+    this.native.dispose();
+    this.native = new WarriorNativeRig(t, this.mesh, this.tier);
+    this.native.setLevel(this.level);
+    this.opMat = this.native.material;
+    this.ctl = this.native.ctl;
+    if (this.shadow) this.castShadows(true);
+    if (this.headHidden) this.hideHead(true);
   }
 
   private showKit(): void {
     const c = this.ctl;
     if (!c) return;
     const w = this.worn, mann = this.mannequin;
-    c.mann.value = mann ? 1 : 0;
+    // (the clay tint only on the warrior standing in for the mannequin while its file comes)
+    c.mann.value = mann && this.native?.spec !== MANNEQUIN_SPEC ? 1 : 0;
     c.way.value = Math.max(0, WAYS.indexOf(w.skin as (typeof WAYS)[number]));
     const covered = !!KIT_BY_ID[w.face]?.coversHair;
     c.hair.value = w.hair === KIT_DEFAULT.hair && !covered ? 1 : 0;

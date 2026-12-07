@@ -33,6 +33,7 @@ const bodyUrl = (b: Body): Promise<string> =>
 
 /** Native operator template for "m" (African Warrior): original scene, skeleton, clips and rest positions. */
 export interface NativeOpTemplate {
+  spec: NativeSpec;
   scene: Group;
   clips: Record<string, AnimationClip>;
   triangles: number;
@@ -213,7 +214,53 @@ function readBody(head: any, buf: ArrayBuffer, at: number): OpBody {
   return { pos, nor, reg, ji, jw, levels, di, dw, rest, labels: head.labels, dyn: head.dyn, uv, col, texLevels: head.texLevels ?? 0, built: [] };
 }
 
-function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeOpTemplate {
+/** The game's bones → the owner's mannequin's (an Unreal-style skeleton: tools/operator/mannequin.ts). */
+export const UE_BONE_MAP: Partial<Record<BoneName, string>> = (() => {
+  const m: Partial<Record<BoneName, string>> = { hips: "pelvis", spine: "spine_01", chest: "spine_03", neck: "neck_01", head: "head" };
+  for (const [s, u] of [["L", "l"], ["R", "r"]] as const) {
+    Object.assign(m, {
+      [`clav${s}`]: `clavicle_${u}`, [`upperArm${s}`]: `upperarm_${u}`, [`foreArm${s}`]: `lowerarm_${u}`, [`hand${s}`]: `hand_${u}`,
+      [`thigh${s}`]: `thigh_${u}`, [`shin${s}`]: `calf_${u}`, [`foot${s}`]: `foot_${u}`, [`toe${s}`]: `ball_${u}`,
+    });
+    for (const f of ["thumb", "index", "middle", "ring", "pinky"] as const) for (const k of [1, 2, 3]) m[`${f}${k}${s}` as BoneName] = `${f}_0${k}_${u}`;
+  }
+  return m;
+})();
+
+/** A rigged body on its own skeleton (warriorNative.ts): its bones' names and which of its clips is which. */
+export interface NativeSpec {
+  map: Partial<Record<BoneName, string>>;
+  /** the skeleton's top joint (mounted on the body's mesh), the hips, the head */
+  root: string;
+  hips: string;
+  head: string;
+  /** what stands on the ground; lying down, what else can be lowest */
+  feet: string[];
+  ground: string[];
+  /** the file's clip for each part (a missing one: the game's pose instead) */
+  clips: Partial<Record<"Idle" | "Walking" | "Running" | "Run_03" | "Dead" | "Arise", string>>;
+}
+const mx = (n: string[]) => n.map((x) => `mixamorig${x}`);
+export const WARRIOR_SPEC: NativeSpec = {
+  map: NATIVE_BONE_MAP,
+  root: "mixamorigHips",
+  hips: "mixamorigHips",
+  head: "mixamorigHead",
+  feet: mx(["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End"]),
+  ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
+  clips: { Idle: "Idle", Walking: "Walking", Running: "Running", Run_03: "Run_03", Dead: "Dead", Arise: "Arise" },
+};
+export const MANNEQUIN_SPEC: NativeSpec = {
+  map: UE_BONE_MAP,
+  root: "root",
+  hips: "pelvis",
+  head: "head",
+  feet: ["foot_l", "foot_r", "ball_l", "ball_r", "ball_leaf_l", "ball_leaf_r"],
+  ground: ["pelvis", "head", "hand_l", "hand_r", "lowerarm_l", "lowerarm_r", "spine_03"],
+  clips: { Idle: "Idle_A" },
+};
+
+function buildNativeTemplate(scene: Group, animations: AnimationClip[], spec: NativeSpec): NativeOpTemplate {
   const meshes: SkinnedMesh[] = [];
   scene.traverse((o) => {
     if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
@@ -221,7 +268,7 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeO
   const tri = (g: BufferGeometry) => (g.index ? g.index.count : g.attributes.position.count) / 3;
   meshes.sort((a, b) => tri(b.geometry) - tri(a.geometry));
   const sm = meshes[0];
-  if (!sm) throw new Error("african_warrior.glb has no SkinnedMesh");
+  if (!sm) throw new Error("a native body's file has no SkinnedMesh");
   const sk = sm.skeleton;
   const triangles = tri(sm.geometry);
   // (the lighter levels, lightest first, then his own; a file without them uses his own at every level)
@@ -238,19 +285,23 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeO
   });
   const rest = {} as Record<BoneName, V3>;
   for (const b of BONES) {
-    const jn = NATIVE_BONE_MAP[b];
+    const jn = spec.map[b];
     const p = jn ? posByJoint.get(jn) : undefined;
     rest[b] = p ? { ...p } : { x: 0, y: 0, z: 0 };
   }
   for (const fb of ["jaw", "eyeL", "eyeR", "lidL", "lidR"] as const) rest[fb] = { ...rest.head };
+  // (by the part each plays: Idle, Walking, Running, Run_03, Dead, Arise)
   const clips: Record<string, AnimationClip> = {};
-  for (const a of animations) clips[a.name] = a;
+  for (const [part, name] of Object.entries(spec.clips)) {
+    const a = animations.find((x) => x.name === name);
+    if (a) clips[part] = a;
+  }
   // A clip's speed: in place, the planted foot slides back a step per half cycle (two steps a cycle).
   const speedOf: Record<string, number> = { Idle: 0, Walking: 1.4, Running: 4.2, Run_03: 6.5 };
   const probe = SkeletonUtils.clone(scene) as Group;
   const mixer = new AnimationMixer(probe);
-  const foot = probe.getObjectByName("mixamorigLeftFoot");
-  const hips = probe.getObjectByName("mixamorigHips");
+  const foot = probe.getObjectByName(spec.feet[0]);
+  const hips = probe.getObjectByName(spec.hips);
   for (const n of ["Walking", "Running", "Run_03"]) {
     const c = clips[n];
     if (!c || !foot || !hips) continue;
@@ -275,13 +326,30 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[]): NativeO
   speedOf.Run_03 = Math.max(speedOf.Run_03, 6.2);
   const yawOf: Record<string, number> = {};
   for (const [n, c] of Object.entries(clips)) {
-    const tr = c.tracks.find((t) => t.name === "mixamorigHips.quaternion");
+    const tr = c.tracks.find((t) => t.name === `${spec.hips}.quaternion`);
     let sum = 0;
     let k = 0;
     if (tr) for (let i = 0; i < tr.values.length; i += 4, k++) sum += 2 * Math.atan2(tr.values[i + 1], tr.values[i + 3]);
     yawOf[n] = k ? sum / k : 0;
   }
-  return { scene, clips, triangles, levels, trisAt, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
+  return { spec, scene, clips, triangles, levels, trisAt, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
+}
+
+let mannequin: NativeOpTemplate | null = null;
+let mannLoading: Promise<NativeOpTemplate | null> | null = null;
+/** The owner's mannequin (other players in the lobby rooms), fetched the first time one is shown (0.4 MB). */
+export function loadMannequin(): Promise<NativeOpTemplate | null> {
+  mannLoading ??= Promise.all([import("three/examples/jsm/libs/meshopt_decoder.module.js"), import("./op/mannequin.glb?url")])
+    .then(([{ MeshoptDecoder }, url]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url.default))
+    .then((gltf) => (mannequin = buildNativeTemplate(gltf.scene, gltf.animations, MANNEQUIN_SPEC)))
+    .catch((e) => {
+      console.warn("mannequin", e);
+      return null;
+    });
+  return mannLoading;
+}
+export function mannequinTemplate(): NativeOpTemplate | null {
+  return mannequin;
 }
 
 let loading: Promise<void> | null = null;
@@ -290,7 +358,7 @@ export function loadOperators(): Promise<void> {
   loading ??= Promise.all([
     bodyUrl("m").then((url) =>
       import("three/examples/jsm/libs/meshopt_decoder.module.js").then(({ MeshoptDecoder }) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url)).then((gltf) => {
-        nativeOp = buildNativeTemplate(gltf.scene, gltf.animations);
+        nativeOp = buildNativeTemplate(gltf.scene, gltf.animations, WARRIOR_SPEC);
       }),
     ),
     bodyUrl("f").then((url) => fetchBin(url).then(({ head, buf, at }) => void (bodies.f = readBody(head, buf, at)))),

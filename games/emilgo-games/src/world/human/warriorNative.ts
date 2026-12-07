@@ -37,7 +37,7 @@ import {
 import type { AnimState } from "./animator";
 import type { PaintCtl } from "./jbwPaint";
 import type { Tier } from "./mesh";
-import { NATIVE_BONE_MAP, type NativeOpTemplate } from "./op";
+import type { NativeOpTemplate, NativeSpec } from "./op";
 import { BONES, PARENT, type BoneName, type V3 } from "./skeleton";
 
 const _q = new Quaternion();
@@ -128,8 +128,11 @@ const WAY_DYE: readonly [number, number][] = [
 
 function warriorNativeMaterial(srcMat: Material, tier: Tier): { mat: Material } & PaintCtl {
   const map = (srcMat as MeshStandardMaterial).map ?? null;
+  // (the file's own base colour too: the mannequin has no texture, only a colour)
+  const color = (srcMat as MeshStandardMaterial).color?.clone() ?? new Color(1, 1, 1);
+  const rough = map ? 0.72 : (srcMat as MeshStandardMaterial).roughness ?? 0.6;
   const mat: Material =
-    tier === 0 ? new MeshLambertMaterial({ map }) : new MeshStandardMaterial({ map, roughness: 0.72, metalness: 0.08 });
+    tier === 0 ? new MeshLambertMaterial({ map, color }) : new MeshStandardMaterial({ map, color, roughness: rough, metalness: map ? 0.08 : 0 });
   const way = { value: 0 };
   const mann = { value: 0 };
   const hair = { value: 1 };
@@ -207,6 +210,8 @@ export class WarriorNativeRig {
   private readonly levels: readonly import("three").BufferGeometry[];
   private readonly trisAt: readonly number[];
   readonly rootBone: Bone;
+  /** Whose rig this is (op.ts WARRIOR_SPEC, MANNEQUIN_SPEC). */
+  readonly spec: NativeSpec;
   private readonly bones: Bone[];
   private readonly order: number[];
   private readonly parentIdx: number[];
@@ -270,20 +275,18 @@ export class WarriorNativeRig {
       this.byName.set(b.name, b);
       this.boneIdx.set(b, i);
     }
-    this.rootBone = this.byName.get("mixamorigHips") ?? this.bones[0];
-    this.hipsBone = this.rootBone;
-    this.headBone = this.byName.get("mixamorigHead") ?? this.rootBone;
+    const spec = tmpl.spec;
+    this.spec = spec;
+    this.rootBone = this.byName.get(spec.root) ?? this.bones[0];
+    this.hipsBone = this.byName.get(spec.hips) ?? this.rootBone;
+    this.headBone = this.byName.get(spec.head) ?? this.rootBone;
     this.hipsRest = this.hipsBone.position.clone();
 
     const named = (n: string) => this.byName.get(n);
-    this.footBones = ["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End"]
-      .map((n) => named(`mixamorig${n}`))
-      .filter((b): b is Bone => !!b);
-    this.groundPoints = [...this.footBones, ...["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"].map((n) => named(`mixamorig${n}`))].filter(
-      (b): b is Bone => !!b,
-    );
+    this.footBones = spec.feet.map(named).filter((b): b is Bone => !!b);
+    this.groundPoints = [...this.footBones, ...spec.ground.map(named)].filter((b): b is Bone => !!b);
 
-    for (const [gameName, mixName] of Object.entries(NATIVE_BONE_MAP) as [BoneName, string][]) {
+    for (const [gameName, mixName] of Object.entries(spec.map) as [BoneName, string][]) {
       const b = this.byName.get(mixName);
       if (b) this.mapped.set(gameName, b);
     }
@@ -409,6 +412,14 @@ export class WarriorNativeRig {
   update(dt: number, a: AnimState, speed: number, air: number, hideHead: boolean, game: GamePose, hold?: () => void): void {
     this.alignTo(game.rest);
     const dead = a.dead >= 0;
+    if (dead && !this.actions.has("Dead")) {
+      // (no death clip of its own: the game's fall, all of it)
+      this.gameW.fill(1);
+      this.mixer.update(dt);
+      this.blendGame(game);
+      this.finishPose(air, hideHead, true);
+      return;
+    }
     if (dead) {
       if (!this.deadActive) {
         this.deadActive = true;
@@ -447,7 +458,9 @@ export class WarriorNativeRig {
     const arising = this.ariseLeft > 0;
     const moving = speed > 0.3;
     const side = moving ? Math.min(1, Math.max(0, (Math.abs(a.moveYaw) - 0.45) / 0.5)) : 0;
-    const whole = arising ? 0 : Math.max(a.clip || a.emote || a.action ? 1 : 0, a.sit, a.slide, a.swim, Math.max(0, a.stance - 1));
+    // (a body with no walk of its own walks on the game's pose)
+    const noWalk = moving && !this.actions.has("Walking") ? 1 : 0;
+    const whole = arising ? 0 : Math.max(a.clip || a.emote || a.action ? 1 : 0, a.sit, a.slide, a.swim, Math.max(0, a.stance - 1), noWalk);
     // (Shooter-style: the crouch is the game's knees taken 70% of the way and the back kept nearly upright, the
     // jump the game's tucked legs under his own arms and torso, not its arms flung wide.)
     const up = Math.min(1, air * 1.4);
