@@ -1,5 +1,15 @@
 # EMILGO Games: session handoff
 
+> **7 Dec 2026: v11 adjustments done** (docs/SPEC-V11.md "Adjustments"): blade grass (world/bladeGrass.ts) in place
+> of the shard patches; trees/rocks seated on the ground (max.ts CONTACT); freezes fixed (graphics/warm.ts: shared
+> programs, async compile, one shadow filter; a graphics change holds drawing behind the panel); the world preloads
+> and compiles behind the loading screen; Auto graphics by GPU class (tiers.ts); camera follows the stick on every
+> device (Settings → Controls); the Glyph Portal as a Doctor-Strange gate (world/strangePortal.ts, open 2.4 s);
+> the Africa film grade (grade.ts africa/africaNight); new Poly Haven ground scans (atlases rebaked); downloaded
+> egg sacs, Mythic pistol (Drakefire) and treasure chest. **Open:** the upload terminal and Mythic rifle downloads
+> keep failing on this line (retry `tools/assets` sfget); sword/spear downloaded but not wired; rows 10, 11, 18.
+> Site needs `scripts/deploy-site.sh` from THIS checkout (assets-site/ holds the rebaked atlases and new models).
+
 > **1 Dec 2026: v10 (LOOTLINE, the Africa world) is built except row 9** ([docs/SPEC-V10.md](../../docs/SPEC-V10.md)).
 > Protocol **26** (bumped once for all of v10). The EMILGO app's copy is rebuilt from a clean `git archive` (22dfa5a).
 > Done: the Africa world (seeded terrain, 30 villages, downloaded trees/rocks/mountains/huts, coast and rivers), the
