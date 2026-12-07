@@ -162,13 +162,13 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier): { mat: Material } 
     sh.uniforms.uSkinOn = skinOn;
     sh.uniforms.uSkinDbg = skinMaskDebug;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float _skin; varying float vSkin;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = _skin;");
+      .replace("#include <common>", "#include <common>\nattribute float _skin; attribute float _mauve; varying float vSkin; varying float vMauve;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = _skin; vMauve = _mauve;");
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-varying float vSkin;
+varying float vSkin; varying float vMauve;
 uniform float uMann; uniform float uDyeOn; uniform vec3 uDyeRed; uniform vec3 uDyeGold;
 uniform vec3 uSkin; uniform float uSkinOn; uniform float uSkinDbg;
 float gSkin;`,
@@ -190,12 +190,16 @@ if (uSkinOn > 0.5) {
     else hue = ((c.r - c.g) / (mx - mn) + 4.0) / 6.0;
   }
   float hs = hue > 0.5 ? hue - 1.0 : hue;
-  // His skin: on the texture's skin islands (vSkin, baked by tools/operator/african.ts: his leather is painted the
-  // same orange-brown), the skin-coloured paint (not the face paint's bright orange, the seams, the beads).
-  gSkin = vSkin * smoothstep(0.004, 0.016, hs) * (1.0 - smoothstep(0.075, 0.09, hs)) * smoothstep(0.38, 0.5, sat) * (1.0 - smoothstep(0.86, 0.93, sat))
-        * smoothstep(0.1, 0.16, mx) * (1.0 - smoothstep(0.74, 0.82, mx));
-  // The dyed cloth: strongly saturated reds to golds, not the near-black seams.
-  float cloth = uDyeOn * smoothstep(0.68, 0.8, sat) * smoothstep(0.18, 0.3, mx) * (1.0 - smoothstep(0.15, 0.2, hue) * step(hue, 0.9));
+  // His skin: where it's baked as skin (vSkin, tools/operator/african.ts: his leather is painted a near colour), the
+  // skin's paint (not the face paint's bright orange, the seams, the beads); its shaded mauve, as red as the headband's
+  // paint, only where that's baked as skin too (vMauve).
+  float lo = mix(0.004, -0.035, vMauve);
+  gSkin = vSkin * smoothstep(lo, lo + mix(0.012, 0.015, vMauve), hs) * (1.0 - smoothstep(0.095, 0.12, hs)) * smoothstep(0.32, 0.42, sat) * (1.0 - smoothstep(0.86, 0.93, sat))
+        * smoothstep(0.08, 0.12, mx) * (1.0 - smoothstep(0.74, 0.82, mx));
+  // The dyed cloth: strongly saturated reds to golds, not the near-black seams, and never on his skin's triangles
+  // (the paint on his skin keeps its own colours: the owner, 7 Dec, "the cloth is color along with the skin").
+  float cloth = uDyeOn * smoothstep(0.68, 0.8, sat) * smoothstep(0.18, 0.3, mx) * (1.0 - smoothstep(0.15, 0.2, hue) * step(hue, 0.9))
+        * (1.0 - smoothstep(0.35, 0.65, vSkin));
   float redness = 1.0 - smoothstep(0.025, 0.065, hue < 0.5 ? hue : 0.0);
   vec3 dye = mix(uDyeGold, uDyeRed, redness);
   float lit = mx / mix(0.85, 0.62, redness);
