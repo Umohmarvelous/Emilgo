@@ -83,6 +83,11 @@ export function profileBody(p: ProfileView): string {
       <button class="btn secondary" data-act="inbox">${icon("chat", "", 16)}${esc(t("Messages"))}${unread ? ` <i class="dot-badge">${unread > 9 ? "9+" : unread}</i>` : ""}</button>
       <button class="btn secondary" data-act="awards">${icon("medal", "", 16)}${esc(t("Awards"))}</button>
       <button class="btn secondary" data-act="week">${icon("trophy", "", 16)}${esc(t("This week"))}</button>
+      ${/* 8 Dec 2026: moved here from the lobby's top (the owner: the lobby's operator alone in the middle) */ ""}
+      <button class="btn secondary" data-act="loadout">${icon("loadout", "", 16)}${esc(t("Loadout"))}</button>
+      <button class="btn secondary" data-act="tab" data-tab="friends">${icon("friends", "", 16)}${esc(t("Friends"))}</button>
+      <button class="btn secondary" data-act="invite">${icon("invite", "", 16)}${esc(t("Invite"))}</button>
+      <button class="btn secondary" data-act="tab" data-tab="clan" disabled>${icon("clan", "", 16)}${esc(t("Clan"))} <small>${esc(t("Soon"))}</small></button>
     </div>
     <div class="label" style="margin:14px 0 8px">${esc(t("Stats"))}</div>
     <div class="pf-stats">

@@ -33,6 +33,7 @@ import type { Look } from "../world/human/wardrobe";
 import { awardTitle, awardsBody, emblem } from "./awards";
 import { KIT, KIT_BY_ID, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
 import "./customize.css";
+import "./hud.css";
 import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
@@ -341,6 +342,9 @@ export interface FriendsState {
 /** Naija World's thumbnail: a market skyline at midday. */
 
 
+/** The lobby's panels (they dock left, the operator in view): Customize's HUD look on all of them (customize.css). */
+const HUD_PANELS: ReadonlySet<string> = new Set(["customize", "store", "emotes", "board", "friends", "clan", "profile", "awards", "week", "inbox", "thread", "loadout", "avatar"]);
+
 export class Screens {
   readonly root: HTMLDivElement;
   private onAction: Action = () => {};
@@ -467,7 +471,8 @@ export class Screens {
 
   private mount(name: string, html: string, variant = ""): HTMLElement {
     this.current = name;
-    this.root.innerHTML = `<div class="screen ${variant}" data-screen="${name}">${html}</div>`;
+    // (8 Dec 2026: the lobby's panels all wear Customize's HUD look, customize.css .hud-panel)
+    this.root.innerHTML = `<div class="screen ${variant}${HUD_PANELS.has(name) ? " hud-panel" : ""}" data-screen="${name}">${html}</div>`;
     this.root.classList.add("visible");
     // v6 (the owner: "make the settings be in front while in the game"): Settings and the pause menu sit over
     // the match's HUD (the watch, the crosshair, the ammo), not under it.
@@ -496,28 +501,18 @@ export class Screens {
       ${host.can.exit ? `<button class="cops-ib" data-act="exit" aria-label="${esc(t("Close game"))}">${icon("close")}</button>` : ""}
     `;
 
-    // Nav — same actions as before, restyled.
-    const nav = [
-      { label: "Lobby", ico: "home", act: "tab", tab: "lobby", on: true },
-      { label: "Loadout", ico: "loadout", act: "loadout" },
+    // 8 Dec 2026 (the owner: no icons along the top centre, the operator alone in the middle, nothing in front of
+    // him): Customize, Emotes, the Store and the Leaderboard stay in the lobby, as HUD lenses (hud.css .cops-rail);
+    // Loadout (also the loadout line), Friends, Clan, Awards and Invite moved to the Profile (ui/profile.ts).
+    const rail = [
       { label: "Customize", ico: "customize", act: "customize" },
       { label: "Emotes", ico: "emote", act: "emotes" },
       { label: "Store", ico: "store", act: "tab", tab: "store" },
-      { label: "Friends", ico: "friends", act: "tab", tab: "friends", badge: s.dms ? true : false },
-      { label: "Clan", ico: "clan", act: "tab", tab: "clan", soon: true },
-      { label: "Awards", ico: "medal", act: "awards", badge: !!(s.awards?.fresh) },
       { label: "Leaderboard", ico: "trophy", act: "tab", tab: "board" },
-      { label: "Invite", ico: "invite", act: "invite", off: s.online !== "ready" },
     ] as const;
-    const navHtml = nav.map((n) => {
-      const attrs = [
-        `class="cops-nv${(n as { on?: boolean }).on ? " on" : ""}"`,
-        n.act === "tab" ? `data-act="tab" data-tab="${n.tab}"` : `data-act="${n.act}"`,
-        (n as { off?: boolean }).off ? "disabled" : "",
-        `aria-label="${esc(t(n.label))}"`,
-      ].filter(Boolean).join(" ");
-      return `<button ${attrs}>${icon(n.ico, "", 18)}<span>${esc(t(n.label))}</span>${(n as { badge?: boolean }).badge ? `<i class="bdg"></i>` : ""}${(n as { soon?: boolean }).soon ? `<i class="soon">SOON</i>` : ""}</button>`;
-    }).join("");
+    const railHtml = rail
+      .map((n) => `<button class="hud-lens" ${n.act === "tab" ? `data-act="tab" data-tab="${n.tab}"` : `data-act="${n.act}"`} aria-label="${esc(t(n.label))}"><span class="ring">${icon(n.ico, "", 20)}</span>${esc(t(n.label))}</button>`)
+      .join("");
 
     // Daily orders (up to 3).
     const orders = s.daily.slice(0, 5).map((d) => {
@@ -584,7 +579,7 @@ export class Screens {
           </button>
 
           
-          <nav class="cops-nav" aria-label="${esc(t("Sections"))}">${navHtml}</nav>
+
         
 
         <div class="cops-right">
@@ -598,6 +593,7 @@ export class Screens {
 
 
       <div class="cops-left">
+        <nav class="cops-rail" aria-label="${esc(t("Sections"))}">${railHtml}</nav>
         <div class="cops-banner"${s.drop?.img ? ` style="background-image:url(${esc(s.drop.img)})"` : ""}>
           <span class="tx">
             <span class="cops-lbl">${esc(t("Next drop"))}</span>
@@ -1087,7 +1083,7 @@ export class Screens {
         <ul class="list">${rows}</ul>
         <p class="note" style="margin-top:10px">${inRoom ? "Invite friends who are on: they get a notification in the lobby." : "Make a room (Room code) to invite friends who are on."} Your friends list is kept on this phone.</p>`;
     }
-    this.sheet("friends", "Friends", body, { tabs, side: "right" });
+    this.sheet("friends", "Friends", body, { tabs });
   }
 
   /** A lobby notification (§7.5 #17): an invite or a friend request, with its answers. */
@@ -1119,12 +1115,12 @@ export class Screens {
       "Clan",
       `<div class="status">${icon("clan", "", 16)} Clans are coming: a crew name, a badge, and a weekly table for your street. Not yet.</div>
        <p class="note">Till then: make a private room, share the code, and run with your people.</p>`,
-      { side: "wide" },
     );
   }
 
   boardLoading(): void {
-    this.sheet("board", "Leaderboard", `<p class="note">Loading…</p>`, { side: "right" });
+    // (8 Dec 2026: every lobby panel docks left, the operator on the right; in portrait at the bottom, him on top)
+    this.sheet("board", "Leaderboard", `<p class="note">Loading…</p>`);
   }
 
   board(b: Leaderboard | null, error: unknown): void {
@@ -1148,7 +1144,7 @@ export class Screens {
         </div>` : "";
     this.sheet("board", "Leaderboard", `${error && !b ? `
       <div class="status error">${esc(errorText(error))}</div>` : ""}
-      <ul class="list">${rows}</ul>${me}`, { side: "wide" });
+      <ul class="list">${rows}</ul>${me}`);
   }
 
   // ── Play: game and mode select ─────────────────────────────────────────────
@@ -1608,7 +1604,7 @@ export class Screens {
             ? `<span style="display:flex;gap:6px"><button class="btn secondary" style="height:30px" data-act="reset-no">Cancel</button><button class="btn primary" style="height:30px" data-act="reset-yes">Reset</button></span>`
             : `<button class="btn secondary" style="height:30px" data-act="reset">Reset</button>`
         }</div>
-        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior (stylised, his own rig and moves; supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Characters (CC BY 4.0, Sketchfab): “Futuristic soldier (lowpoly)” and “Viking (lowpoly)” by SlagPerch 3D. Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Egg sacs: “Monster eggs” by xrooshka; the Mythic pistol: “Drakefire Pistol” by Teliri; treasure chests: “Old wooden chest” by Yury Misiyuk (CC BY 4.0, Sketchfab). Everything else: LOOTLINE.</small></span></div>`;
+        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior (stylised, his own rig and moves; supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Characters (CC BY 4.0, Sketchfab): “Futuristic soldier (lowpoly)” and “Viking (lowpoly)” by SlagPerch 3D. Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Egg sacs: “Monster eggs” by xrooshka; the Mythic pistol: “Drakefire Pistol” by Teliri; the Mythic rifle: “Sci Fi Assault rifle laser blaster” by Artem Goyko; the upload terminal: “Sci-fi Terminal” by Tronin Dmitry; treasure chests: “Old wooden chest” by Yury Misiyuk (CC BY 4.0, Sketchfab). Everything else: LOOTLINE.</small></span></div>`;
     }
     this.sheet("settings", "Settings", body, { tabs, side: "wide", back: from === "pause" ? "pause-menu" : "back" });
   }

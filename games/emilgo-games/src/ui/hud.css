@@ -1,0 +1,145 @@
+/* 8 Dec 2026 (the owner: "the exact hud icons (buttons) design style you used in that customize page/modal to be
+   applied to every buttons on each and every screens/pages/modals/dropdown/container in the entire game"):
+   Customize's look (customize.css: the match HUD's Field Kit) for every button, everywhere. Only the skin changes:
+   each button keeps its own size and place.
+     plates   every text button, tab, chip and option: dark olive glass, an olive hairline, two corners cut with amber
+              in the cuts, mono caps; lit amber from inside when on or pressed
+     amber    the main action of a screen (primary, gold, PLAY): an amber plate with dark ink
+     lenses   every round icon button (back, close, settings, the lobby's rail): FIRE's ring with amber brackets
+     panels   every sheet (modal): Customize's panel, cut at two corners, an amber edge down its left */
+
+:root {
+  --hud-amber: #ffb23a;
+  --hud-amber-2: #ffc45c;
+  --hud-ink: #f2e6c9;
+  --hud-dim: #b8b39a;
+  --hud-faint: #8e8a72;
+  --hud-edge: rgba(184, 179, 154, 0.42);
+  --hud-plate: linear-gradient(180deg, rgba(48, 48, 35, 0.86), rgba(13, 14, 10, 0.92));
+  --hud-cut: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  --hud-corners: linear-gradient(135deg, #ffb23a 0 6px, transparent 6.5px), linear-gradient(-45deg, rgba(255, 178, 58, 0.6) 0 6px, transparent 6.5px);
+}
+
+/* ── Plates ── */
+:where(.btn, .sheet-tabs .tab, .chip, .kit-chip, .qbtn, .seg button, .ek-btn, .ld-cancel, .mvp-skip,
+    .lobby-cops .cops-opt, .lobby-cops .cops-kitln, .lobby-cops .cops-fr button, .lobby-cops .cops-ib.adv, .ibtn.adv) {
+  position: relative; border: 0 !important; border-radius: 0 !important; color: var(--hud-ink);
+  font-family: var(--num) !important; font-weight: 800 !important; letter-spacing: 0.14em; text-transform: uppercase;
+  background: var(--hud-plate) !important; clip-path: var(--hud-cut);
+  box-shadow: inset 0 0 0 1px var(--hud-edge), inset 0 1px 0 rgba(255, 236, 190, 0.16), inset 0 -10px 14px rgba(0, 0, 0, 0.38) !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  transition: background 0.12s, color 0.12s, transform 0.08s;
+}
+:where(.btn, .sheet-tabs .tab, .chip, .kit-chip, .qbtn, .seg button, .ek-btn, .ld-cancel, .mvp-skip,
+    .lobby-cops .cops-opt, .lobby-cops .cops-kitln, .lobby-cops .cops-fr button, .lobby-cops .cops-ib.adv, .ibtn.adv)::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--hud-corners);
+}
+.sheet-tabs .tab { color: var(--hud-dim); opacity: 1; }
+.sheet-tabs .tab::after { display: none !important; }
+.sheet-tabs { gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+/* On / pressed: lit amber from inside, the label in amber */
+:where(.sheet-tabs .tab.on, .chip.on, .kit-chip.on, .seg button.on, .btn.on, .btn.secondary.on,
+    .btn:active:not(:disabled), .chip:active, .kit-chip:active, .qbtn:active, .ek-btn:active, .lobby-cops .cops-opt:active, .lobby-cops .cops-kitln:active) {
+  color: var(--hud-amber-2) !important;
+  background: radial-gradient(120% 140% at 50% 100%, rgba(255, 178, 58, 0.34), rgba(48, 40, 20, 0.9) 70%) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.75), inset 0 0 14px rgba(255, 178, 58, 0.35), inset 0 1px 0 rgba(255, 236, 190, 0.25) !important;
+  text-shadow: 0 0 6px rgba(255, 178, 58, 0.6);
+}
+.btn[disabled], .btn:disabled { opacity: 0.55; color: var(--hud-faint); }
+.lobby-cops .cops-opt b { color: #fff6e0; }
+
+/* ── Amber: the screen's main action ── */
+:where(.btn.primary, .btn.gold):not(:disabled), .lobby-cops .cops-play {
+  color: #1a1208 !important; text-shadow: none;
+  background: linear-gradient(180deg, #ffd27a, #ffb23a 55%, #d98a1a) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 236, 190, 0.7), inset 0 -6px 10px rgba(140, 70, 0, 0.35), 0 0 10px rgba(255, 178, 58, 0.35) !important;
+}
+:where(.btn.primary, .btn.gold):not(:disabled)::before, .lobby-cops .cops-play::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(135deg, #fff2c8 0 8px, transparent 8.5px), linear-gradient(-45deg, rgba(120, 60, 0, 0.7) 0 8px, transparent 8.5px);
+}
+.lobby-cops .cops-play { position: relative; border: 0 !important; border-radius: 0 !important; clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
+.lobby-cops .cops-play:active { filter: brightness(1.1); transform: scale(0.98); }
+.btn.danger:not(:disabled) {
+  color: #ffd9d2 !important;
+  background: linear-gradient(180deg, rgba(120, 28, 20, 0.92), rgba(48, 12, 8, 0.95)) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 110, 90, 0.7), inset 0 -8px 12px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* ── Lenses: every round icon button ── */
+:where(.ibtn:not(.adv), .lobby-cops .cops-ib:not(.adv)) {
+  position: relative; border: 0 !important; border-radius: 50% !important; color: var(--hud-ink);
+  background: radial-gradient(circle at 50% 36%, rgba(78, 75, 54, 0.6), rgba(13, 14, 10, 0.9) 70%) !important;
+  box-shadow: inset 0 0 0 1px rgba(184, 179, 154, 0.5), inset 0 0 0 3px rgba(0, 0, 0, 0.32), inset 0 2px 0 rgba(255, 236, 190, 0.14), 0 3px 10px rgba(0, 0, 0, 0.45) !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+.lobby-cops .cops-ib { position: relative; }
+.lobby-cops .cops-ib:not(.adv) { width: 2.5em; height: 2.5em; }
+:where(.ibtn:not(.adv), .lobby-cops .cops-ib:not(.adv), .hud-lens .ring)::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 280deg, #ffb23a 0 44deg, transparent 0 180deg, rgba(255, 178, 58, 0.55) 0 224deg, transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+}
+:where(.ibtn:not(.adv), .lobby-cops .cops-ib:not(.adv)):active { color: var(--hud-amber-2); box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.8), inset 0 0 14px rgba(255, 178, 58, 0.45), 0 0 12px rgba(255, 178, 58, 0.35) !important; }
+
+/* ── Panels: every sheet ── */
+.sheet {
+  border: 0 !important; border-radius: 0 !important;
+  background: linear-gradient(105deg, rgba(10, 14, 18, 0.92) 0%, rgba(18, 22, 26, 0.88) 70%, rgba(18, 22, 26, 0.78) 100%) !important;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+.sheet::before { content: ""; position: absolute; left: 0; top: 0; bottom: 14px; width: 2px; z-index: 2; background: linear-gradient(#ffc45c, #ff8a2a 60%, transparent); box-shadow: 0 0 6px #ffb23a; pointer-events: none; }
+.sheet::after { content: ""; position: absolute; right: 0; top: 0; width: 16px; height: 16px; z-index: 2; background: linear-gradient(225deg, #ffc45c 0 5px, transparent 5.5px); pointer-events: none; }
+.sheet-head, .sheet-tabs, .sheet-foot { border-color: rgba(184, 179, 154, 0.22) !important; }
+.sheet-head .h { letter-spacing: 0.18em; color: #fff6e0; text-shadow: 0 1px 2px #000; }
+
+/* ── The lobby's rail (8 Dec 2026, the owner: the top centre emptied, the operator alone in the middle; Customize,
+   Emotes, the Store and the Leaderboard stay, as lenses): under the profile in landscape, down the left edge in
+   portrait (the career numbers mirror it down the right) ── */
+.lobby-cops .cops-rail { display: flex; gap: 0.7em; margin-bottom: 0.4em; }
+.hud-lens { display: flex; flex-direction: column; align-items: center; gap: 0.3em; background: none; border: 0; padding: 0; color: var(--hud-dim); font: 800 0.56em var(--num); letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+.hud-lens .ring {
+  position: relative; display: grid; place-items: center; width: 4.6em; height: 4.6em; border-radius: 50%; color: var(--hud-ink);
+  background: radial-gradient(circle at 50% 36%, rgba(78, 75, 54, 0.62), rgba(13, 14, 10, 0.92) 70%);
+  box-shadow: inset 0 0 0 1px rgba(184, 179, 154, 0.5), inset 0 0 0 3px rgba(0, 0, 0, 0.32), inset 0 2px 0 rgba(255, 236, 190, 0.14), 0 3px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s, box-shadow 0.12s;
+}
+.hud-lens .ring svg.i { width: 2.2em; height: 2.2em; stroke-width: 1.6; }
+.hud-lens .bdg { position: absolute; top: 0.2em; right: 0.2em; width: 0.8em; height: 0.8em; border-radius: 50%; background: #ff5a4a; box-shadow: 0 0 0 2px rgba(13, 14, 10, 0.9); }
+.hud-lens:active .ring { transform: scale(0.93); color: var(--hud-amber-2); box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.8), inset 0 0 14px rgba(255, 178, 58, 0.45), 0 0 14px rgba(255, 178, 58, 0.4); }
+.hud-lens:active { color: var(--hud-amber-2); }
+@media (orientation: portrait) {
+  .lobby-cops .cops-rail { position: absolute; left: calc(var(--safe-l, 0px) + 0.7em); top: 200px; flex-direction: column; gap: 1.1em; margin: 0; }
+}
+@media (min-width: 1100px) and (min-height: 600px) {
+  .hud-lens { font-size: 0.62em; }
+}
+
+/* (the assets chip: in the lobby it sits in the emptied top centre, not on the operator's face) */
+body:has(.lobby-cops) .busy.small { top: calc(env(safe-area-inset-top, 0px) + 14px); }
+@media (orientation: portrait) { body:has(.lobby-cops) .busy.small { top: calc(env(safe-area-inset-top, 0px) + 66px); } }
+/* Short landscape (phones): the rail a size down, and the daily orders back in the flow under it */
+@media (orientation: landscape) and (max-height: 520px) {
+  .lobby-cops .cops-orders { bottom: 0 !important; }
+  .lobby-cops .cops-orders .lbl { margin-top: 0.2em !important; }
+  .lobby-cops .cops-rail { gap: 0.45em; margin-bottom: 0; }
+  .hud-lens .ring { width: 3.9em; height: 3.9em; }
+}
+
+/* ── Tiles (emotes, avatars, how-to, maps): cut plates, an olive hairline, the corners in amber; on: lit amber ── */
+:where(.tile) {
+  border: 0 !important; border-radius: 0 !important;
+  background: linear-gradient(180deg, rgba(40, 40, 30, 0.86), rgba(13, 14, 10, 0.92)) !important;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  box-shadow: inset 0 0 0 1px var(--hud-edge), inset 0 1px 0 rgba(255, 236, 190, 0.12) !important;
+}
+:where(.tile.on, .tile.sel) { box-shadow: inset 0 0 0 1.5px var(--hud-amber), inset 0 0 18px rgba(255, 178, 58, 0.28) !important; }
+:where(.tile:active) { box-shadow: inset 0 0 0 1px rgba(255, 196, 92, 0.75), inset 0 0 14px rgba(255, 178, 58, 0.35) !important; }
+
+/* (the assets chip, while a lobby panel is open: by the top right in landscape; in portrait just above the panel, to
+   his right: never on the operator) */
+@media (orientation: landscape) { body:has(.hud-panel) .busy.small { top: calc(env(safe-area-inset-top, 0px) + 14px); left: auto; right: 16px; transform: none; } }
+@media (orientation: portrait) { body:has(.hud-panel) .busy.small { top: auto; bottom: calc(58 * var(--vh1, 1vh) + 10px); left: auto; right: 10px; transform: none; } }
+body:has(.sheet.wide) .busy.small { top: calc(env(safe-area-inset-top, 0px) + 14px); left: auto; right: 16px; transform: none; }

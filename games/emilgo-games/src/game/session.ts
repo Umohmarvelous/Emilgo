@@ -1032,7 +1032,7 @@ export class Game {
   }
 
   private showFriends(): void {
-    this.frame("right-panel");
+    this.frame("left-panel");
     if (this.onlineAvailability() === "ready") this.ensureNet()?.connect().catch(() => {});
     const names = new Set(this.settings.friends.map((f) => f.name));
     this.screens.friends({
@@ -3409,11 +3409,11 @@ export class Game {
         this.showFriends();
         break;
       case "clan":
-        this.frame("right-panel");
+        this.frame("left-panel");
         this.screens.clan();
         break;
       case "board":
-        this.frame("right-panel");
+        this.frame("left-panel");
         this.screens.boardLoading();
         this.host
           .leaderboard()

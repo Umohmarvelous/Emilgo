@@ -837,7 +837,17 @@ export class LobbyStage {
     if (this.framing === "bottom-panel" || ((this.framing === "left-panel" || this.framing === "right-panel") && portrait)) lift = -0.5 / z;
 
 
-    if (portrait && this.mode !== "podium") {
+    // 8 Dec 2026 (the owner: in portrait a panel opens at the bottom, the operator on top "still in frame and large
+    // enough to see their customization"): the panel takes the lower 58% (styles.css .sheet), so his whole height is
+    // framed into the top 42%, about 36% of the screen tall: the camera back to fit him, looking low so he rides high.
+    const docked = portrait && this.mode !== "podium" && (this.framing === "bottom-panel" || this.framing === "left-panel" || this.framing === "right-panel");
+    if (docked) {
+      // (not by the stage's zoom: that's for the lobby's own shot)
+      dist = 8.2;
+      high = 1.05;
+      lookY = -0.6;
+      lift = 0;
+    } else if (portrait && this.mode !== "podium") {
       if (this.mode === "lineup") {
         // Portrait lobby: pull the camera close (bigger character) and lift
         // the look-at point (character sits lower in the frame, so the plates

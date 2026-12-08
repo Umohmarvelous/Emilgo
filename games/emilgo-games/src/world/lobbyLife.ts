@@ -25,6 +25,7 @@ import {
   Matrix4,
   Mesh,
   MeshLambertMaterial,
+  MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   SRGBColorSpace,
@@ -32,7 +33,8 @@ import {
 } from "three";
 
 import { Birds } from "../maps/birds";
-import { grassMaterial, patchTint, tuftGeometry, WIND_DIR } from "../maps/open/grass";
+import { WIND_DIR, WIND_GLSL, WIND_U } from "../maps/open/grass";
+import { BLADE_TOP, bladeClump, type BladeKind } from "./bladeGrass";
 
 const _m = new Matrix4();
 const _q = new Quaternion();
@@ -40,6 +42,9 @@ const _p = new Vector3();
 const _s = new Vector3();
 const _e = new Vector3();
 const _c = new Color();
+const _c2 = new Color();
+/** The match's blade tints (sRGB tips, driest … greenest: africaGrass.ts TINT). */
+const BLADE_TINT: Record<BladeKind, [number, number]> = { lush: [0x6e7438, 0x4f682c], mix: [0x948a4c, 0x747c42], dry: [0x9c8650, 0x877a46] };
 const _euler = new Euler();
 
 /** A seeded random (the set is the same every visit). */
@@ -115,7 +120,7 @@ interface Leaf {
 export class LobbyLife {
   readonly group = new Group();
   private readonly time = { value: 0 };
-  private readonly grass: InstancedMesh;
+  private readonly grass: InstancedMesh[] = [];
   private readonly leaves: InstancedMesh;
   private readonly leafList: Leaf[] = [];
   private readonly birds: Birds;
@@ -137,28 +142,41 @@ export class LobbyLife {
     this.ground.renderOrder = -1;
     this.group.add(this.ground);
 
-    // The grass: the match's tufts, round you.
-    const n = tier <= 0 ? 160 : tier === 1 ? 420 : 720;
-    this.grass = new InstancedMesh(tuftGeometry(), grassMaterial(pbr && tier >= 2, this.time, 24), n);
+    // The grass (8 Dec 2026, the owner: "change the grasses in the lobby to a more realistic grasses the ones used in
+    // the game"): the match's real blade clumps (bladeGrass.ts, as africaGrass.ts strews them), savanna-mixed with
+    // some lush ones, swaying in the same wind, round you; a clear lane between you and the camera.
+    const n = tier <= 0 ? 220 : tier === 1 ? 480 : 820;
     const r = this.rnd;
-    let k = 0;
-    while (k < n) {
+    const kinds: [BladeKind, number][] = [["mix", 0.62], ["lush", 0.28], ["dry", 0.1]];
+    const places: { k: number; x: number; z: number; s: number; a: number }[] = [];
+    while (places.length < n) {
       const a = r() * Math.PI * 2;
-      const d = 0.6 + Math.pow(r(), 0.7) * 7.4;
+      const d = 0.5 + Math.pow(r(), 0.75) * 7.6;
       const x = Math.sin(a) * d;
       const z = Math.cos(a) * d - 0.8;
-      // Keep a clear lane between you and the camera (z > 1.5 near the middle).
-      if (z > 1.2 && Math.abs(x) < 1.4) continue;
-      const near = Math.min(1, (d - 0.6) / 2.2);
-      const s = (0.9 + r() * 0.6) * (0.6 + 0.4 * near);
-      _q.setFromAxisAngle(_e.set(0, 1, 0), r() * 6.283);
-      this.grass.setMatrixAt(k, _m.compose(_p.set(x, 0, z), _q, _s.set(s, s * (0.8 + r() * 0.4), s)));
-      this.grass.setColorAt(k, patchTint(0.45 + r() * 0.4, r(), _c));
-      k++;
+      // (nothing in front of him: a clear lane to the camera, and short clumps round his feet)
+      if (z > -0.5 && Math.abs(x) < 1.3 + Math.max(0, z) * 0.35) continue;
+      const near = Math.min(1, (d - 0.5) / 2.4) * Math.min(1, Math.hypot(x, z + 0.8) / 2.5);
+      const u = r();
+      const k = u < kinds[0][1] ? 0 : u < kinds[0][1] + kinds[1][1] ? 1 : 2;
+      places.push({ k, x, z, s: (0.9 + r() * 0.6) * (0.45 + 0.55 * near), a: r() * 6.283 });
     }
-    this.grass.receiveShadow = true;
-    this.grass.computeBoundingSphere();
-    this.group.add(this.grass);
+    kinds.forEach(([kind], ki) => {
+      const mine = places.filter((p) => p.k === ki);
+      const base = pbr && tier >= 2 ? new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }) : new MeshLambertMaterial({ vertexColors: true });
+      const im = new InstancedMesh(bladeClump(kind, kind.length * 7 + 3), this.sway(base), mine.length);
+      mine.forEach((p, i) => {
+        _q.setFromAxisAngle(_e.set(0, 1, 0), p.a);
+        im.setMatrixAt(i, _m.compose(_p.set(p.x, -0.02, p.z), _q, _s.set(p.s, p.s * (0.85 + r() * 0.35), p.s)));
+        // each clump its own shade, from its kind's driest to its greenest (africaGrass.ts TINT)
+        const [dry, wet] = BLADE_TINT[kind];
+        im.setColorAt(i, _c.setHex(dry).lerp(_c2.setHex(wet), r()).multiplyScalar(0.88 + 0.24 * r()));
+      });
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      this.grass.push(im);
+      this.group.add(im);
+    });
 
     // Leaves on the wind.
     const nl = tier <= 0 ? 14 : tier === 1 ? 26 : 40;
@@ -230,9 +248,37 @@ export class LobbyLife {
     this.birds.update(dt);
   }
 
+  /** A clump's material bent by the shared wind (grass.ts WIND_GLSL), by height, and lit as the ground (as africaGrass.ts). */
+  private sway(m: MeshLambertMaterial | MeshStandardMaterial): MeshLambertMaterial | MeshStandardMaterial {
+    m.side = DoubleSide;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.time;
+      Object.assign(sh.uniforms, WIND_U);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;" + WIND_GLSL).replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        {
+          mat4 mi = modelMatrix * instanceMatrix;
+          vec3 wp = (mi * vec4(transformed, 1.0)).xyz;
+          float tip = clamp(transformed.y / ${BLADE_TOP.toFixed(1)}, 0.0, 1.0);
+          tip *= tip;
+          float ph = fract(sin(dot(floor(wp.xz * 1.7), vec2(12.99, 78.23))) * 43758.5) * 6.2832;
+          vec2 own = vec2(cos(ph), sin(ph)) * sin(uTime * (1.1 + ph * 0.2) + ph) * 0.05;
+          vec2 bend = (windBend(wp.xz, uTime) * 0.55 + own) * tip;
+          vec2 ax = vec2(mi[0].x, mi[0].z);
+          vec2 az = vec2(mi[2].x, mi[2].z);
+          transformed.xz += vec2(dot(bend, ax) / dot(ax, ax), dot(bend, az) / dot(az, az));
+        }`,
+      );
+      sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);");
+    };
+    m.customProgramCacheKey = () => "lobby-blades";
+    return m;
+  }
+
   dispose(): void {
     this.birds.dispose();
-    for (const m of [this.grass, this.leaves, this.ground]) {
+    for (const m of [...this.grass, this.leaves, this.ground]) {
       m.geometry.dispose();
       const mat = m.material as MeshLambertMaterial;
       mat.map?.dispose();
