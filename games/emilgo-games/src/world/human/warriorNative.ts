@@ -174,12 +174,12 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier, paint = true): { ma
 varying float vSkin; varying float vMauve;
 uniform float uMann; uniform float uDyeOn; uniform vec3 uDyeRed; uniform vec3 uDyeGold;
 uniform vec3 uSkin; uniform float uSkinOn; uniform float uSkinDbg;
-float gSkin;`,
+float gSkin; float gMark; float gLeather;`,
       )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-gSkin = 0.0;
+gSkin = 0.0; gMark = 0.0; gLeather = 0.0;
 if (uSkinOn > 0.5) {
   // In display terms (the texture as painted): hue, saturation, brightness.
   vec3 c = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
@@ -207,6 +207,20 @@ if (uSkinOn > 0.5) {
   vec3 dye = mix(uDyeGold, uDyeRed, redness);
   float lit = mx / mix(0.85, 0.62, redness);
   diffuseColor.rgb = mix(diffuseColor.rgb, dye * pow(clamp(lit, 0.0, 1.5), 2.2), cloth);
+  // 8 Dec 2026 (D5, the owner: "change the colour of the markings on his whole body, the thing he wears on his body
+  // should have a different color than his skin tone and also his hands and the ornament he wears on his hands ...
+  // the difference should be clear ... look up some African warrior"): as the Surma, Karo and Maasai wear it, the
+  // paint on his skin is white chalk (it was red and orange, near his skin's browns); his leather (the harness, the
+  // belts, the guards, the bands and bangles on his arms and wrists, painted his skin's browns) is brass. The cloth
+  // keeps its colours.
+  float onSkin = smoothstep(0.35, 0.65, vSkin);
+  float clothAny = smoothstep(0.68, 0.8, sat) * smoothstep(0.18, 0.3, mx) * (1.0 - smoothstep(0.15, 0.2, hue) * step(hue, 0.9));
+  float hsOk = step(-0.07, hs) * step(hs, 0.16);
+  gMark = onSkin * hsOk * smoothstep(0.5, 0.62, sat) * smoothstep(0.24, 0.34, mx);
+  gMark *= 1.0 - clothAny * (1.0 - onSkin);
+  gLeather = (1.0 - onSkin) * (1.0 - clothAny) * step(-0.01, hs) * step(hs, 0.13) * smoothstep(0.2, 0.3, sat) * smoothstep(0.08, 0.14, mx) * (1.0 - smoothstep(0.72, 0.82, mx));
+  vec3 chalk = vec3(0.70, 0.66, 0.58) * pow(clamp(mx / 0.6, 0.6, 1.2), 2.2);
+  vec3 brass = vec3(0.60, 0.40, 0.11) * pow(clamp(mx / 0.42, 0.55, 1.6), 2.2);
   // Real skin: the tone; the paint's light and shade mostly from a blurred read of it (its drawn muscle lines
   // soften away: the model's own form and the scene's lights shade him), kept at ~35% of its depth.
 #ifdef USE_MAP
@@ -217,6 +231,9 @@ if (uSkinOn > 0.5) {
   float mxb = max(cb.r, max(cb.g, cb.b));
   float shade = clamp(pow(mix(mxb, mx, 0.3) / 0.45, 0.35), 0.72, 1.18);
   diffuseColor.rgb = mix(diffuseColor.rgb, uSkin * pow(shade, 2.2), gSkin);
+  gMark *= 1.0 - gSkin;
+  diffuseColor.rgb = mix(diffuseColor.rgb, chalk, gMark);
+  diffuseColor.rgb = mix(diffuseColor.rgb, brass, gLeather);
   if (uSkinDbg > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.0, 0.0), gSkin);
 }
 if (uMann > 0.5) {
@@ -224,9 +241,10 @@ if (uMann > 0.5) {
   diffuseColor.rgb = vec3(0.34, 0.35, 0.37) * (0.85 + 0.6 * lum);
 }`,
       )
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, gSkin);");
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.5, gSkin), 0.34, gLeather);")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, gLeather);");
   };
-  mat.customProgramCacheKey = () => `warriorNative:${tier === 0 ? "L" : "S"}`;
+  mat.customProgramCacheKey = () => `warriorNative2:${tier === 0 ? "L" : "S"}`;
   return { mat, way, mann, hair, spear, tone };
 }
 
