@@ -148,6 +148,10 @@ async function main() {
         await sleep(250);
       }
     }
+    // Several fingers at once: {"touches": "touchStart|touchMove|touchEnd", "points": [[x, y, id], ...]} (touchEnd with points lifts just those fingers).
+    if (s.touches) {
+      await send("Input.dispatchTouchEvent", { type: s.touches, touchPoints: (s.points ?? []).map(([x, y, id]) => ({ x, y, id })) });
+    }
     if (s.tap) {
       await touch("touchStart", s.tap[0], s.tap[1]);
       await sleep(60);

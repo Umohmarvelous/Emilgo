@@ -12,6 +12,7 @@ import findPic from "./ui/howto/treasure-hunt.webp?url";
 import uploadPic from "./ui/howto/basics-zone.webp?url";
 
 import { Game } from "./game/session";
+import { installMultiTouchClicks } from "./input/multitouch";
 import { watchLoads } from "./ui/busy";
 import { loadOperators, loadScans } from "./world/human";
 import { detectHost } from "./platform";
@@ -152,6 +153,7 @@ async function boot(): Promise<void> {
   let game: Game;
   try {
     game = new Game(host, settings, canvas, ui);
+    installMultiTouchClicks();
     mark("game");
   } catch (e) {
     console.error(e);

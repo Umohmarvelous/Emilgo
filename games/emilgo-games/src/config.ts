@@ -946,7 +946,8 @@ export const NET = {
   // 27 (v11): the world's own coast (the land, the villages and props near the sea moved), the Ancestral Ward's dome.
   // 28 (v11): the owner's huts (HM3, HM2) in the villages (the houses' walls moved).
   // 29 (7 Dec 2026): the dome drives creatures off, the swarm (its event, frenzy), a private room's options (ropt, start.ffa.ro).
-  protocol: 29,
+  // 30 (8 Dec 2026): jumps over sloping ground keep their height (Space.resolve measures from the real feet; rising, you never land).
+  protocol: 30,
   tickHz: 60,
   /** Server → client state broadcasts per second. */
   snapshotHz: 15,

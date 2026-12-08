@@ -500,21 +500,27 @@ export class Space {
     }
 
     // The floor.
+    // 8 Dec 2026 (the owner: "my operator is not jumping ... while running"): `feet` is lowered by the air reach
+    // (STEP - AIR_STEP, 0.3 m) while airborne, for choosing what may be landed on; heights in the air were measured
+    // from it too, so every step of a jump over sloping ground (most of the world's) lost 0.3 m: running uphill the
+    // jump "landed" on its first step, running downhill it dropped back at once. Heights now come from the real feet,
+    // and a body still rising never lands.
+    const real = c.h + c.y;
     if (f.h > c.h + 1e-4) {
       if (c.y <= 0) c.h = f.h; // a step, the stairs
-      else if (feet <= f.h) {
+      else if (feet <= f.h && c.vy <= 0) {
         c.h = f.h; // landed on it
         c.y = 0;
         c.vy = 0;
       } else {
-        c.y = feet - f.h; // still above it
+        c.y = Math.max(0, real - f.h); // still above it (or the ground came up under a rising jump)
         c.h = f.h;
       }
     } else if (f.h < c.h - 1e-4) {
       const drop = c.h - f.h;
       if (c.y <= 0 && c.vy <= 0 && drop <= STEP) c.h = f.h; // down a step: stay on your feet
       else {
-        c.y = feet - f.h; // off a ledge: falling
+        c.y = real - f.h; // off a ledge: falling
         c.h = f.h;
       }
     }
