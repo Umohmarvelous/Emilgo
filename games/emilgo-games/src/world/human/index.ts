@@ -46,7 +46,7 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { CLIPS as OP_CLIPS, kitShift, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
+import { charTemplate, CLIPS as OP_CLIPS, isChar, kitShift, loadChar, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
 import { jbwPaint, mythicClock, type PaintCtl } from "./jbwPaint";
 import { TONE_INDEX, WAY_INDEX } from "./colourways";
@@ -377,6 +377,11 @@ function katanaHold(rest: Record<BoneName, { x: number; y: number; z: number }>,
   return new Matrix4().makeTranslation(fist.x, fist.y, fist.z).multiply(new Matrix4().makeRotationFromQuaternion(q)).multiply(new Matrix4().makeTranslation(-k.grip.x, -k.grip.y, -k.grip.z));
 }
 
+/** A native body's template by nativeKey ("mann", "warrior", a character's id), if its file has come. */
+function nativeTemplate(key: string): import("./op").NativeOpTemplate | null {
+  return key === "mann" ? mannequinTemplate() : key === "warrior" ? nativeOpTemplate() : charTemplate(key);
+}
+
 export class Human {
   readonly mesh: SkinnedMesh;
   readonly bones: Bone[];
@@ -560,13 +565,15 @@ export class Human {
         this.body = this.bodyAt(this.level);
         this.rebone();
         this.bones[0].removeFromParent();
-        const mt = this.mannequin ? mannequinTemplate() : null;
+        const key = this.nativeKey();
+        const mt = nativeTemplate(key);
+        this.nativeIs = mt ? key : "warrior";
         this.native = new WarriorNativeRig(mt ?? nativeOpTemplate()!, this.mesh, this.tier);
         // (one body, in the lobby: his finest; in a match, the crowd's level for his distance)
         if (this.featured) this.level = 3;
         this.native.setLevel(this.level);
         // (shown as the mannequin but its file not here yet: fetched, and swapped in when it comes)
-        if (this.mannequin && !mt) queueMicrotask(() => this.nativeFor(true));
+        if (!mt) queueMicrotask(() => this.nativeFor());
         this.opMat = this.native.material;
         this.ctl = this.native.ctl;
         this.anim.mocap = true;
@@ -656,28 +663,37 @@ export class Human {
   setKit(worn: Worn, mannequin = false): void {
     this.worn = { ...worn };
     this.mannequin = mannequin;
-    if (this.native) this.nativeFor(mannequin);
+    if (this.native) this.nativeFor();
     this.showKit();
+  }
+
+  /** Which native body is worn now: "warrior", "mann" (nativeKey) or a character's id. */
+  private nativeIs = "warrior";
+  /** The one this body should wear: the mannequin (other players in the lobby rooms), a bought character, the Warrior. */
+  private nativeKey(): string {
+    return this.mannequin ? "mann" : isChar(this.worn.char) ? this.worn.char : "warrior";
   }
 
   /**
    * 7 Dec 2026: the owner's rigged mannequin (op/mannequin.glb, its own skeleton and idle) for other players in the
-   * lobby rooms, or back to the African Warrior. Until its file has come (fetched the first time one is shown) the
-   * warrior stands in, in clay grey.
+   * lobby rooms, or back to the African Warrior; 8 Dec 2026: or a character bought in the store (op.ts CHARS). Until
+   * its file has come (fetched the first time one is shown) the warrior stands in (for the mannequin, in clay grey).
    */
-  private nativeFor(mann: boolean): void {
-    if (!this.native || (this.native.spec === MANNEQUIN_SPEC) === mann) return;
-    const t = mann ? mannequinTemplate() : nativeOpTemplate();
+  private nativeFor(): void {
+    if (!this.native) return;
+    const key = this.nativeKey();
+    if (key === this.nativeIs) return;
+    const t = nativeTemplate(key);
     if (!t) {
-      if (mann)
-        void loadMannequin().then(() => {
-          if (this.mannequin && this.native) {
-            this.nativeFor(true);
-            this.showKit();
-          }
-        });
+      void (key === "mann" ? loadMannequin() : loadChar(key)).then(() => {
+        if (this.native && this.nativeKey() === key) {
+          this.nativeFor();
+          this.showKit();
+        }
+      });
       return;
     }
+    this.nativeIs = key;
     for (const it of this.items.values()) for (const m of it.meshes) { this.mesh.remove(m); (m.material as Material).dispose(); }
     this.items.clear();
     this.band?.removeFromParent();

@@ -125,7 +125,7 @@ export const warriorStyle = { value: 0 };
 /** Dev: 1 paints where the shader finds his skin red (dev/humans.html&skinmask=1). */
 export const skinMaskDebug = { value: 0 };
 
-function warriorNativeMaterial(srcMat: Material, tier: Tier): { mat: Material } & PaintCtl {
+function warriorNativeMaterial(srcMat: Material, tier: Tier, paint = true): { mat: Material } & PaintCtl {
   const map = (srcMat as MeshStandardMaterial).map ?? null;
   // (the file's own base colour too: the mannequin has no texture, only a colour)
   const color = (srcMat as MeshStandardMaterial).color?.clone() ?? new Color(1, 1, 1);
@@ -142,13 +142,13 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier): { mat: Material } 
   const dyeOn = { value: 0 };
   const skinCol = { value: new Color(WARRIOR_NATURAL) };
   // (only a textured body is his: the mannequin's plain colour is left alone)
-  const skinOn = { value: map ? 1 : 0 };
+  const skinOn = { value: map && paint ? 1 : 0 };
   // The dye follows the colourway (or, at the default, the default style), the skin its tone, each frame it's drawn.
   mat.onBeforeRender = () => {
     const w = COLOURWAYS[Math.max(0, Math.min(COLOURWAYS.length - 1, Math.round(way.value)))];
     const st = WARRIOR_STYLES[(mat.userData.style as number | undefined) ?? warriorStyle.value] ?? WARRIOR_STYLES[0];
     const [r, g] = w.cloth >= 0 ? [w.cloth, w.trim] : [st.red, st.gold];
-    dyeOn.value = r >= 0 ? 1 : 0;
+    dyeOn.value = paint && r >= 0 ? 1 : 0;
     if (r >= 0) {
       dyeRed.value.setHex(r);
       dyeGold.value.setHex(g);
@@ -344,7 +344,7 @@ export class WarriorNativeRig {
     this.W = this.bones.map(() => new Quaternion());
 
     mesh.geometry = sm.geometry;
-    const { mat, ...ctl } = warriorNativeMaterial(sm.material as Material, tier);
+    const { mat, ...ctl } = warriorNativeMaterial(sm.material as Material, tier, tmpl.spec.paint !== false);
     this.material = mat;
     this.ctl = ctl;
     mesh.material = mat;
@@ -426,8 +426,10 @@ export class WarriorNativeRig {
       const s = b.endsWith("L") ? "L" : "R";
       if (ref === "z") return new Vector3(0, 0, 1);
       if (ref === "x") return new Vector3(1, 0, 0);
-      if (ref === "hand") return pos(`middle1${s}` as BoneName).sub(pos(`hand${s}` as BoneName));
-      return pos(`index1${s}` as BoneName).sub(pos(`pinky1${s}` as BoneName));
+      // (a rig without those fingers, a bought character's: square to the front instead)
+      const has = (n: string) => this.mapped.has(n as BoneName);
+      if (ref === "hand") return has(`middle1${s}`) ? pos(`middle1${s}` as BoneName).sub(pos(`hand${s}` as BoneName)) : new Vector3(0, 0, 1);
+      return has(`index1${s}`) && has(`pinky1${s}`) ? pos(`index1${s}` as BoneName).sub(pos(`pinky1${s}` as BoneName)) : new Vector3(0, 0, 1);
     };
     const fm = new Quaternion();
     const fg = new Quaternion();

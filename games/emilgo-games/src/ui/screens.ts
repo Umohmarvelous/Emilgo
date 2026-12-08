@@ -402,7 +402,7 @@ export class Screens {
     const node = document.createElement("div");
     node.className = "reward";
     node.setAttribute("role", "dialog");
-    const SLOT: Record<KitSlot, string> = { hair: "Hair", face: "Mask", back: "Weapon", skin: "Operator skin", flair: "Profile frame", tone: "Skin tone" };
+    const SLOT: Record<KitSlot, string> = { hair: "Hair", face: "Mask", back: "Weapon", skin: "Operator skin", flair: "Profile frame", tone: "Skin tone", char: "Character" };
     const show = () => {
       const d = items[i];
       node.style.setProperty("--rc", RARITY_COLOUR[d.rarity]);
@@ -784,7 +784,7 @@ export class Screens {
    */
   private kitPanel(kit: StoreState["kit"], cp: number): string {
       const k: NonNullable<StoreState["kit"]> = kit ?? { had: [], worn: { ...KIT_DEFAULT }, trying: "", slot: "op" };
-      const SLOT_NAME: Record<KitSlot | "op", string> = { op: "Operator", hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames", tone: "Skin tone" };
+      const SLOT_NAME: Record<KitSlot | "op", string> = { op: "Operator", hair: "Hair", face: "Face", back: "Back", skin: "Skins", flair: "Frames", tone: "Skin tone", char: "Characters" };
       // (7 Dec 2026: the HUD's plates, ui/customize.css; the colour slots show what's worn as a dot)
       const dot = (sl: KitSlot | "op") => {
         const sw = sl === "skin" || sl === "tone" ? KIT_BY_ID[k.worn[sl]]?.swatch : undefined;
@@ -813,8 +813,13 @@ export class Screens {
             ${d.swatch ? `<i class="cz-sw" style="--a:${d.swatch[0]};--b:${d.swatch[1] ?? d.swatch[0]}"></i>` : ""}<span class="kit-rarity">${esc(t(d.rarity)).toUpperCase()}${d.rank ? ` · ${esc(t("Rank reward"))}` : d.product ? ` · ${esc(t("Store"))}` : ""}</span><span class="t">${esc(t(d.name))}</span><span class="s">${esc(t(d.blurb))}</span>
           </button>${action}</div>`;
       };
-    // (the African Warrior wears his own feathered headdress: hair and masks are ÀṢẸ's)
-    const note = op?.body === "m" && (k.slot === "hair" || k.slot === "face") ? `<p class="note">${esc(t("The African Warrior wears his own headdress: hair and masks show on ÀṢẸ."))}</p>` : "";
+    // (on the African Warrior only his Feather Crown shows: other hair and masks are ÀṢẸ's; characters wear their own)
+    const note =
+      op?.body === "m" && (k.slot === "hair" || k.slot === "face")
+        ? `<p class="note">${esc(t("On the African Warrior only his Feather Crown shows: other hair and masks show on ÀṢẸ."))}</p>`
+        : k.slot === "char"
+          ? `<p class="note">${esc(t("A character takes the African Warrior's place, with his own look and moves."))}</p>`
+          : "";
     return `${slots}${note}<div class="grid wide">${KIT.filter((d) => d.slot === k.slot).map(tile).join("")}</div>`;
   }
 
@@ -1603,7 +1608,7 @@ export class Screens {
             ? `<span style="display:flex;gap:6px"><button class="btn secondary" style="height:30px" data-act="reset-no">Cancel</button><button class="btn primary" style="height:30px" data-act="reset-yes">Reset</button></span>`
             : `<button class="btn secondary" style="height:30px" data-act="reset">Reset</button>`
         }</div>
-        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior (stylised, his own rig and moves; supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Egg sacs: “Monster eggs” by xrooshka; the Mythic pistol: “Drakefire Pistol” by Teliri; treasure chests: “Old wooden chest” by Yury Misiyuk (CC BY 4.0, Sketchfab). Everything else: LOOTLINE.</small></span></div>`;
+        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior (stylised, his own rig and moves; supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Characters (CC BY 4.0, Sketchfab): “Futuristic soldier (lowpoly)” and “Viking (lowpoly)” by SlagPerch 3D. Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Egg sacs: “Monster eggs” by xrooshka; the Mythic pistol: “Drakefire Pistol” by Teliri; treasure chests: “Old wooden chest” by Yury Misiyuk (CC BY 4.0, Sketchfab). Everything else: LOOTLINE.</small></span></div>`;
     }
     this.sheet("settings", "Settings", body, { tabs, side: "wide", back: from === "pause" ? "pause-menu" : "back" });
   }

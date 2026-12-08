@@ -32,8 +32,9 @@
 import { divisionIndex } from "../content/validate";
 import { rankOf, TIERS } from "../rank/ladder";
 
-export type KitSlot = "hair" | "face" | "back" | "skin" | "flair" | "tone";
-export const KIT_SLOTS: readonly KitSlot[] = ["hair", "face", "back", "skin", "flair", "tone"];
+export type KitSlot = "hair" | "face" | "back" | "skin" | "flair" | "tone" | "char";
+// (8 Dec 2026: "char", last so older saves and wires still read: who wears the kit in the African Warrior's place)
+export const KIT_SLOTS: readonly KitSlot[] = ["hair", "face", "back", "skin", "flair", "tone", "char"];
 /** CODM's rarities, by colour: what the reward screen and the store tiles wear. */
 export type Rarity = "common" | "rare" | "epic" | "legendary" | "mythic";
 export const RARITY_COLOUR: Record<Rarity, string> = { common: "#9aa3ad", rare: "#3d9bff", epic: "#b25cff", legendary: "#ffb22e", mythic: "#ff3d3d" };
@@ -117,17 +118,21 @@ export const KIT: readonly KitItem[] = [
   { id: "neon", slot: "skin", name: "Afrofuture Neon", blurb: "Black cloth, neon-cyan trims: the future, from here.", rarity: "legendary", rank: "grandmaster-1", swatch: ["#141420", "#22e6c8"] },
   // 8 Dec 2026 (the owner: the Warrior goes bald, his headdress is bought): his own, as he was sent
   { id: "feathers", slot: "hair", name: "Feather Crown", blurb: "The African Warrior's beaded headband and crown of feathers.", rarity: "legendary", cp: 3000 },
+  // 8 Dec 2026: characters (light, on their own rigs and moves: op.ts CHARS), bought with CP, worn in the Warrior's place
+  { id: "warrior", slot: "char", name: "African Warrior", blurb: "Everyone's operator: his own rig and moves.", rarity: "common" },
+  { id: "soldier", slot: "char", name: "Future Soldier", blurb: "Armoured, helmeted, ready. \"Futuristic soldier (lowpoly)\" by SlagPerch 3D (CC BY 4.0).", rarity: "epic", cp: 4000 },
+  { id: "viking", slot: "char", name: "Viking", blurb: "Iron helm, mail and fur from the north. \"Viking (lowpoly)\" by SlagPerch 3D (CC BY 4.0).", rarity: "epic", cp: 4000 },
 ];
 
 export const KIT_BY_ID: Record<string, KitItem> = Object.fromEntries(KIT.map((k) => [k.id, k]));
-export const KIT_DEFAULT: Record<KitSlot, string> = { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain", tone: "natural" };
+export const KIT_DEFAULT: Record<KitSlot, string> = { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain", tone: "natural", char: "warrior" };
 /** The plain kit on the wire (every slot its default). */
 export const WIRE_DEFAULT = ".".repeat(KIT_SLOTS.length - 1);
 const NONE: ReadonlySet<string> = new Set();
 
 export type Worn = Record<KitSlot, string>;
 
-/** "hair.face.back.skin.flair.tone" (the wire's `fg`); defaults come out empty, so the plain kit is ".....". */
+/** "hair.face.back.skin.flair.tone.char" (the wire's `fg`); defaults come out empty, so the plain kit is "......". */
 export function wornToWire(w: Worn): string {
   return KIT_SLOTS.map((s) => (w[s] === KIT_DEFAULT[s] ? "" : w[s])).join(".");
 }

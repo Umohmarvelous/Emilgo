@@ -241,6 +241,8 @@ export interface NativeSpec {
   ground: string[];
   /** the file's clip for each part (a missing one: the game's pose instead) */
   clips: Partial<Record<"Idle" | "Walking" | "Running" | "Run_03" | "Dead" | "Arise", string>>;
+  /** false: its own texture as painted (no skin tones, no colourway dye: a bought character, CHARS) */
+  paint?: boolean;
 }
 const mx = (n: string[]) => n.map((x) => `mixamorig${x}`);
 export const WARRIOR_SPEC: NativeSpec = {
@@ -366,6 +368,52 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[], spec: Na
     yawOf[n] = k ? sum / k : 0;
   }
   return { spec, scene, clips, triangles, levels, bare, trisAt, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
+}
+
+/**
+ * 8 Dec 2026: the characters bought in the store (shop/kit.ts slot "char"; tools/operator/chars.ts), worn in the
+ * African Warrior's place on their own Mixamo rigs and clips, painted as they come. Each file is fetched the first
+ * time one is shown (0.7–1 MB).
+ */
+export const CHAR_SPEC: NativeSpec = {
+  ...WARRIOR_SPEC,
+  clips: { Idle: "Idle", Walking: "Walk", Running: "Run", Run_03: "Run" },
+  paint: false,
+};
+const CHAR_URLS: Record<string, () => Promise<{ default: string }>> = {
+  soldier: () => import("./op/char_soldier.glb?url"),
+  viking: () => import("./op/char_viking.glb?url"),
+};
+const chars = new Map<string, NativeOpTemplate>();
+const charLoading = new Map<string, Promise<NativeOpTemplate | null>>();
+/** Is this kit id a character with a file (CHARS)? */
+export function isChar(id: string): boolean {
+  return id in CHAR_URLS;
+}
+export function loadChar(id: string): Promise<NativeOpTemplate | null> {
+  let p = charLoading.get(id);
+  if (!p) {
+    const url = CHAR_URLS[id];
+    p = url
+      ? Promise.all([import("three/examples/jsm/libs/meshopt_decoder.module.js"), url()])
+          .then(([{ MeshoptDecoder }, u]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(u.default))
+          .then((gltf) => {
+            const t = buildNativeTemplate(gltf.scene, gltf.animations, CHAR_SPEC);
+            chars.set(id, t);
+            return t;
+          })
+          .catch((e) => {
+            console.warn("character", id, e);
+            charLoading.delete(id);
+            return null;
+          })
+      : Promise.resolve(null);
+    charLoading.set(id, p);
+  }
+  return p;
+}
+export function charTemplate(id: string): NativeOpTemplate | null {
+  return chars.get(id) ?? null;
 }
 
 let mannequin: NativeOpTemplate | null = null;
