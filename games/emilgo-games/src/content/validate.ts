@@ -47,6 +47,7 @@ const SCHEMAS: Record<ModuleId, Record<string, Spec>> = {
   guns: { royale: ["bool"] },
   spiders: {},
   abilities: {},
+  run: {},
 };
 
 function fits(v: unknown, s: Spec): boolean {

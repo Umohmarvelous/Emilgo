@@ -3078,10 +3078,22 @@ export class Game {
     void this.ensureNaija(def.map).then((w) => {
       // Cancelled while it built.
       if (this.screens.name !== "room" || this.room || this.gm) return;
-      // 7 Dec 2026: Play Solo is the swarm: waves of spiders, bigger each time (game/modules/spiders.ts SWARM).
+      // 7 Dec 2026: Play Solo was the swarm (game/modules/spiders.ts SWARM). 8 Dec 2026 (C14, the owner: "a new
+      // gameplay only for solo matches"): the terminal run (game/modules/run.ts): from far out to the upload terminal,
+      // past the mannequins; no zone, no cars, no treasure; no pistols; reaching the terminal wins.
       const mods = def.modules as Record<string, Record<string, unknown> | undefined>;
       const shooter = !!mods.guns || (!!mods.melee && !mods.tag && !mods.blackout);
-      const solo: ModeDef = shooter ? ({ ...def, modules: { ...def.modules, guns: { ...(mods.guns ?? {}), swarm: true } } } as ModeDef) : def;
+      const solo: ModeDef = shooter
+        ? ({
+            ...def,
+            name: { en: "Terminal Run", pcm: "Terminal Run" },
+            blurb: { en: "Run to the upload terminal past the mannequins. Reach it to win.", pcm: "Run reach the upload terminal, pass all the mannequin. Reach am, you don win." },
+            time: 900,
+            respawn: { on: true, delay: 4 },
+            modules: { melee: mods.melee ?? {}, ...(mods.items ? { items: mods.items } : {}), guns: { ...(mods.guns ?? {}), run: true }, run: {} },
+            win: { kind: "first", event: "run.done" },
+          } as ModeDef)
+        : def;
       this.beginFfa(this.v3!.FfaMode.practice(this.modeHost(), w, solo, randomSeed(), this.host.player.name || "You"));
     }, () => this.matchLoadFailed());
   }

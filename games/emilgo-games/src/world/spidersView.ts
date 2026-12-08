@@ -34,6 +34,11 @@ import { AFRICA_MODELS } from "../content/africaModels";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import { SPIDERS, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
+import { Human, lodLevels, type Tier } from "./human";
+import { KITS } from "./human/gear";
+import { onOperatorsReady } from "./human/op";
+import { DEFAULT_LOOK } from "./human/wardrobe";
+import { KIT_DEFAULT } from "../shop/kit";
 
 export interface SpidersViewOpts {
   sound: Sound;
@@ -51,10 +56,33 @@ const FIX: Record<SpiderKind, { x: number; y: number; crawl: string[]; run: stri
   spider: { x: 0, y: Math.PI, crawl: ["walking fast", "walking"], run: ["running"], strike: ["turn left"] },
   runner: { x: 0, y: Math.PI, crawl: ["running"], run: ["sprinting", "running"], strike: ["attack_jaw", "attack_L"] },
   brood: { x: 0, y: 0, crawl: ["ArmatureAction"], run: ["ArmatureAction"], strike: ["subjectAction"] },
+  // (8 Dec 2026, C1: the mannequin is a whole body of its own: Human, below.)
+  mann: { x: 0, y: 0, crawl: [], run: [], strike: [] },
 };
 
 /** The model's width (m) in the world, its body's height off the ground. */
-const WIDTH: Record<SpiderKind, number> = { spider: 1.4, runner: 1.1, brood: 2.2 };
+const WIDTH: Record<SpiderKind, number> = { spider: 1.4, runner: 1.1, brood: 2.2, mann: 0.7 };
+/**
+ * 8 Dec 2026 (C1, C14): the mannequins: at most this many bodies drawn (the nearest; a pool, reused), animated within
+ * MANN_SEE m; killed, one lies MANN_LIE s and sinks away over MANN_SINK s.
+ */
+const MANN_POOL = 18;
+const MANN_SEE = 75;
+const MANN_LIE = 2.6;
+const MANN_SINK = 1.1;
+
+interface Mann {
+  human: Human;
+  /** The creature it is drawing (spider index), or −1 (free). */
+  index: number;
+  /** Killed at (the view's clock), or −1. */
+  diedAt: number;
+  yaw: number;
+  bitAt: number;
+  x: number;
+  z: number;
+  h: number;
+}
 const PUFFS = 64;
 
 interface Body {
@@ -108,6 +136,9 @@ export class SpidersView {
    */
   private eggs: InstancedMesh[] = [];
   private dead = false;
+  /** C1: the mannequins' bodies, and the view's own clock (their falls). */
+  private readonly manns: Mann[] = [];
+  private clock = 0;
 
   constructor(private readonly o: SpidersViewOpts) {
     const level = o.tier >= 2 ? 1 : 0;
@@ -256,6 +287,17 @@ export class SpidersView {
         best = b;
       }
     }
+    // (C1: the mannequins too, measured at the chest.)
+    let mb: Mann | null = null;
+    for (const q of this.manns) {
+      if (q.index < 0 || q.diedAt >= 0) continue;
+      const d = (q.x - x) ** 2 + (q.h + 1.05 - y) ** 2 * 0.25 + (q.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        mb = q;
+      }
+    }
+    if (mb) return { root: mb.human.mesh, index: mb.index };
     return best ? { root: best.root, index: best.index } : null;
   }
 
@@ -279,13 +321,31 @@ export class SpidersView {
         const s = sm.list[e.s];
         const b = this.bodies.get(e.s);
         if (b) b.bitAt = m.elapsed;
-        if (s) {
+        const mb = this.manns.find((q) => q.index === e.s && q.diedAt < 0);
+        if (mb) {
+          mb.bitAt = this.clock;
+          mb.human.act("claw");
+        }
+        if (s?.kind === "mann") {
+          spiderAt(s, m.elapsed, _p);
+          this.o.sound.spiderBite(this.near(cam, _p.x, _p.z) * 0.6);
+        } else if (s) {
           spiderAt(s, m.elapsed, _p);
           this.o.sound.spiderBite(this.near(cam, _p.x, _p.z));
         }
       } else if (e.type === "spdie") {
         const s = sm.list[e.s];
         if (!s) continue;
+        if (s.kind === "mann") {
+          // C14 (the owner: "they will fall to the ground and dissapear after some seconds"): it falls where it stood.
+          const mb = this.manns.find((q) => q.index === e.s && q.diedAt < 0);
+          if (mb && e.by) {
+            mb.diedAt = this.clock;
+            const by = m.get(e.by);
+            mb.human.kill(by ? Math.atan2(mb.x - by.x, mb.z - by.z) : mb.yaw + Math.PI, "crumple");
+          } else if (mb) this.freeMann(mb);
+          continue;
+        }
         spiderAt(s, m.elapsed, _p);
         const h = m.world.space.floorAt(_p.x, _p.z, m.contestants[s.tg]?.h ?? 0).h;
         if (e.by) {
@@ -340,6 +400,90 @@ export class SpidersView {
     if (b.run) b.run.setEffectiveWeight(0);
   }
 
+  /** C1: a free mannequin body (made the first time: the owner's mannequin, as other players are in the lobby). */
+  private takeMann(): Mann | null {
+    let q = this.manns.find((x) => x.index < 0);
+    if (q) return q;
+    if (this.manns.length >= MANN_POOL) return null;
+    const tier = Math.max(0, Math.min(2, this.o.tier - 1)) as Tier;
+    const human = new Human({ ...DEFAULT_LOOK }, tier, { seed: 21 + this.manns.length * 1.7, lit: "lambert" });
+    human.setGear(KITS[0], 0);
+    human.setKit(KIT_DEFAULT, true);
+    onOperatorsReady(() => human.upgradeToOp());
+    human.castShadows(false);
+    human.mesh.visible = false;
+    this.group.add(human.mesh);
+    q = { human, index: -1, diedAt: -1, yaw: 0, bitAt: -1, x: 0, z: 0, h: 0 };
+    this.manns.push(q);
+    return q;
+  }
+
+  private freeMann(q: Mann): void {
+    q.index = -1;
+    q.diedAt = -1;
+    q.human.revive();
+    q.human.mesh.visible = false;
+  }
+
+  /** C1, C14: the mannequins: the nearest live ones get a body, running at you, a blow as they reach you. */
+  private drawManns(dt: number, m: Match, sm: SpidersModule, camera: Camera): void {
+    this.clock += dt;
+    const t = m.elapsed;
+    const cam = camera.position;
+    const [, mid, far] = lodLevels(Math.max(0, Math.min(2, this.o.tier - 1)) as Tier);
+    // The fallen: lie, sink, gone.
+    for (const q of this.manns) {
+      if (q.index < 0 || q.diedAt < 0) continue;
+      const age = this.clock - q.diedAt;
+      if (age >= MANN_LIE + MANN_SINK) {
+        this.freeMann(q);
+        continue;
+      }
+      const sink = Math.max(0, age - MANN_LIE) / MANN_SINK;
+      q.human.mesh.position.set(q.x, q.h - sink * sink * 1.2, q.z);
+      q.human.update(dt, 0);
+    }
+    // The live ones, nearest first.
+    const want: { s: (typeof sm.live)[number]; d: number }[] = [];
+    for (const s of sm.live) {
+      if (s.kind !== "mann") continue;
+      spiderAt(s, t, _p);
+      const d = Math.hypot(_p.x - cam.x, _p.z - cam.z);
+      if (d <= MANN_SEE) want.push({ s, d });
+    }
+    want.sort((a, b) => a.d - b.d);
+    const keep = new Set(want.slice(0, MANN_POOL).map((w) => w.s.index));
+    for (const q of this.manns) if (q.index >= 0 && q.diedAt < 0 && !keep.has(q.index)) this.freeMann(q);
+    for (const { s, d } of want.slice(0, MANN_POOL)) {
+      let q = this.manns.find((x) => x.index === s.index && x.diedAt < 0);
+      if (!q) {
+        q = this.takeMann() ?? undefined;
+        if (!q) continue;
+        q.index = s.index;
+        q.yaw = 0;
+      }
+      spiderAt(s, t, _p);
+      const c = m.contestants[s.tg];
+      const h = m.world.space.floorAt(_p.x, _p.z, (c?.h ?? 0) + 2).h;
+      const dx = s.x1 - s.x0;
+      const dz = s.z1 - s.z0;
+      const moving = Math.hypot(dx, dz) > 0.05 && t < s.t1;
+      const face = moving ? Math.atan2(dx, dz) : c ? Math.atan2(c.x - _p.x, c.z - _p.z) : q.yaw;
+      let dy = face - q.yaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      q.yaw += dy * Math.min(1, dt * 10);
+      q.x = _p.x;
+      q.z = _p.z;
+      q.h = h;
+      const hm = q.human.mesh;
+      hm.visible = true;
+      hm.position.set(_p.x, h, _p.z);
+      hm.rotation.y = q.yaw;
+      q.human.setDetail(d < 16 ? mid : far);
+      q.human.update(dt, moving ? s.speed : 0);
+    }
+  }
+
   update(dt: number, m: Match, camera: Camera): void {
     const sm = this.mod(m);
     this.drawSacs(dt, sm);
@@ -348,7 +492,9 @@ export class SpidersView {
     let nb = 0;
     const seen = new Set<number>();
     if (sm) {
+      this.drawManns(dt, m, sm, camera);
       for (const s of sm.live) {
+        if (s.kind === "mann") continue;
         seen.add(s.index);
         const b = this.body(s.index, s.kind);
         spiderAt(s, t, _p);
@@ -448,6 +594,11 @@ export class SpidersView {
     for (const im of this.eggs) im.removeFromParent();
     for (const b of this.bodies.values()) b.mixer?.stopAllAction();
     this.bodies.clear();
+    for (const q of this.manns) {
+      this.group.remove(q.human.mesh);
+      q.human.dispose();
+    }
+    this.manns.length = 0;
     this.beetles.geometry.dispose();
     (this.beetles.material as MeshLambertMaterial).dispose();
     this.puffs.geometry.dispose();

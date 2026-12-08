@@ -26,9 +26,10 @@ import { AbilitiesModule } from "./abilities";
 import { TreasureModule } from "./treasure";
 import { ZoneModule } from "./zone";
 import { EdgeModule } from "./edge";
+import { RunModule } from "./run";
 
 /** Phase 3: the zone, items and Airfall. Phase 4: melee, flags, drop zones, the rally point. Phase 5: vehicles. */
-export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "spiders", "edge", "abilities"]);
+export const MATCH_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>(["treasure", "zone", "items", "airfall", "melee", "flags", "dropzones", "capture", "vehicles", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "spiders", "edge", "abilities", "run"]);
 
 /**
  * The modules for a mode's settings, in the order they step: vehicles first
@@ -61,7 +62,8 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
     // (7 Dec 2026: `guns.swarm` turns on the swarm's waves: Play Solo, or a private room's choice.)
     // (B18: a private room may turn them off: `guns.spiders` false.)
     const go = mods.guns as { swarm?: unknown; spiders?: unknown } | undefined;
-    if (FEATURES.spiders && go?.spiders !== false) out.push(new SpidersModule({ swarm: go?.swarm === true }));
+    // (8 Dec 2026, C14: the terminal run brings the mannequins: `run` (modules/run.ts).)
+    if ((FEATURES.spiders && go?.spiders !== false) || mods.run) out.push(new SpidersModule({ swarm: go?.swarm === true, run: !!mods.run }));
     // 1 Dec 2026: and the mythic abilities, every operator's alike (modules/abilities.ts).
     out.push(new AbilitiesModule());
   }
@@ -79,5 +81,7 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
   if (mods.blackout) out.push(new BlackoutModule(mods.blackout));
   if (mods.economy) out.push(new EconomyModule(mods.economy));
   if (mods.rooms) out.push(new RoomsModule(mods.rooms));
+  // 8 Dec 2026 (C14): Play Solo's terminal run (after the guns, which it lays guns with, and the spiders it sends).
+  if (mods.run) out.push(new RunModule());
   return out;
 }

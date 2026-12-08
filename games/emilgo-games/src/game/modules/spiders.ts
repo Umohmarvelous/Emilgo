@@ -27,8 +27,10 @@ import type { GunsModule } from "./guns";
 import type { ItemsModule } from "./items";
 import type { TreasureModule } from "./treasure";
 
-export type SpiderKind = "spider" | "runner" | "brood";
-export const SPIDER_KINDS: readonly SpiderKind[] = ["spider", "runner", "brood"];
+// 8 Dec 2026 (C1, C14): "mann", the owner's mannequin, the terminal run's creatures (Play Solo): man-high, running
+// upright at you, a blow when it reaches you. (Last, so the older kinds keep their numbers on the wire.)
+export type SpiderKind = "spider" | "runner" | "brood" | "mann";
+export const SPIDER_KINDS: readonly SpiderKind[] = ["spider", "runner", "brood", "mann"];
 
 export const SPIDERS = {
   /** Nests: this share of the boxes (or stash spots), at most `most`. */
@@ -60,6 +62,7 @@ export const SPIDERS = {
     spider: { hp: 45, speed: [3.4, 5.6], y: 0.3, r: 0.42, bite: 7 },
     runner: { hp: 25, speed: [6.2, 7.6], y: 0.18, r: 0.32, bite: 5 },
     brood: { hp: 120, speed: [2.2, 3.0], y: 0.45, r: 0.7, bite: 13 },
+    mann: { hp: 70, speed: [3.3, 4.5], y: 1.05, r: 0.6, bite: 9 },
   } as const,
   bite: { r: 1.35, every: 0.9 },
   /** Unhurt this long: it lays another beside it. */
@@ -153,6 +156,10 @@ const REPEL = DOME.r + 4;
  * every time: wave n is `base + per·n` of them (to `top`), `first` s in, then `every` s apart, or `rest` s after the
  * last one's cleared. Clearing a wave: FRENZY (double fire rate, `frenzy` s), rounds and a plate dropped at your feet.
  */
+/** 8 Dec 2026 (C14): the terminal run: most mannequins out at once; how far they follow you. */
+const RUN_MOST = 26;
+const RUN_LEASH = 90;
+
 export const SWARM = { first: 12, every: 26, rest: 5, base: 3, per: 2, top: 16, most: 44, perTarget: 18, frenzy: 8, spread: 14 } as const;
 
 export class SpidersModule implements RuleModule {
@@ -166,10 +173,18 @@ export class SpidersModule implements RuleModule {
   private readonly mostNow: number;
   private readonly perNow: number;
 
-  constructor(opts: { swarm?: boolean } = {}) {
-    this.swarm = !!opts.swarm;
-    this.mostNow = this.swarm ? SWARM.most : SPIDERS.most;
-    this.perNow = this.swarm ? SWARM.perTarget : SPIDERS.perTarget;
+  /**
+   * 8 Dec 2026 (C14): the terminal run (modules/run.ts) brings them: mannequins only, where it says; no nests, no
+   * idle punishment, no breeding; killed, they leave nothing (they fall, and the view lets them lie a moment).
+   */
+  readonly run: boolean;
+
+  constructor(opts: { swarm?: boolean; run?: boolean } = {}) {
+    this.run = !!opts.run;
+    this.swarm = !!opts.swarm && !this.run;
+    this.mostNow = this.run ? RUN_MOST : this.swarm ? SWARM.most : SPIDERS.most;
+    this.perNow = this.run ? RUN_MOST : this.swarm ? SWARM.perTarget : SPIDERS.perTarget;
+    if (this.run) this.nestsMade = true;
   }
   readonly list: Spider[] = [];
   readonly live: Spider[] = [];
@@ -263,6 +278,27 @@ export class SpidersModule implements RuleModule {
   }
   private nestsMade = false;
 
+  /** 8 Dec 2026 (C14): the terminal run: n mannequins round (x, z) (within `spread` m) after c, their pace × `fast`. */
+  spawnMann(m: Match, c: Contestant, x: number, z: number, n: number, spread: number, fast = 1): number {
+    let made = 0;
+    for (let k = 0; k < n; k++) {
+      if (this.live.length >= this.mostNow) break;
+      for (let tries = 0; tries < 8; tries++) {
+        const a = this.rng.next() * Math.PI * 2;
+        const r = spread * (0.35 + this.rng.next() * 0.65);
+        const sx = x + Math.cos(a) * r;
+        const sz = z + Math.sin(a) * r;
+        const f = m.world.space.floorAt(sx, sz, c.h + 4);
+        if (f.deep || f.water > 0.4 || Math.abs(f.h - c.h) > 12) continue;
+        if (m.world.space.near(sx, sz, 0.8).length) continue;
+        this.spawn(m, "mann", c, sx, sz, fast);
+        made++;
+        break;
+      }
+    }
+    return made;
+  }
+
   private guns(m: Match): GunsModule | null {
     return m.module<GunsModule>("guns");
   }
@@ -289,7 +325,7 @@ export class SpidersModule implements RuleModule {
         this.idleNext[i] = Infinity;
       }
       this.lastYaw[i] = a?.yaw ?? 0;
-      if (t - this.activeAt[i] >= SPIDERS.idle && t >= (this.idleNext[i] === Infinity ? 0 : this.idleNext[i])) {
+      if (!this.run && t - this.activeAt[i] >= SPIDERS.idle && t >= (this.idleNext[i] === Infinity ? 0 : this.idleNext[i])) {
         this.idleNext[i] = t + SPIDERS.idleAgain;
         this.crawl(m, c, c.x, c.z, 2 + Math.floor(this.rng.next() * 2), 9);
       }
@@ -332,7 +368,7 @@ export class SpidersModule implements RuleModule {
       const c = m.contestants[s.tg];
       spiderAt(s, t, _p);
       const d = Math.hypot(c.x - _p.x, c.z - _p.z);
-      if (c.status !== "alive" || m.seated(c) || d > SPIDERS.leash) {
+      if (c.status !== "alive" || m.seated(c) || d > (this.run ? RUN_LEASH : SPIDERS.leash)) {
         this.end(m, s, null);
         continue;
       }
@@ -355,7 +391,7 @@ export class SpidersModule implements RuleModule {
         if (c.status !== "alive") continue;
       }
       if (t >= s.t1) this.leg(m, s, c);
-      if (t - s.hurtAt >= SPIDERS.breed && this.live.length < this.mostNow && this.onTarget(s.tg) < this.perNow) {
+      if (!this.run && t - s.hurtAt >= SPIDERS.breed && this.live.length < this.mostNow && this.onTarget(s.tg) < this.perNow) {
         s.hurtAt = t;
         this.spawn(m, s.kind === "brood" ? "runner" : s.kind, c, _p.x + (this.rng.next() - 0.5) * 1.6, _p.z + (this.rng.next() - 0.5) * 1.6);
       }
@@ -381,9 +417,9 @@ export class SpidersModule implements RuleModule {
     }
   }
 
-  private spawn(m: Match, kind: SpiderKind, c: Contestant, x: number, z: number): void {
+  private spawn(m: Match, kind: SpiderKind, c: Contestant, x: number, z: number, fast = 1): void {
     const K = SPIDERS.kind[kind];
-    const speed = r2(K.speed[0] + this.rng.next() * (K.speed[1] - K.speed[0]));
+    const speed = r2((K.speed[0] + this.rng.next() * (K.speed[1] - K.speed[0])) * fast);
     const t = r3(m.elapsed);
     const s = this.add(this.list.length, kind, c.index, r2(x), r2(z), t, speed);
     m.emit({ type: "sp", s: s.index, sk: SPIDER_KINDS.indexOf(kind), tg: c.id, x: s.x0, z: s.z0, at: t, v: speed });
@@ -485,6 +521,8 @@ export class SpidersModule implements RuleModule {
     if (s.hp > 0) return;
     spiderAt(s, m.elapsed, _p);
     this.end(m, s, by);
+    // 8 Dec 2026 (C14, the owner: "they will not bring no reward in form of any items"): the run's mannequins leave nothing.
+    if (this.run) return;
     const h = m.world.space.floorAt(_p.x, _p.z, m.contestants[s.tg].h + 1).h;
     for (let k = 0; k < (s.kind === "brood" ? 2 : 1); k++) this.loot(m, _p.x + k * 0.8, _p.z, h);
   }

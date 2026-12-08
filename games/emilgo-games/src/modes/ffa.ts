@@ -73,6 +73,7 @@ import { MatchScene } from "../world/matchScene";
 import { GadgetView } from "../world/gadgets";
 import { ModesView } from "../world/modesView";
 import { TreasureView } from "../world/treasure";
+import { RunView } from "../world/runView";
 import { GrowthView } from "../world/growth";
 import { PEAK_S, POWER_CSS, PowerView, RISE_SECONDS, SLOW_S } from "../world/power";
 import { PICK_SWING_S } from "../world/pickupFx";
@@ -183,6 +184,8 @@ export class FfaMode implements GameMode {
   private readonly modes6: ModesView;
   /** Treasure Hunt's boxes, relics and machine (that mode only). */
   private readonly treasure: TreasureView | null;
+  /** 8 Dec 2026 (C14): Play Solo's terminal run (world/runView.ts). */
+  private readonly runView: RunView | null;
   /** v5: grown bodies' fiercer look; the Map Print (whether it opened the full map). */
   private readonly growth: GrowthView;
   /** v6 max (3.2): the boosters' transformation, and camouflage. */
@@ -397,6 +400,8 @@ export class FfaMode implements GameMode {
     this.modes6 = new ModesView({ crowd: h.crowd, hud: h.hud, sound: h.sound, me: me.index });
     h.scene.add(this.modes6.group);
     this.treasure = m.module("treasure") ? new TreasureView({ hud: h.hud, sound: h.sound, me: me.index, layer: h.ui, tier: h.spec.tier }) : null;
+    this.runView = m.module("run") ? new RunView({ me: me.index, tier: h.spec.tier, layer: h.ui, juice: this.juice, sound: h.sound, haptic: (k) => h.haptic(k) }) : null;
+    if (this.runView) h.scene.add(this.runView.group);
     this.growth = new GrowthView(h.crowd);
     this.power = new PowerView(h.crowd, this.ms.pickFx, h.spec.tier);
     h.scene.add(this.power.group);
@@ -766,6 +771,7 @@ export class FfaMode implements GameMode {
     this.power.events(events, m, cam);
     this.modes6.events(events, m);
     this.treasure?.events(events, m, cam);
+    this.runView?.events(events, m, cam);
     this.killCam?.note(events, m);
     if (!this.killCam?.active) this.gunsView?.events(events, m, cam);
     this.spiders?.events(events, m, cam);
@@ -1440,7 +1446,7 @@ export class FfaMode implements GameMode {
     const { inSmoke } = this.gadgets.update(dt, m, cam, this.marks);
     const extra = {
       target: car.target && (!near || car.target.d < near.d) ? car.target : near,
-      objective: m.phase === "play" ? this.treasure?.objectiveLine(m) || this.view.objectiveLine(m, this.src.measures) || this.modes6.objectiveLine(m) : "",
+      objective: m.phase === "play" ? this.runView?.objectiveLine(m) || this.treasure?.objectiveLine(m) || this.view.objectiveLine(m, this.src.measures) || this.modes6.objectiveLine(m) : "",
       car: car.panel,
       smoke: inSmoke,
     };
@@ -1457,7 +1463,8 @@ export class FfaMode implements GameMode {
     this.power.update(dt, m, cam, me.index, h.rig.firstPerson);
     this.water.update(dt, m, cam, me.index);
     this.printFrame(m, me);
-    const goal = trPin ?? flagGoal ?? this.modes6.update(dt, m, this.marks).pin;
+    const runPin = this.runView?.update(dt, m, h.camera, this.marks).pin ?? null;
+    const goal = runPin ?? trPin ?? flagGoal ?? this.modes6.update(dt, m, this.marks).pin;
     // The Harmattan: the siren, then the dust; footprints gone; headlights on (or in a power cut).
     const hm = m.module<HarmattanModule>("harmattan");
     if (hm) {
@@ -2260,6 +2267,10 @@ export class FfaMode implements GameMode {
     if (this.treasure) {
       h.scene.remove(this.treasure.group);
       this.treasure.dispose();
+    }
+    if (this.runView) {
+      h.scene.remove(this.runView.group);
+      this.runView.dispose();
     }
     h.sound.voice.hush();
     h.scene.remove(this.growth.group);

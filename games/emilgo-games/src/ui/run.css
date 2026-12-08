@@ -1,0 +1,19 @@
+/* 8 Dec 2026 (C14): the terminal run's HUD (world/runView.ts). */
+.run-rounds {
+  position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  display: grid; gap: 4px; min-width: 168px; padding: 6px 12px 8px;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  background: linear-gradient(180deg, rgba(14, 15, 11, 0.82), rgba(14, 15, 11, 0.66));
+  border-top: 2px solid var(--rc, #f5a623);
+  font: 700 11px var(--head, system-ui); letter-spacing: 0.08em; text-transform: uppercase; color: #fff; text-align: center;
+}
+.run-rounds b { text-shadow: 0 0 10px var(--rc, #f5a623); }
+.run-rounds .run-bar { display: block; height: 3px; background: rgba(255, 255, 255, 0.14); }
+.run-rounds .run-bar i { display: block; height: 100%; background: var(--rc, #f5a623); box-shadow: 0 0 8px var(--rc, #f5a623); }
+.run-heat {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(200, 20, 10, 0.55) 100%);
+}
+@media (orientation: portrait) {
+  .run-rounds { bottom: 200px; }
+}

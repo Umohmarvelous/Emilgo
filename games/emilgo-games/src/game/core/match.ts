@@ -876,7 +876,15 @@ export class Match {
         best = [x, z];
       }
     }
-    const [x, z] = best ?? [c.x, c.z];
+    let [x, z] = best ?? [c.x, c.z];
+    // 8 Dec 2026 (C14): a module may name the spot (the terminal run: its last checkpoint).
+    for (const mod of this.modules) {
+      const s = mod.respawnSpot?.(this, c);
+      if (s) {
+        [x, z] = [s.x, s.z];
+        break;
+      }
+    }
     // Fresh movement, but the input counters carry on (a repeat must not jump or swing).
     this.inBrace[c.index] = false;
     const keep = { bst: this.base[c.index], grip: c.grip, inJump: c.inJump, inAttack: c.inAttack, inGrab: c.inGrab };

@@ -196,7 +196,7 @@ export type MatchEvent =
   | { type: "bank"; id: string; ball: number; basket: number }
   // ── Guns (v4 Phase 2, guns.ts) ──
   /** A shot: the gun (GUN_KINDS index), where its first pellet ended, what it hit (HIT_KINDS index), the rounds left. */
-  | { type: "fire"; id: string; g: number; x: number; y: number; z: number; hit: number; mag: number }
+  | { type: "fire"; id: string; g: number; x: number; y: number; z: number; hit: number; mag: number; mod?: number }
   /** Damage on a body: health and armour now, a head shot, how much. */
   | { type: "dmg"; tg: string; by: string | null; hp: number; ar: number; head: boolean; amt: number }
   /** Out by a gun, a blow or a blast: who did it. */
@@ -223,7 +223,12 @@ export type MatchEvent =
   /** v10 (row 16): nest n's egg sac: up (on 1: someone near a treasure), sunk away (0: nobody near), burst (2: shot). */
   | { type: "spnest"; n: number; on: number; by: string | null }
   /** 7 Dec 2026: the swarm (Play Solo): wave `wave` on `id` begins (`on` 0, `n` spiders) or is cleared (`on` 1). */
-  | { type: "swarm"; id: string; wave: number; n: number; on: number };
+  | { type: "swarm"; id: string; wave: number; n: number; on: number }
+  /**
+   * 8 Dec 2026 (C14): the terminal run (Play Solo): `k` gate (gate `n` woke, `v` mannequins), orb (orb `n` taken: rounds
+   * `v`), check (checkpoint gate `n`), done (reached the terminal: `v` seconds).
+   */
+  | { type: "run"; id: string; k: "gate" | "orb" | "check" | "done"; n: number; v: number };
 
 /** Why someone went down: melee's reasons, then a car's (pulled out, thrown by a blast, out at speed). */
 export type DownWhy = "daze" | "trip" | "tackle" | "throw" | "ringout" | "hijack" | "blast" | "tumble";
@@ -251,6 +256,8 @@ export interface RuleModule {
    * zone has shut and nobody's left. Nobody comes back while it holds.
    */
   overtime?(m: Match): boolean;
+  /** 8 Dec 2026 (C14): where c comes back (the terminal run's last checkpoint), or null: the core's choice. */
+  respawnSpot?(m: Match, c: Contestant): { x: number; z: number } | null;
   /** The mode's own measure for body i (seconds held, deliveries …): places and XP. */
   objective?(m: Match, i: number): number;
   /**

@@ -24,11 +24,13 @@ export const MODULE_IDS = [
   "spiders",
   // 1 Dec 2026: the mythic abilities ride with the guns too (never named by a mode).
   "abilities",
+  // 8 Dec 2026 (C14): Play Solo's run to the upload terminal (never named by a mode: Play Solo makes it).
+  "run",
 ] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 
 /** The modules this build can play. Grows phase by phase (SPEC-V3 §13). */
-export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "spiders", "abilities"]);
+export const BUILT: ReadonlySet<ModuleId> = new Set<ModuleId>(["zone", "items", "airfall", "vehicles", "melee", "flags", "dropzones", "capture", "gadgets", "tag", "blackout", "economy", "rooms", "harmattan", "traffic", "zips", "guns", "treasure", "spiders", "abilities", "run"]);
 
 export type Family = "ffa";
 export type Text = { en: string; pcm?: string };

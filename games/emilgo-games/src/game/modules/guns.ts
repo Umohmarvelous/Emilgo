@@ -83,8 +83,14 @@ export class GunsModule implements RuleModule {
   readonly id = "guns" as const;
   /** Royale (Naija Max): the last squad with anyone standing wins (no comebacks). */
   readonly royale: boolean;
+  /**
+   * 8 Dec 2026 (C14, the owner: "there's not handgun in this match, players can pick and drop any gun"): the terminal
+   * run: no pistols anywhere; you start with a rifle and carry two primaries (a third swaps for the one in hand).
+   */
+  readonly run: boolean;
   constructor(params: Record<string, unknown> = {}) {
     this.royale = params.royale === true;
+    this.run = params.run === true;
   }
   hp: number[] = [];
   armour: number[] = [];
@@ -137,6 +143,7 @@ export class GunsModule implements RuleModule {
       this.mag.push([ps.mag, -1]);
       this.res.push([GUNS.kinds.pistol.reserve, 0]);
       this.slot.push(0);
+      if (this.run) this.runLoadout(i);
       this.reloadAt.push(-1);
       this.nextAt.push(0);
       this.trigWas.push(false);
@@ -150,6 +157,16 @@ export class GunsModule implements RuleModule {
       this.hist.push(new Float32Array(GUNS.histTicks * 4));
     }
     this.scatter(m);
+  }
+
+  /** 8 Dec 2026 (C14): the terminal run's start: a rifle (Uncommon) in hand, the other slot empty, no pistol. */
+  private runLoadout(i: number): void {
+    const g = GUN_KINDS.indexOf("rifle");
+    this.gun[i] = [-1, g];
+    this.rarity[i] = [0, 1];
+    this.mag[i] = [-1, gunStats("rifle", 1).mag];
+    this.res[i] = [0, GUNS.kinds.rifle.reserve];
+    this.slot[i] = 1;
   }
 
   /** Loot and breakables, from the match's seed (the copy places the same). */
@@ -180,7 +197,8 @@ export class GunsModule implements RuleModule {
     for (let k = 0; k < count(L.guns); k++) {
       const p = place(6);
       if (!p) continue;
-      const g = rng.int(0, GUN_KINDS.length - 1);
+      // (C14: no pistols in the terminal run.)
+      const g = this.run ? rng.int(1, GUN_KINDS.length - 1) : rng.int(0, GUN_KINDS.length - 1);
       const r = this.rollRarity(rng);
       this.addPickup("gun", g, g === PISTOL ? Math.max(2, r) : r, p[0], p[1], p[2]);
     }
@@ -368,16 +386,20 @@ export class GunsModule implements RuleModule {
     const t = m.elapsed;
     const K = GUNS.kinds[kind];
     const a = m.aims[i];
+    // 8 Dec 2026 (C14): the terminal run's rounds on (1 Voodoo Stream … 5 Storm Chain: modules/run.ts ROUNDS), or 0.
+    const rk = m.effect(c, "rounds") > 0 ? Math.round(m.effectValue(c, "rounds")) : 0;
     // 7 Dec 2026: FRENZY (the swarm's wave cleared): twice the rate of fire.
-    this.nextAt[i] = t + 1 / (K.rate * (m.effect(c, "frenzy") > 0 ? 2 : 1));
-    if (K.hold > 0) this.holdAt[i] = t + 1 / K.hold;
-    this.mag[i][s]--;
+    // (C14: Voodoo Stream: a hose of rounds, never empty.)
+    const rate = rk === 1 ? Math.max(K.rate, 9) * 2.4 : K.rate * (m.effect(c, "frenzy") > 0 ? 2 : 1);
+    this.nextAt[i] = t + 1 / rate;
+    if (K.hold > 0) this.holdAt[i] = t + 1 / (rk === 1 ? rate : K.hold);
+    if (rk !== 1) this.mag[i][s]--;
     const moving = Math.hypot(c.vx, c.vz) > 0.6;
     const spread = (a.ads ? K.ads : K.hip) * (c.stance === 1 ? 0.8 : c.stance === 2 ? 0.6 : 1) + (moving ? K.move : 0) + (c.y > 0.05 ? K.move * 2 : 0) + this.bloom[i];
     this.bloom[i] = Math.min(K.most, this.bloom[i] + K.bloom);
 
     const [ox, oy, oz] = this.muzzle(m, c, _o);
-    const dmg = gunStats(kind, this.rarity[i][s]).dmg;
+    const dmg = gunStats(kind, this.rarity[i][s]).dmg * (ROUND_DMG[rk] ?? 1);
     const lag = Math.min(GUNS.rewind, c.graceBonus);
     const vel = K.velocity ?? 750;
     const dropG = K.drop ?? 9.8;
@@ -386,10 +408,13 @@ export class GunsModule implements RuleModule {
     _dealt.clear();
     let end: [number, number, number] = [ox, oy, oz];
     let first: HitKind = "none";
-    for (let p = 0; p < K.pellets; p++) {
+    // (C14: Fan Fire: five rounds at least, fanned flat across the aim.)
+    const pellets = rk === 2 ? Math.max(K.pellets, 5) : K.pellets;
+    for (let p = 0; p < pellets; p++) {
       const ang = this.shotRng.next() * Math.PI * 2;
       const rad = spread * Math.sqrt(this.shotRng.next());
-      const yaw = a.yaw + (Math.cos(ang) * rad) / Math.max(0.3, Math.cos(a.pitch));
+      const fan = rk === 2 ? (p / (pellets - 1) - 0.5) * 0.32 : 0;
+      const yaw = a.yaw + fan + (Math.cos(ang) * rad) / Math.max(0.3, Math.cos(a.pitch));
       const pitch = a.pitch + Math.sin(ang) * rad;
       const cp = Math.cos(pitch);
       let dx = -Math.sin(yaw) * cp;
@@ -418,7 +443,8 @@ export class GunsModule implements RuleModule {
       else if (hit.kind === "spider") {
         const sm = m.module<SpidersModule>("spiders");
         if (sm) sm.hurt(m, sm.list[hit.index], amount, c);
-      } else if (hit.kind === "nest") {
+      }
+      if (rk >= 3) this.roundsHit(m, c, rk, ox, oy, oz, dx, dy, dz, hit, amount, lag, K.range); else if (hit.kind === "nest") {
         const sm = m.module<SpidersModule>("spiders");
         if (sm) sm.hurtNest(m, sm.nests[hit.index], amount, c);
       }
@@ -428,7 +454,7 @@ export class GunsModule implements RuleModule {
     a.pitch = Math.max(-0.85, a.pitch - K.recoil);
     a.yaw += (this.shotRng.next() - 0.5) * (K.recoil * 0.35);
 
-    m.emit({ type: "fire", id: c.id, g: GUN_KINDS.indexOf(kind), x: end[0], y: end[1], z: end[2], hit: HIT_KINDS.indexOf(first), mag: this.mag[i][s] });
+    m.emit({ type: "fire", id: c.id, g: GUN_KINDS.indexOf(kind), x: end[0], y: end[1], z: end[2], hit: HIT_KINDS.indexOf(first), mag: this.mag[i][s], ...(rk ? { mod: rk } : {}) });
     for (const [j, d] of _dealt) {
       const tg = m.contestants[j];
       // v10 (row 3): a Glyph Shield up stops it when the shot comes from in front (the shooter within WARD.cone of
@@ -439,6 +465,56 @@ export class GunsModule implements RuleModule {
       }
       this.hurt(m, tg, d.v, c, d.head, kind);
     }
+  }
+
+  /**
+   * 8 Dec 2026 (C14): what the run's rounds do past the hit itself, to the creatures only: Piercer (3) goes on through
+   * up to three more on the line; Blaze (4) bursts where it lands, burning those round it; Storm Chain (5) leaps from
+   * the one it hit to the two nearest.
+   */
+  private roundsHit(m: Match, c: Contestant, rk: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, hit: { t: number; kind: HitKind; index: number }, amount: number, lag: number, range: number): void {
+    const sm = m.module<SpidersModule>("spiders");
+    if (!sm || amount <= 0) return;
+    const t = m.elapsed - lag;
+    const at = (st: (typeof sm.live)[number]): [number, number, number] => {
+      spiderAt(st, t, _sp);
+      const K = SPIDERS.kind[st.kind];
+      return [_sp.x, m.world.space.floorAt(_sp.x, _sp.z, oy).h + K.y, _sp.z];
+    };
+    const skip = hit.kind === "spider" ? hit.index : -1;
+    if (rk === 3) {
+      const wall = m.world.space.ray(ox, oy, oz, dx, dy, dz, range);
+      const on: { st: (typeof sm.live)[number]; t: number }[] = [];
+      for (const st of sm.live) {
+        if (st.index === skip) continue;
+        const [x, y, z] = at(st);
+        const ts = sphere(ox, oy, oz, dx, dy, dz, x, y, z, SPIDERS.kind[st.kind].r);
+        if (ts >= 0 && ts < wall) on.push({ st, t: ts });
+      }
+      on.sort((p, q) => p.t - q.t);
+      for (const o of on.slice(0, 3)) sm.hurt(m, o.st, amount * 0.85, c);
+      return;
+    }
+    if (hit.kind === "none") return;
+    let px = ox + dx * hit.t;
+    let py = oy + dy * hit.t;
+    let pz = oz + dz * hit.t;
+    if (rk === 5) {
+      if (hit.kind !== "spider") return;
+      const first = sm.list[hit.index];
+      if (!first) return;
+      [px, py, pz] = at(first);
+    }
+    const reach = rk === 4 ? 3.4 : 9;
+    const near: { st: (typeof sm.live)[number]; d: number }[] = [];
+    for (const st of sm.live) {
+      if (st.index === skip) continue;
+      const [x, y, z] = at(st);
+      const d = Math.hypot(x - px, (y - py) * 0.6, z - pz);
+      if (d <= reach) near.push({ st, d });
+    }
+    near.sort((p, q) => p.d - q.d);
+    for (const o of rk === 4 ? near : near.slice(0, 2)) sm.hurt(m, o.st, amount * (rk === 4 ? 0.6 : 0.65), c);
   }
 
   private cars(m: Match): VehiclesModule | null {
@@ -572,6 +648,11 @@ export class GunsModule implements RuleModule {
     return { t: best, kind, index, penetrated };
   }
 
+  /** 8 Dec 2026 (C14): a gun laid in the world by the terminal run (kind index, rarity), as found (full). */
+  layGun(m: Match, g: number, rarity: number, x: number, z: number, h: number): void {
+    this.drop(m, "gun", g, rarity, x, z, h);
+  }
+
   /** v9: a pickup left in the world by something else (a dead spider's loot). */
   gift(m: Match, kind: PickupKind, x: number, z: number, h: number): void {
     this.drop(m, kind, -1, 0, x, z, h);
@@ -700,6 +781,7 @@ export class GunsModule implements RuleModule {
     this.mag[i] = [gunStats("pistol", 0).mag, -1];
     this.res[i] = [GUNS.kinds.pistol.reserve, 0];
     this.slot[i] = 0;
+    if (this.run) this.runLoadout(i);
     this.reloadAt[i] = -1;
     this.bloom[i] = 0;
     this.lastBy[i] = -1;
@@ -783,7 +865,8 @@ export class GunsModule implements RuleModule {
     else {
       // Any gun: a pistol is the sidearm, the rest the primary. The one it replaces drops at your feet; the new one
       // is in your hands at once (an empty magazine reloads on the trigger, as always).
-      const s = slotFor(p.gun);
+      // (C14, the run: two primaries: an empty slot first, else the one in hand is swapped.)
+      const s = this.run ? (this.gun[i][0] < 0 ? 0 : this.gun[i][1] < 0 ? 1 : this.slot[i]) : slotFor(p.gun);
       if (this.gun[i][s] >= 0) this.drop(m, "gun", this.gun[i][s], this.rarity[i][s], c.x + Math.sin(c.heading) * 0.7, c.z + Math.cos(c.heading) * 0.7, c.h, this.mag[i][s], this.res[i][s]);
       const kind = GUN_KINDS[p.gun];
       this.gun[i][s] = p.gun;
@@ -902,6 +985,8 @@ function bucket(grid: Map<number, number[]>, x: number, z: number): number[] {
   return list;
 }
 const _dealt = new Map<number, { v: number; head: boolean }>();
+/** 8 Dec 2026 (C14): the run's rounds' damage on each hit (by `rounds` 1–5: Voodoo, Fan, Piercer, Blaze, Chain). */
+const ROUND_DMG = [1, 0.85, 0.7, 1.15, 1.3, 1];
 
 /** Ray vs ball: the entry distance, or −1. */
 function sphere(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, cx: number, cy: number, cz: number, r: number): number {
