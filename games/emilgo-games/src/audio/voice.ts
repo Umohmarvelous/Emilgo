@@ -36,7 +36,9 @@ export type LineId =
   | "zone_closing" | "zone_outside" | "zone_final" | "time_two" | "time_thirty"
   | "tre_found" | "tre_all" | "tre_upload" | "tre_enemy_upload" | "tre_lost" | "tre_mate" | "tre_exposed"
   | "flag_taken" | "flag_enemy" | "airdrop" | "print" | "serum"
-  | "you_down" | "enemy_down" | "mate_down" | "tre_carrier" | "victory" | "defeat";
+  | "you_down" | "enemy_down" | "mate_down" | "tre_carrier" | "victory" | "defeat"
+  // 8 Dec 2026 (D3): the Terminal Run (Play Solo).
+  | "run_gate" | "run_check" | "run_heat" | "run_done";
 
 /** What each line says (the recorded clip says the same). */
 export const LINES: Record<LineId, string> = {
@@ -70,6 +72,10 @@ export const LINES: Record<LineId, string> = {
   tre_carrier: "An enemy is one treasure away. Check your compass.",
   victory: "Victory.",
   defeat: "Mission failed.",
+  run_gate: "Look out.",
+  run_check: "Objective achieved.",
+  run_heat: "Hurry up.",
+  run_done: "Mission completed.",
 };
 
 /** Seconds before the same line may be said again. */
@@ -93,30 +99,22 @@ interface Said {
   urgent: boolean;
 }
 
-/** v8 (A18): American men's phone voices, best first: Apple, Microsoft, then others. */
-const US_MEN = [/^alex\b/i, /^aaron\b/i, /^evan\b/i, /^nathan\b/i, /^tom\b/i, /^fred\b/i, /\bguy\b/i, /\bchristopher\b/i, /\beric\b/i, /\bdavid\b/i, /\bmark\b/i, /\bandrew\b/i, /\bbrian\b/i, /google us english male/i];
-/** Women's names to pass over (the platforms don't say which voices are whose). */
-const WOMEN = /samantha|ava|allison|susan|nicky|karen|moira|tessa|victoria|zira|aria|jenny|michelle|serena|fiona|catherine|kathy|female|google us english$|google uk english female/i;
 
 export class Voice {
   enabled = true;
   private queue: Said[] = [];
   private speaking = false;
   private readonly last = new Map<string, number>();
-  private picked: SpeechSynthesisVoice | null = null;
   private clips: Set<string> | null = null;
   private clipsAsked = false;
   /** Each clip's bytes (fetched after the lobby shows), then its sound (decoded on first use). */
   private readonly bytes = new Map<string, Promise<ArrayBuffer | null>>();
   private readonly buffers = new Map<string, Promise<AudioBuffer | null>>();
-  private readonly synth: SpeechSynthesis | null = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
 
   constructor(
     private readonly sound: Sound,
     _music?: Music,
-  ) {
-    this.synth?.addEventListener?.("voiceschanged", () => (this.picked = null));
-  }
+  ) {}
 
   /** Say a line now or next (dropped when off, too soon again, or the queue is full). */
   say(id: LineId, urgent = false): void {
@@ -142,7 +140,6 @@ export class Voice {
   /** Stop everything (leaving a match). */
   hush(): void {
     this.queue = [];
-    this.synth?.cancel();
     this.speaking = false;
   }
 
@@ -186,7 +183,6 @@ export class Voice {
   private push(s: Said): void {
     if (s.urgent) {
       this.queue = [s];
-      this.synth?.cancel();
       this.speaking = false;
     } else {
       if (this.queue.length >= 2) return;
@@ -209,57 +205,15 @@ export class Voice {
     else this.speak(s.text, done);
   }
 
-  private speak(text: string, done: () => void): void {
-    try {
-      this.speakNow(text, done);
-    } catch {
-      // A speech engine that throws (a broken voice, a web view without one) never jams the queue.
-      done();
-    }
+  /**
+   * 8 Dec 2026 (D3, the owner: "Remove the announcer ... getting some already recorded sound"): no speech voice any
+   * more (the phone's own voice was the announcer the owner heard). A line with no recorded clip is silent; its
+   * words stay in the feed. The clips: Kenney's call-outs (tools/audio/kenney-voice.mjs → assets-site/voice/).
+   */
+  private speak(_text: string, done: () => void): void {
+    done();
   }
 
-  private speakNow(text: string, done: () => void): void {
-    const sy = this.synth;
-    if (!sy || this.sound.muted) return done();
-    const u = new SpeechSynthesisUtterance(text);
-    const v = this.voice();
-    if (v) {
-      u.voice = v;
-      u.lang = v.lang;
-    } else u.lang = "en-US";
-    // v8 (A18): an authoritative operator: measured, a touch low.
-    u.rate = 1;
-    u.pitch = 0.9;
-    u.volume = Math.min(1, this.sound.levelOf("sfx") * 1.1);
-    let over = false;
-    const end = () => {
-      if (over) return;
-      over = true;
-      clearTimeout(guard);
-      done();
-    };
-    u.onend = end;
-    u.onerror = end;
-    // Some engines never say they've finished.
-    const guard = window.setTimeout(end, 1200 + text.length * 90);
-    try {
-      sy.speak(u);
-    } catch {
-      end();
-    }
-  }
-
-  /** v8 (A18): the voice: an American man's, else any English man's, else any American, else English. */
-  private voice(): SpeechSynthesisVoice | null {
-    if (this.picked) return this.picked;
-    const all = this.synth?.getVoices() ?? [];
-    const us = all.filter((v) => /^en[-_]us/i.test(v.lang));
-    const en = all.filter((v) => /^en/i.test(v.lang));
-    let best: SpeechSynthesisVoice | undefined;
-    for (const re of US_MEN) if ((best = us.find((v) => re.test(v.name)) ?? en.find((v) => re.test(v.name)))) break;
-    this.picked = best ?? us.find((v) => !WOMEN.test(v.name)) ?? en.find((v) => !WOMEN.test(v.name)) ?? us[0] ?? en[0] ?? null;
-    return this.picked;
-  }
 
   private playClip(id: LineId): Promise<boolean> {
     const g = this.sound.graph;

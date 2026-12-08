@@ -381,7 +381,9 @@ export class SpidersView {
     model.scale.setScalar(k);
     model.traverse((o) => {
       o.frustumCulled = false;
-      (o as { castShadow?: boolean }).castShadow = this.o.tier >= 1;
+      // D16 (8 Dec 2026, the owner's iPhone: 1504 draws a frame with the swarm in view): no shadows from the spiders
+      // (each skinned part drew again into the shadow map; low to the ground, their shadow barely showed).
+      (o as { castShadow?: boolean }).castShadow = false;
       // The runner's model comes with no texture: dark chitin.
       const mat = (o as { material?: { color?: Color; map?: unknown } }).material;
       if (b.kind === "runner" && mat?.color && !mat.map) mat.color.setRGB(0.09, 0.06, 0.05);

@@ -73,7 +73,7 @@ export class Hud {
     this.info.append(this.clock, this.modeLine, this.aliveLine, this.runLine, this.pingLine);
     const row = el("div", "hbtns");
     row.append(this.pauseBtn, this.settingsBtn, this.boardBtn, this.viewBtn);
-    tl.append(this.info, row);
+    tl.append(this.info);
     this.pingLine.hidden = true;
 
     // Compass: two turns of ticks, so any heading has the strip under it.
@@ -94,7 +94,9 @@ export class Hud {
 
     const tr = el("div", "tr");
     this.map = new Minimap(this.root);
-    tr.append(this.map.root);
+    // 8 Dec 2026 (D15, the owner: "place some control icon at the corners and side of the minimap just like codm"):
+    // pause, settings, the scoreboard and the view go down the minimap's left side (hud-codm.css).
+    tr.append(row, this.map.root);
 
     this.count.setAttribute("aria-live", "assertive");
     this.root.append(this.vignette, tl, tc, tr, this.count, this.verdict, this.reticle);

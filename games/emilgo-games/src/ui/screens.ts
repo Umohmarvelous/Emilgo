@@ -34,6 +34,7 @@ import { awardTitle, awardsBody, emblem } from "./awards";
 import { KIT, KIT_BY_ID, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
 import "./customize.css";
 import "./hud.css";
+import "./hud-codm.css";
 import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";

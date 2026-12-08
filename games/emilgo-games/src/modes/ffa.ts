@@ -1751,6 +1751,12 @@ export class FfaMode implements GameMode {
     const heat = ps ? (ps.outside ? 0.35 + 0.65 * ps.exposure : ps.exposure * 0.5) : 0;
     this.fk.update({ watch, armour, armourMax: GUNS.armour.max, tag, health: alive ? health : 1, heat: alive ? heat : 0, doomed: !!ps?.doomed });
     this.fk.setKills(this.kills);
+    {
+      // D12: the corner's score lines.
+      let inN = 0;
+      for (const o of m.contestants) if (o.status === "alive") inN++;
+      this.fk.setScore(this.kills, inN, m.contestants.length);
+    }
     this.juiceFrame(m, me);
     // v7: near death (shot, or worn down by the gas): the breath, the heart, the voice, the world muffled.
     this.nearDeath(alive && g && !this.over ? g.weakness(me.index) : 0);

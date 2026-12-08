@@ -198,6 +198,7 @@ export class RunView {
       if (e.type === "run" && e.id === me.id) {
         if (e.k === "gate" && e.v > 0) {
           this.o.juice.award("gate", `${e.v} ${t("coming")}`);
+          this.o.sound.voice.say("run_gate");
           this.o.sound.cine(rm.gates[e.n]?.at >= 1 ? "final-circle" : "braam");
           this.o.haptic("heavy");
         } else if (e.k === "orb") {
@@ -207,6 +208,7 @@ export class RunView {
           this.o.haptic("select");
         } else if (e.k === "check") {
           this.o.juice.award("checkpoint", `${e.n + 1}/${rm.gates.length - 1}`);
+          this.o.sound.voice.say("run_check");
           this.o.sound.cine("ui-whoosh");
         } else if (e.k === "done") {
           const best = bestRun();
@@ -222,6 +224,7 @@ export class RunView {
           const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
           this.o.juice.award("terminal", `${fmt(time)} · ${"★".repeat(stars)}${"☆".repeat(3 - stars)}${!best || time < best ? ` · ${t("new best")}` : ` · ${t("best")} ${fmt(best)}`}`);
           this.o.sound.cine("triumph");
+          this.o.sound.voice.say("run_done", true);
         }
       } else if (e.type === "fire" && e.id === me.id && e.mod) {
         this.shot(m, e.mod, e.x, e.y, e.z, me.x, me.h + me.y + 1.45, me.z);
@@ -366,6 +369,7 @@ export class RunView {
     if (hot > 0 && !this.hotSaid) {
       this.hotSaid = true;
       this.o.juice.award("heat", t("The terminal is near"));
+      this.o.sound.voice.say("run_heat");
       this.o.sound.cine("riser");
     }
     this.beat += dt * (1.2 + hot * 2.2);

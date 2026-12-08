@@ -161,8 +161,8 @@ function hudBoxes(w: number, h: number, ins: Ins): Box[] {
     { x0: ins.l + 8, y0: ins.t + 4, x1: ins.l + 284, y1: ins.t + 120 },
     // the compass and the objective line, top centre
     { x0: w / 2 - 142, y0: ins.t + 2, x1: w / 2 + 142, y1: ins.t + 82 },
-    // the minimap with ALIVE · KILLS, top right
-    { x0: w - ins.r - 138, y0: ins.t + 8, x1: w - ins.r - 8, y1: ins.t + 166 },
+    // the minimap (D15: square, its icons down its left side; ALIVE · KILLS moved into the profile), top right
+    { x0: w - ins.r - 176, y0: ins.t + 8, x1: w - ins.r - 8, y1: ins.t + 140 },
     // the crosshair ring and its ammo count
     { x0: w / 2 - 52, y0: h / 2 - 52, x1: w / 2 + 106, y1: h / 2 + 52 },
     // the health bar
@@ -196,8 +196,8 @@ function layoutPx(
   const barY = hpTop - 6 - tile / 2;
   const barTop = barY - tile / 2 - 5 * k;
   BAR.forEach((id, i) => {
-    const end = i === 0 || i === BAR.length - 1;
-    at(id, w / 2 + (i - (BAR.length - 1) / 2) * step + (i === 0 ? -2 : i === BAR.length - 1 ? 2 : 0) * k, barY - (end ? 5 * k : 0));
+    // 8 Dec 2026 (D13): the ends are wider trapeziums now (hud-codm.css), level with the rest (not raised or turned).
+    at(id, w / 2 + (i - (BAR.length - 1) / 2) * step + (i === 0 ? -6 : i === BAR.length - 1 ? 6 : 0) * k, barY);
     out[id].s = k * BAR_K;
   });
   at("radio", w / 2 + ((BAR.length + 1) / 2) * step, barY);
@@ -218,16 +218,21 @@ function layoutPx(
   R("jump", 32, 102);
   R("fire", 112, 90);
   R("ads", 150, 161);
-  R("ult", 40, 182);
+  R("ult", portrait ? 40 : 34, portrait ? 182 : 164);
   R("reload", 210, 73);
   if (portrait) {
     R("award", 112, 236);
     R("drum", 190, 226);
     R("step", 222, 156);
   } else {
-    R("award", 175, 226);
-    R("drum", 227, 186);
-    R("step", 262, 128);
+    // 8 Dec 2026 (D15, the owner: "arrange other buttons in order on the bottom right to be placed in vertical order at
+    // the edge of the screen ... except the aim and shoot button where they are now"): up the right edge, crouch,
+    // jump, the ultimate, then the Ancestral Ward and the Drums (a little smaller); Leopard Step just inside, over
+    // FIRE (a sixth wouldn't fit under the minimap).
+    R("award", 34, 222);
+    R("drum", 34, 270);
+    R("step", 92, 222);
+    for (const id of ["award", "drum", "step"] as CtlId[]) out[id].s = k * 0.9;
   }
   // The contact moves (fist, slap, push, grab, brace: by default off) on a ring outside, left of FIRE and going up.
   const F = out.fire;

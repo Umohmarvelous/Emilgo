@@ -7,6 +7,8 @@
   border-top: 2px solid var(--rc, #f5a623);
   font: 700 11px var(--head, system-ui); letter-spacing: 0.08em; text-transform: uppercase; color: #fff; text-align: center;
 }
+/* (display: grid above would otherwise show it while hidden) */
+.run-rounds[hidden] { display: none; }
 .run-rounds b { text-shadow: 0 0 10px var(--rc, #f5a623); }
 .run-rounds .run-bar { display: block; height: 3px; background: rgba(255, 255, 255, 0.14); }
 .run-rounds .run-bar i { display: block; height: 100%; background: var(--rc, #f5a623); box-shadow: 0 0 8px var(--rc, #f5a623); }

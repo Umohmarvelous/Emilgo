@@ -61,6 +61,12 @@ export class FieldKit {
   private readonly big = el("span", "fk-pro-t");
   private readonly line = el("span", "fk-pro-l");
   private kills = -1;
+  /** D12: the score lines (kills, alive) and their bars. */
+  private readonly scK = el("b", "fk-sc-n");
+  private readonly scKBar = el("s");
+  private readonly scA = el("b", "fk-sc-n");
+  private readonly scABar = el("s");
+  private scoreKey = "";
   private readonly rig = el("div", "fk-rig");
   private readonly plates = el("div", "fk-plates");
   private readonly tag = el("div", "fk-tag");
@@ -92,7 +98,26 @@ export class FieldKit {
     for (let k = 0; k < 10; k++) this.arc.append(el("i"));
     const frame = el("div", "fk-pro-frame");
     frame.append(this.av, el("i", "fk-pro-gem"));
-    this.watch.append(frame, main, el("i", "fk-pro-scan"));
+    // 8 Dec 2026 (D12, the owner: "the profile section ... should look like the CODM style ... copy the design but not
+    // exactly, removing the YOU, rookie I and more irrelevant information"): CODM's corner. The emblem (your
+    // picture in a round badge) with the clock under it; beside it two score lines (your kills in blue, who's still
+    // in in red, each with its bar) and the zone's line under them. The name, rank and armour aren't drawn here (the
+    // armour is round the crosshair and over the health bar).
+    const emb = el("div", "fk-emb");
+    const clock = el("div", "fk-emb-t");
+    clock.append(this.big);
+    emb.append(frame, clock);
+    const sc = el("div", "fk-sc");
+    const row = (cls: string, n: HTMLElement, bar: HTMLElement) => {
+      const r = el("div", `fk-sc-row ${cls}`);
+      const b = el("i", "fk-sc-bar");
+      b.append(bar);
+      r.append(n, b);
+      return r;
+    };
+    sc.append(row("mine", this.scK, this.scKBar), row("them", this.scA, this.scABar), this.line);
+    this.watch.classList.add("codm");
+    this.watch.append(emb, sc, main, el("i", "fk-pro-scan"));
     this.rig.append(this.tag, this.plates);
     this.root.append(this.heatEl, this.hurtEl, this.flashEl, this.watch);
     for (let k = 0; k < BARS; k++) {
@@ -118,6 +143,18 @@ export class FieldKit {
     this.kills = n;
     this.killsEl.textContent = `${n}`;
     this.killsEl.classList.toggle("on", n > 0);
+  }
+
+  /** D12: your kills and who's still in (of how many), on the score lines. */
+  setScore(kills: number, alive: number, total: number): void {
+    const key = `${kills}|${alive}|${total}`;
+    if (key === this.scoreKey) return;
+    this.scoreKey = key;
+    this.scK.textContent = `${kills}`;
+    this.scA.textContent = `${alive}`;
+    const n = Math.max(1, total);
+    this.scKBar.style.transform = `scaleX(${Math.min(1, kills / Math.max(1, n - 1)).toFixed(3)})`;
+    this.scABar.style.transform = `scaleX(${Math.min(1, alive / n).toFixed(3)})`;
   }
 
   show(on: boolean): void {
