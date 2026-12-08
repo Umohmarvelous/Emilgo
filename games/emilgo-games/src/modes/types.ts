@@ -57,6 +57,8 @@ export interface ModeHost {
   /** Draw the scene through the session's film look (post, grade, or the lights). */
   draw(look: GradeLook): void;
   haptic(kind: HapticKind): void;
+  /** E8: the game's clock speed (offline only: a slow-motion moment); 1 is normal. */
+  setTimeScale?(k: number): void;
   /** You, dressed as you are. */
   myLook(): Look;
   /** Your operator's kit (shop/kit.ts), what you have of it. */

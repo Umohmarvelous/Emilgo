@@ -302,6 +302,15 @@ export class FfaMode implements GameMode {
   private readonly trail: [number, number, number][] = [];
   private trailAt = 0;
   private lastCount = -1;
+  /**
+   * E8 (8 Dec 2026 night, the owner: "make it very visually appealing and cinematic and epic"): the drop-in (through
+   * the countdown the camera swoops down from high and wide onto you, the mode's title between letterbox bars) and the
+   * finish (the camera circles you slowly till the results; offline, the winning moment in slow motion).
+   */
+  private introYaw = Number.NaN;
+  private introDone = false;
+  private introEl: HTMLElement | null = null;
+  private slowUntil = 0;
   private spectate = -1;
   /** The spectators' Airfall vote panel (§10.6), and which vote it shows (−1: hidden). */
   private readonly voteEl = el("div", "airvote glass");
@@ -921,6 +930,11 @@ export class FfaMode implements GameMode {
         if (mine) h.sound.win();
         else h.sound.lose();
         h.sound.cine(mine ? "triumph" : "doom");
+        // E8: offline, the winning moment in slow motion (online the server's clock can't wait).
+        if (!this.online) {
+          h.setTimeScale?.(0.3);
+          this.slowUntil = performance.now() + 1600;
+        }
         const who = e.id ? m.get(e.id) : null;
         h.hud.pushFeed(mine ? t("You won") : who ? `${who.name} ${t("won")}` : t("Match over"), mine ? "safe" : "out");
         break;
@@ -1343,11 +1357,66 @@ export class FfaMode implements GameMode {
     cam.lookAt(_rigLook.lerp(_shotLook, w));
   }
 
+  /** E8: the drop-in and the finish (see introYaw). */
+  private cinema(dt: number, m: Match): void {
+    const h = this.host;
+    if (m.phase === "countdown" && !this.introDone && !h.settings.firstPerson) {
+      const u = Math.min(1, m.phaseTime / Math.max(0.5, m.phaseDuration));
+      if (Number.isNaN(this.introYaw)) {
+        this.introYaw = h.rig.yaw;
+        this.showIntro();
+      }
+      const e = u * u * (3 - 2 * u);
+      const k = 1 - e;
+      h.rig.arm = 1 + 4.5 * k * k;
+      h.rig.yaw = this.introYaw + 1.3 * k;
+      h.rig.pitch = 0.12 + 0.6 * k;
+    } else if (!this.introDone && m.phase !== "countdown") {
+      this.introDone = true;
+      if (!Number.isNaN(this.introYaw)) {
+        h.rig.arm = 1;
+        h.rig.yaw = this.introYaw;
+        h.rig.pitch = 0.12;
+      }
+      this.hideIntro();
+    }
+    if (this.endAt > 0 && !this.over && !this.killCam?.active) {
+      h.rig.yaw += dt * 0.45;
+      h.rig.pitch += (0.24 - h.rig.pitch) * (1 - Math.exp(-dt * 2));
+      h.rig.arm += (1.7 - h.rig.arm) * (1 - Math.exp(-dt * 1.2));
+    }
+    if (this.slowUntil > 0 && performance.now() > this.slowUntil) {
+      this.slowUntil = 0;
+      h.setTimeScale?.(1);
+    }
+  }
+
+  private showIntro(): void {
+    const def = this.src.def;
+    const lang = getLang() === "pcm";
+    const name = (lang && def.name.pcm) || def.name.en;
+    const blurb = (lang && def.blurb.pcm) || def.blurb.en;
+    const box = document.createElement("div");
+    box.className = "mi-intro";
+    box.innerHTML = `<i class="lb t"></i><i class="lb b"></i><div class="mi-t"><span class="k">${esc(t(this.online ? "Online" : "Drop in").toUpperCase())}</span><b>${esc(name.toUpperCase())}</b><span class="p">${esc(blurb)}</span></div>`;
+    this.host.ui.append(box);
+    this.introEl = box;
+  }
+
+  private hideIntro(): void {
+    const box = this.introEl;
+    if (!box) return;
+    this.introEl = null;
+    box.classList.add("gone");
+    setTimeout(() => box.remove(), 700);
+  }
+
   render(dt: number): void {
     const h = this.host;
     const c = h.controls;
     const m = this.src.match;
     const me = this.src.me!;
+    this.cinema(dt, m);
     const cam = h.camera.position;
     const md = c.consumeMouse();
     const pd = c.consumePad();
@@ -2220,6 +2289,9 @@ export class FfaMode implements GameMode {
 
   dispose(): void {
     const h = this.host;
+    this.hideIntro();
+    h.rig.arm = 1;
+    h.setTimeScale?.(1);
     h.sound.muffle(0);
     h.sound.nightBed(false);
     this.world.onThunder = null;

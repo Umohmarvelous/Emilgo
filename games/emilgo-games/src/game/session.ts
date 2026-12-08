@@ -2990,6 +2990,7 @@ export class Game {
       },
       draw: (look) => this.draw(look),
       haptic: (k) => this.haptic(k),
+      setTimeScale: (k) => void (this.loop.timeScale = k),
       myLook: () => this.myLook(),
       myKit: () => this.myKit(),
       onEnd: (r) => this.onFfaEnd(r),

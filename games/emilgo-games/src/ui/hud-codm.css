@@ -60,3 +60,15 @@ body [data-ctl="move"].ctl { filter: none; }
    ratio): no live blur over the moving 3D view while a match is on. iOS Safari re-blurs whatever is under each
    frosted button, panel and the gas wash every frame, in its compositor; the HUD is drawn solid instead. ── */
 body:has(.touch.live) *, body:has(.touch.live) *::before, body:has(.touch.live) *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* ── E8 (8 Dec 2026 night): the drop-in's title card, over the countdown's swoop (modes/ffa.ts showIntro) ── */
+.mi-intro { position: absolute; inset: 0; z-index: 4; pointer-events: none; display: grid; place-items: center; transition: opacity 0.6s ease; }
+.mi-intro.gone { opacity: 0; }
+.mi-intro .lb { position: absolute; left: 0; right: 0; height: 11%; background: #000; animation: cine-bar 0.6s cubic-bezier(0.2, 0.9, 0.2, 1) both; }
+.mi-intro .lb.t { top: 0; }
+.mi-intro .lb.b { bottom: 0; --from: 100%; }
+.mi-intro .mi-t { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: -18vh; text-align: center; text-shadow: 0 3px 14px #000; }
+.mi-intro .k { font: 800 10px var(--body, sans-serif); letter-spacing: 0.42em; color: #ffd270; animation: cine-fade 0.5s 0.2s both; }
+.mi-intro b { font: 900 clamp(30px, 7vw, 64px)/1 var(--head, sans-serif); letter-spacing: 0.1em; color: #fff; animation: cine-word 0.9s 0.25s cubic-bezier(0.15, 0.9, 0.25, 1) both; }
+.mi-intro .p { max-width: 70vw; font: 700 12px var(--body, sans-serif); letter-spacing: 0.08em; color: #e9e4da; animation: cine-fade 0.6s 0.8s both; }
+@media (prefers-reduced-motion: reduce) { .mi-intro .lb, .mi-intro b, .mi-intro .k, .mi-intro .p { animation: none; } }
