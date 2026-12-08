@@ -222,7 +222,9 @@ varying vec2 vUv;
 varying vec3 vC;
 void main() {
   float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
-  float k = pow(across, 3.0) * vUv.x;
+  // (E2, 8 Dec 2026 night, the owner: "i want to see the bullets coming out from my gun"): a glowing streak with a
+  // white-hot round at its head.
+  float k = pow(across, 2.2) * (0.2 + 0.8 * vUv.x * vUv.x) + smoothstep(0.82, 1.0, vUv.x) * pow(across, 1.2) * 1.6;
   gl_FragColor = vec4(vC * k, 1.0);
 }`;
 
@@ -769,26 +771,27 @@ export class GunsView {
     for (let k = this.tr.length - 1; k >= 0; k--) {
       const t = this.tr[k];
       t.t += dt;
-      const dur = Math.max(0.035, t.len / 420);
+      // (E2: flown at 170 m/s on screen, not the round's own ~400, so the eye catches it.)
+      const dur = Math.max(0.07, t.len / 170);
       const u = t.t / dur;
       if (u > 1.15) {
         this.tr.splice(k, 1);
         continue;
       }
       const head = Math.min(1, u) * t.len;
-      const tail = Math.max(0, head - Math.min(7, t.len * 0.6));
+      const tail = Math.max(0, head - Math.min(4.5, t.len * 0.5));
       _a.set(t.ax, t.ay, t.az);
       _z.set(t.bx - t.ax, t.by - t.ay, t.bz - t.az).normalize();
       const from = _b.copy(_a).addScaledVector(_z, tail);
       const len = Math.max(0.01, head - tail);
       // Width across the streak, facing the camera.
-      _y.subVectors(cam, from).cross(_z).normalize().multiplyScalar(t.mine ? 0.022 : 0.03);
+      _y.subVectors(cam, from).cross(_z).normalize().multiplyScalar(t.mine ? 0.05 : 0.045);
       _x.copy(_z).multiplyScalar(len);
       _v.crossVectors(_x, _y).normalize();
       _m.makeBasis(_x, _y, _v).setPosition(from);
       this.tracers.setMatrixAt(n, _m);
       const fade = u > 1 ? 1 - (u - 1) / 0.15 : 1;
-      this.tracers.setColorAt(n++, _c.setRGB(1.6 * fade, 1.2 * fade, 0.6 * fade));
+      this.tracers.setColorAt(n++, _c.setRGB(2.6 * fade, 1.8 * fade, 0.75 * fade));
     }
     this.finish(this.tracers, n, true);
     n = 0;

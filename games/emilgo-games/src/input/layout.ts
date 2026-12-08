@@ -38,7 +38,9 @@ export type CtlId =
   | "ward" | "portal" | "quick1" | "quick2"
   // 1 Dec 2026: the mythic abilities (game/modules/abilities.ts): Ògún's Judgement, Leopard Step, Drums of War,
   // Ancestral Ward.
-  | "ult" | "step" | "drum" | "award";
+  | "ult" | "step" | "drum" | "award"
+  // 8 Dec 2026 night (E3): a quick turn round, to shoot what's behind you on the run.
+  | "turn";
 
 export interface CtlSpot {
   /** Centre, share of the game area (0..1). */
@@ -83,6 +85,7 @@ export const CTLS: readonly CtlDef[] = [
   { id: "step", name: "Leopard Step", icon: "sprint", round: true, w: 48, h: 48 },
   { id: "drum", name: "Drums of War", icon: "sound", round: true, w: 48, h: 48 },
   { id: "award", name: "Ancestral Ward", icon: "shield", round: true, w: 48, h: 48 },
+  { id: "turn", name: "Turn around", icon: "refresh", round: true, w: 44, h: 44 },
   { id: "radio", name: "Radio", icon: "radio", round: false, w: BW, h: BH },
   { id: "fist", name: "Fist", icon: "fist", round: false, w: BW, h: BH },
   { id: "slap", name: "Slap", icon: "slap", round: false, w: BW, h: BH },
@@ -224,6 +227,7 @@ function layoutPx(
     R("award", 112, 236);
     R("drum", 190, 226);
     R("step", 222, 156);
+    R("turn", 40, 240);
   } else {
     // 8 Dec 2026 (D15, the owner: "arrange other buttons in order on the bottom right to be placed in vertical order at
     // the edge of the screen ... except the aim and shoot button where they are now"): up the right edge, crouch,
@@ -232,6 +236,8 @@ function layoutPx(
     R("award", 34, 222);
     R("drum", 34, 270);
     R("step", 92, 222);
+    // (E3, the owner: "turn to my back easily to shoot all the creature ... while i run": over FIRE, by the thumb)
+    R("turn", 94, 162);
     for (const id of ["award", "drum", "step"] as CtlId[]) out[id].s = k * 0.9;
   }
   // The contact moves (fist, slap, push, grab, brace: by default off) on a ring outside, left of FIRE and going up.

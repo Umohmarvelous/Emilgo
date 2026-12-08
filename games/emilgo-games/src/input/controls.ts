@@ -52,7 +52,12 @@ const DEAD = 0.1;
 const PAD_BASE = (0.12 * Math.PI) / 180;
 /** Thumb speed (px per ms): below V0 no boost, from V1 the full boost (smoothstep between). */
 const PAD_V0 = 0.15;
-const PAD_V1 = 1.6;
+const PAD_V1 = 1.2;
+/** E3 (8 Dec 2026 night, the owner: "turn to my back easily ... while i run just like CODM"): a flick's boost, × the
+ *  acceleration setting (classic 1.4 → ×3.7 for a quick flick: half a turn in ~400 px, one thumb sweep). */
+const PAD_FLICK = 1.9;
+/** The turn-around button: half a turn in this long (s). */
+const TURN_S = 0.16;
 
 /** One finger on the touchpad. */
 interface PadTouch {
@@ -227,6 +232,9 @@ export class Controls {
   /** Fingers on the touchpad, and the turn they've made since the last frame (radians). */
   private readonly pads = new Map<number, PadTouch>();
   private padYaw = 0;
+  /** The turn-around button's turn still to make (radians). */
+  private turnLeft = 0;
+  private readonly turnBtn: HTMLButtonElement;
   private padPitch = 0;
   private padAt = -1e9;
   onPauseKey: (() => void) | null = null;
@@ -330,6 +338,8 @@ export class Controls {
     this.fireLBtn.dataset.ctl = "fireL";
     this.adsBtn.dataset.ctl = "ads";
     this.reloadBtn.dataset.ctl = "reload";
+    this.turnBtn = gbtn("turn", "refresh", "Turn around", 22);
+    this.turnBtn.dataset.ctl = "turn";
     for (const c of [this.actions, this.moveSide, this.vitals, this.gunpad]) c.classList.add("arranged");
     this.aimFrom(this.fireBtn);
     this.aimFrom(this.fireLBtn);
@@ -370,6 +380,9 @@ export class Controls {
       );
     }
     press(this.adsBtn, () => this.setAds(!this.ads));
+    press(this.turnBtn, () => {
+      if (this.enabled && this.turnLeft <= 0) this.turnLeft = Math.PI;
+    });
     press(this.reloadBtn, () => this.reload());
     press(this.radioBtn, () => this.onRadio?.());
     ATTACK_KINDS.forEach((k, i) => press(this.attackBtns[i], () => this.attack(k)));
@@ -581,7 +594,7 @@ export class Controls {
   /** Turn per px for a thumb moving at v px/ms: flat for slow aim, rising for a flick. */
   padGain(v: number): number {
     const t = Math.min(1, Math.max(0, (v - PAD_V0) / (PAD_V1 - PAD_V0)));
-    return PAD_BASE * this.pad.sens * (1 + this.pad.accel * t * t * (3 - 2 * t));
+    return PAD_BASE * this.pad.sens * (1 + PAD_FLICK * this.pad.accel * t * t * (3 - 2 * t));
   }
 
   /** The touchpad's turn since the last call (radians: x sideways, + right; y, + down). One-thumb: the stick's turn too. */
@@ -595,6 +608,11 @@ export class Controls {
       const x = this.move.x;
       const k = Math.min(1, Math.max(0, (Math.abs(x) - 0.12) / 0.88));
       this.padYaw += Math.sign(x) * Math.pow(k, 1.35) * this.thumbTurn * this.pad.sens * dt;
+    }
+    if (this.turnLeft > 0) {
+      const step = Math.min(this.turnLeft, (Math.PI / TURN_S) * dt);
+      this.padYaw += step;
+      this.turnLeft -= step;
     }
     const d = { x: this.padYaw, y: this.padPitch };
     this.padYaw = this.padPitch = 0;
@@ -858,6 +876,7 @@ export class Controls {
     this.mouseLook = null;
     this.pads.clear();
     this.padYaw = this.padPitch = 0;
+    this.turnLeft = 0;
     this.keys.clear();
     this.shiftSprint = false;
     this.braceKey = this.braceTouch = this.braceMouse = false;

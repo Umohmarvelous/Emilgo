@@ -1,0 +1,235 @@
+<!doctype html>
+<!-- Dev only (8 Dec 2026 night, E4, the owner: the face-paint photo as the game's icon and an avatar, "make it look very
+     much like a game icon"). The photo (dev/art/facepaint.png) painted over in WebGL: an oil-paint (Kuwahara) pass
+     that turns the photo's soft upscale into brush strokes, a sharpen, the grade (deep contrast, warm sun on the right,
+     teal in the shadows, the white paint kept bright), a rim of sunlight, a vignette; then in 2D the frame and the
+     name. node dev/iconart.mjs writes public/icons/ and public/avatars/. -->
+<html>
+<body style="margin:0;background:#111">
+<canvas id="gl" width="1024" height="1024"></canvas>
+<script type="module">
+const img = new Image();
+img.src = "./art/facepaint.png";
+await img.decode();
+
+const S = 1024;
+const gl = document.getElementById("gl").getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+const VS = `attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; uv.y = 1.0 - uv.y; gl_Position = vec4(p, 0.0, 1.0); }`;
+function prog(fs) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, "precision highp float;\n" + fs));
+  gl.linkProgram(p);
+  return p;
+}
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+function tex(src) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  return t;
+}
+function target() {
+  const t = tex(null);
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t, f };
+}
+function pass(p, input, out, uniforms = {}) {
+  gl.useProgram(p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, out ? out.f : null);
+  gl.viewport(0, 0, S, S);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, input);
+  gl.uniform1i(gl.getUniformLocation(p, "src"), 0);
+  gl.uniform2f(gl.getUniformLocation(p, "px"), 1 / S, 1 / S);
+  for (const [k, v] of Object.entries(uniforms)) gl.uniform1f(gl.getUniformLocation(p, k), v);
+  const loc = gl.getAttribLocation(p, "p");
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+// 1. The crop, square on the face (the photo is 292 × 364: eyes at about y 145), upscaled.
+const c0 = document.createElement("canvas");
+c0.width = c0.height = S;
+const x0 = c0.getContext("2d");
+x0.imageSmoothingQuality = "high";
+const cs = 290, cx = 1, cy = 6;
+x0.drawImage(img, cx, cy, cs, cs, 0, 0, S, S);
+const base = tex(c0);
+
+// 2. Kuwahara (four quadrants, radius r): flat brush patches, edges kept.
+const KUW = prog(`
+uniform sampler2D src; uniform vec2 px; uniform float r; varying vec2 uv;
+void main(){
+  vec3 m[4]; vec3 s[4];
+  for (int k = 0; k < 4; k++) { m[k] = vec3(0.0); s[k] = vec3(0.0); }
+  float n = 0.0;
+  for (int j = 0; j <= 7; j++) for (int i = 0; i <= 7; i++) {
+    if (float(i) > r || float(j) > r) continue;
+    vec2 o = vec2(float(i), float(j)) * px;
+    vec3 a = texture2D(src, uv + vec2(-o.x, -o.y)).rgb; m[0] += a; s[0] += a * a;
+    vec3 b = texture2D(src, uv + vec2( o.x, -o.y)).rgb; m[1] += b; s[1] += b * b;
+    vec3 c = texture2D(src, uv + vec2(-o.x,  o.y)).rgb; m[2] += c; s[2] += c * c;
+    vec3 d = texture2D(src, uv + vec2( o.x,  o.y)).rgb; m[3] += d; s[3] += d * d;
+    n += 1.0;
+  }
+  float best = 1e9; vec3 col = vec3(0.0);
+  for (int k = 0; k < 4; k++) {
+    vec3 mu = m[k] / n; vec3 v = abs(s[k] / n - mu * mu);
+    float sig = v.r + v.g + v.b;
+    if (sig < best) { best = sig; col = mu; }
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`);
+// 3. Sharpen (unsharp, a wide blur against the image) and the grade.
+const GRADE = prog(`
+uniform sampler2D src; uniform vec2 px; varying vec2 uv;
+vec3 blur(vec2 p){ vec3 a = vec3(0.0); for (int j=-3;j<=3;j++) for (int i=-3;i<=3;i++) a += texture2D(src, p + vec2(float(i), float(j)) * px * 2.5).rgb; return a / 49.0; }
+void main(){
+  vec3 c = texture2D(src, uv).rgb;
+  c = clamp(c + (c - blur(uv)) * 1.1, 0.0, 1.0);
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  // Contrast: an S-curve, deeper blacks.
+  c = mix(c, smoothstep(0.0, 1.0, c), 0.5);
+  c = pow(c, vec3(0.95));
+  // Teal in the shadows, gold in the lights.
+  vec3 shadowT = vec3(0.05, 0.16, 0.2), lightT = vec3(1.0, 0.72, 0.38);
+  c += shadowT * (1.0 - smoothstep(0.0, 0.45, l)) * 0.35;
+  c = mix(c, c * lightT * 1.25, smoothstep(0.45, 1.0, l) * 0.16 * (1.0 - smoothstep(0.85, 1.0, l)));
+  // Saturation up (the paint's white stays white).
+  float g = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(vec3(g), c, 1.12);
+  // A rim of sunlight from the right, on the edge of the face.
+  float rim = smoothstep(0.55, 1.0, uv.x) * smoothstep(0.25, 0.6, l);
+  c += vec3(1.0, 0.7, 0.4) * rim * 0.08;
+  // Vignette.
+  vec2 d = uv - vec2(0.52, 0.46);
+  c *= 1.0 - smoothstep(0.32, 0.78, length(d * vec2(1.0, 0.95))) * 0.8;
+  // The photo's blown-out sky at the right edge, dimmed to a warm dusk.
+  c = mix(c, c * vec3(0.55, 0.32, 0.18), smoothstep(0.8, 0.98, uv.x) * smoothstep(0.75, 0.95, l) * 0.85);
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`);
+
+const a = target(), b = target();
+function paint(input, r1, r2) {
+  pass(KUW, input, a, { r: r1 });
+  pass(KUW, a.t, b, { r: r2 });
+  pass(GRADE, b.t, null);
+  const out = document.createElement("canvas");
+  out.width = out.height = S;
+  out.getContext("2d").drawImage(gl.canvas, 0, 0);
+  return out;
+}
+const painted = paint(base, 4, 2);
+
+/** The icon at size n: the painting, a gold frame, light grain, and the name (or not). */
+function icon(n, named, round) {
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  const x = c.getContext("2d");
+  const k = n / S;
+  x.save();
+  if (round) { x.beginPath(); x.roundRect(0, 0, n, n, n * 0.2); x.clip(); }
+  x.drawImage(painted, 0, 0, n, n);
+  // A glow of heat under the chin, behind the name.
+  if (named) {
+    const gr = x.createLinearGradient(0, n * 0.62, 0, n);
+    gr.addColorStop(0, "rgba(0,0,0,0)");
+    gr.addColorStop(1, "rgba(0,0,0,0.85)");
+    x.fillStyle = gr;
+    x.fillRect(0, 0, n, n);
+  }
+  // Grain.
+  const id = x.getImageData(0, 0, n, n);
+  for (let i = 0; i < id.data.length; i += 4) { const g = (Math.random() - 0.5) * 10; id.data[i] += g; id.data[i + 1] += g; id.data[i + 2] += g; }
+  x.putImageData(id, 0, 0);
+  x.restore();
+  if (named) {
+    x.textAlign = "center";
+    x.textBaseline = "alphabetic";
+    x.font = `900 ${Math.round(n * 0.15)}px Montserrat, "Arial Black", Impact, sans-serif`;
+    const y = n * 0.92;
+    x.lineJoin = "round";
+    x.lineWidth = n * 0.02;
+    x.strokeStyle = "rgba(0,0,0,0.85)";
+    x.strokeText("LOOTLINE", n / 2, y);
+    const tg = x.createLinearGradient(0, y - n * 0.13, 0, y);
+    tg.addColorStop(0, "#fff4cf");
+    tg.addColorStop(0.45, "#ffd15a");
+    tg.addColorStop(1, "#e08a12");
+    x.fillStyle = tg;
+    x.shadowColor = "rgba(255,160,40,0.55)";
+    x.shadowBlur = n * 0.03;
+    x.fillText("LOOTLINE", n / 2, y);
+    x.shadowBlur = 0;
+  }
+  // The frame: a thin gold bevel just inside the edge.
+  if (round || named) {
+    const fg = x.createLinearGradient(0, 0, n, n);
+    fg.addColorStop(0, "#fff0b8");
+    fg.addColorStop(0.5, "#c8861c");
+    fg.addColorStop(1, "#ffe08a");
+    x.strokeStyle = fg;
+    x.lineWidth = Math.max(1, n * 0.014);
+    x.beginPath();
+    const m = x.lineWidth / 2 + n * 0.012;
+    x.roundRect(m, m, n - 2 * m, n - 2 * m, round ? n * 0.18 : n * 0.06);
+    x.stroke();
+  }
+  return c.toDataURL("image/png");
+}
+/** The avatar (a square, the face only, no frame: the game rounds it). */
+function avatar(n) {
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  const x = c.getContext("2d");
+  x.imageSmoothingQuality = "high";
+  // A little tighter on the face.
+  x.drawImage(painted, S * 0.08, S * 0.06, S * 0.84, S * 0.84, 0, 0, n, n);
+  return c.toDataURL("image/jpeg", 0.88);
+}
+/** The operators' portraits (dev/art/por-*.png, rendered on dev/humans.html), painted the same way: more avatars. */
+const por = {};
+for (const k of ["a", "b", "c", "d"]) {
+  const im = new Image();
+  im.src = `./art/por-${k}.png`;
+  await im.decode();
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const x = c.getContext("2d");
+  x.imageSmoothingQuality = "high";
+  // the face and the crown, centred
+  x.drawImage(im, 40, 20, 420, 420, 0, 0, S, S);
+  const p = paint(tex(c), 3, 2);
+  const o = document.createElement("canvas");
+  o.width = o.height = 256;
+  o.getContext("2d").drawImage(p, 0, 0, 256, 256);
+  por[`op-${k}`] = o.toDataURL("image/jpeg", 0.88);
+}
+window.__out = {
+  ...por,
+  "icon-1024": icon(1024, true, false),
+  "icon-512": icon(512, true, false),
+  "icon-192": icon(192, true, false),
+  "icon-180": icon(180, true, false),
+  "icon-32": icon(32, false, false),
+  "icon-bare-512": icon(512, false, false),
+  "facepaint": avatar(256),
+};
+document.body.append(Object.assign(new Image(), { src: window.__out["icon-512"] }));
+window.__ready = true;
+</script>
+</body>
+</html>

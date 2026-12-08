@@ -3491,7 +3491,11 @@ export class Game {
         this.warming = warmAll().then(() => void (this.holdDraw = false));
       }
     }
-    this.quality.setMode(s.graphics === "low" ? "saver" : s.graphics === "high" || s.graphics === "max" ? "sharp" : "auto");
+    // E7 (8 Dec 2026 night, the owner: "keep testing strongly the high graphics i need that running smoothly"): High
+    // is adaptive too (it was pinned at the screen's full ratio: 2 on an iPhone, 10 fps), between 1 and 2; Max stays
+    // sharp. E6: Medium never below 0.9.
+    this.quality.setMode(s.graphics === "low" ? "saver" : s.graphics === "max" ? "sharp" : "auto");
+    this.quality.setFloor(this.spec.minPixelRatio);
     if (this.gm && !this.paused) this.loop.setFpsCap(this.spec.tier === 0 ? 30 : 60);
   }
 

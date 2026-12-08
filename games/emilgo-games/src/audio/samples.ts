@@ -11,6 +11,10 @@ const LIB = __HOST_BUILD__ === "emilgo" ? "https://milgogames.pages.dev/lib" : `
 const base = ((import.meta.env.VITE_ASSET_CDN as string | undefined) ?? LIB).replace(/\/$/, "");
 import { CUSTOM } from "../assets/custom";
 
+/** Bumped when the library's sounds change under the same names (the site caches /lib for 30 days): E5, the owner's
+ *  gunshots and the sci-fi rifle (tools/audio/owner-guns.mjs). */
+const SFX_V = "e5";
+
 const buffers = new Map<string, AudioBuffer>();
 let started = false;
 
@@ -28,7 +32,7 @@ export function loadSamples(ctx: BaseAudioContext): void {
       .catch(() => {});
   }
   if (!base) return;
-  void fetch(`${base}/sfx/manifest.json`)
+  void fetch(`${base}/sfx/manifest.json?v=${SFX_V}`)
     .then((r) => (r.ok ? r.json() : null))
     .then(async (m: { sounds?: Record<string, string> } | null) => {
       // v11: the menus' sounds first (a tap before its click had loaded played the made-up stand-in), then the rest,
@@ -40,7 +44,7 @@ export function loadSamples(ctx: BaseAudioContext): void {
         while (next < list.length) {
           const [name, file] = list[next++];
           try {
-            const data = await (await fetch(`${base}/sfx/${file}`)).arrayBuffer();
+            const data = await (await fetch(`${base}/sfx/${file}?v=${SFX_V}`)).arrayBuffer();
             if (!(name in CUSTOM.sfx)) buffers.set(name, await ctx.decodeAudioData(data));
           } catch {
             /* that one stays synthesised */

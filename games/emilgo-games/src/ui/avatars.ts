@@ -23,7 +23,16 @@ const blades = (bg: string, steel: string, grip: string): string => `
     <path d="M17 37l10 10-4 4-3-3-6 6-4-4 6-6-3-3z" fill="${grip}"/><path d="M47 37l-10 10 4 4 3-3 6 6 4-4-6-6 3-3z" fill="${grip}"/>
   </svg>`;
 
+/** 8 Dec 2026 night (E4, C4: "4–5 real, game-feel defaults", one of them the owner's face-paint photo made a game
+ *  icon): painted pictures (dev/iconart.html → public/avatars/), the face paint first (everyone's default). */
+const pic = (file: string): string => `<img alt="" src="${import.meta.env.BASE_URL}avatars/${file}.jpg" draggable="false">`;
+
 export const AVATARS: { id: string; svg: string }[] = [
+  { id: "pic-facepaint", svg: pic("facepaint") },
+  { id: "pic-warrior", svg: pic("op-a") },
+  { id: "pic-adire", svg: pic("op-b") },
+  { id: "pic-bloodmoon", svg: pic("op-c") },
+  { id: "pic-mannequin", svg: pic("op-d") },
   { id: "op-black", svg: face("#2a2d31", "#0f1012", "#e8c4a8", "#f2b632") },
   { id: "op-olive", svg: face("#39402b", "#1a1e13", "#e8c4a8", "#b4c26a") },
   { id: "op-red", svg: face("#5e1a1d", "#160c0d", "#e8c4a8", "#ff5a4a") },

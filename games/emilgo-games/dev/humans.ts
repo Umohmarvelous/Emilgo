@@ -40,7 +40,8 @@ r.outputColorSpace = SRGBColorSpace;
 r.toneMapping = ACESFilmicToneMapping;
 r.toneMappingExposure = 1.05;
 const scene = new Scene();
-scene.background = new Color(0x6f7f8f);
+scene.background = new Color(q.get("bg") ? Number(`0x${q.get("bg")}`) : 0x6f7f8f);
+// (&bg=rrggbb &nofloor=1: a portrait, E4)
 scene.add(new HemisphereLight(0xdfefff, 0x6a5040, 1.2));
 const key = new DirectionalLight(0xfff0dd, 2.4);
 key.position.set(3, 5, 6);
@@ -51,7 +52,7 @@ scene.add(rim);
 scene.add(new AmbientLight(0xffffff, 0.15));
 const floor = new Mesh(new PlaneGeometry(40, 40), new MeshStandardMaterial({ color: 0x8a8378, roughness: 1 }));
 floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
+if (!q.get("nofloor")) scene.add(floor);
 
 const looks: Look[] = [];
 const base = (o: Partial<Look>) => cleanLook({ body: "m", skin: 4, hair: "lowcut", hairColor: 0, outfit: "street", extras: [], height: 1, ...o });

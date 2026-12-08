@@ -718,7 +718,8 @@ export class Human {
     c.hair.value = w.hair === KIT_DEFAULT.hair && !covered ? 1 : 0;
     c.spear.value = w.back === KIT_DEFAULT.back ? 1 : 0;
     // (his headdress: only when it's worn, and nothing covers the head)
-    this.native?.setHat(w.hair === "feathers" && !covered && !mann);
+    // (8 Dec 2026 night, E1, the owner: "bring back the head": his headdress is his own again, worn by default)
+    this.native?.setHat(!covered && !mann);
     // The default African Warrior: has his own head/hair/mask on the model; back weapons ride on his back.
     const warrior = this.warrior;
     for (const slot of ["hair", "face", "back"] as const) {

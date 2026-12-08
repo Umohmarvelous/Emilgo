@@ -32,16 +32,19 @@ export interface TierSpec {
   pbr: boolean;
   /** Highest pixel ratio the governor may reach. */
   maxPixelRatio: number;
+  /** E6/E7 (8 Dec 2026 night): the lowest it may drop to (Medium sharper than before: the owner's phone plays it
+   *  well; High adaptive from 1, no longer pinned at the screen's full 2). */
+  minPixelRatio: number;
   /** Visible distance (fog end), metres. */
   far: number;
 }
 
 const SPECS: TierSpec[] = [
-  { tier: 0, name: "Low", max: false, shadows: false, shadowSize: 0, particles: 0.35, dof: false, fancy: false, pbr: false, maxPixelRatio: 1.25, far: 150 },
-  { tier: 1, name: "Medium", max: false, shadows: true, shadowSize: 1024, particles: 0.75, dof: true, fancy: false, pbr: true, maxPixelRatio: 1.75, far: 220 },
-  { tier: 2, name: "High", max: false, shadows: true, shadowSize: 2048, particles: 1, dof: true, fancy: true, pbr: true, maxPixelRatio: 2, far: 300 },
+  { tier: 0, name: "Low", max: false, shadows: false, shadowSize: 0, particles: 0.35, dof: false, fancy: false, pbr: false, maxPixelRatio: 1.25, minPixelRatio: 0.6, far: 150 },
+  { tier: 1, name: "Medium", max: false, shadows: true, shadowSize: 1024, particles: 0.75, dof: true, fancy: false, pbr: true, maxPixelRatio: 1.75, minPixelRatio: 0.9, far: 220 },
+  { tier: 2, name: "High", max: false, shadows: true, shadowSize: 2048, particles: 1, dof: true, fancy: true, pbr: true, maxPixelRatio: 2, minPixelRatio: 1, far: 300 },
   // Max is High's tier everywhere (people, textures, distances) with the depth-buffer passes on top: never picked by Auto.
-  { tier: 2, name: "Max", max: true, shadows: true, shadowSize: 4096, particles: 1, dof: true, fancy: true, pbr: true, maxPixelRatio: 2, far: 340 },
+  { tier: 2, name: "Max", max: true, shadows: true, shadowSize: 4096, particles: 1, dof: true, fancy: true, pbr: true, maxPixelRatio: 2, minPixelRatio: 1, far: 340 },
 ];
 
 /** GPUs of the low-end class, and software rendering. */

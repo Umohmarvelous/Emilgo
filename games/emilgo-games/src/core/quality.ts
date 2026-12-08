@@ -7,11 +7,13 @@
 
 export type QualityMode = "auto" | "saver" | "sharp";
 
-const STEPS = [0.6, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const STEPS = [0.6, 0.75, 0.9, 1, 1.25, 1.5, 1.75, 2];
 
 export class QualityGovernor {
   private idx: number;
   private maxIdx: number;
+  /** The lowest step the scale may drop to (E6: Medium no lower than 0.9, High 1). */
+  private minIdx = 0;
   private samples = 0;
   private total = 0;
   private work = 0;
@@ -42,13 +44,22 @@ export class QualityGovernor {
     this.apply(STEPS[this.idx]);
   }
 
+  /** E6/E7 (8 Dec 2026 night): the tier's lowest pixel ratio. */
+  setFloor(ratio: number): void {
+    this.minIdx = Math.min(this.maxIdx, this.indexFor(ratio));
+    if (this.idx < this.minIdx) {
+      this.idx = this.minIdx;
+      this.apply(STEPS[this.idx]);
+    }
+  }
+
   setMode(mode: QualityMode): void {
     this.mode = mode;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (mode === "saver") this.idx = this.indexFor(1);
     else if (mode === "sharp") this.idx = this.indexFor(dpr);
     this.maxIdx = this.indexFor(dpr);
-    this.idx = Math.min(this.idx, this.maxIdx);
+    this.idx = Math.max(Math.min(this.minIdx, this.maxIdx), Math.min(this.idx, this.maxIdx));
     this.reset();
     this.apply(STEPS[this.idx]);
   }
@@ -77,10 +88,10 @@ export class QualityGovernor {
     let want = this.idx;
     // Already at the lowest resolution and still late: the tier is too heavy for
     // this phone (the session drops a tier between rounds, in Auto).
-    if (avg > targetMs * 1.25 && this.idx === 0 && this.mode === "auto") this.lateAtFloor++;
+    if (avg > targetMs * 1.25 && this.idx <= this.minIdx && this.mode === "auto") this.lateAtFloor++;
     else if (avg <= targetMs * 1.1) this.lateAtFloor = 0;
     if (this.wait > 0) this.wait--;
-    if (avg > targetMs * 1.25 && this.idx > 0) {
+    if (avg > targetMs * 1.25 && this.idx > this.minIdx) {
       want = this.idx - 1;
       this.calm = 0;
       this.wait = this.waitNext;
