@@ -16,6 +16,7 @@ import { CATEGORIES, MAPS, SKY_LABEL, thumbSvg, type MapCategory } from "../maps
 import type { GameEntry, ModeEntry } from "../content/catalog";
 import { BUILTIN_MANIFEST } from "../content/modes";
 import type { RoomInfo, WireCard } from "../net/protocol";
+import type { RoomOpts } from "../game/core/roomOpts";
 
 import { type AwardState, type Unlock } from "../rank/awards";
 // (nothing else needed: naira, t, esc, icon, avatarInner are already imported above)
@@ -236,6 +237,12 @@ export function payoutOf(stake: number, players: number): number {
 }
 
 /** ready: a server is configured · offline: no network · unavailable: no server in this build. */
+/** B18: what the room panel shows besides the room: the modes the leader may pick, and your own switches. */
+export interface RoomPanel {
+  modes: { id: string; name: string }[];
+  mine: [string, string, boolean | string][];
+}
+
 export type OnlineAvailability = "ready" | "offline" | "unavailable";
 
 /** The Play menu (SPEC-V2 §1.1): Invite Friends, Play with New People, Play Solo vs AI; and staked Lagos Life matches. */
@@ -1745,7 +1752,63 @@ export class Screens {
    * marks, the ready button, text chat (the chat button), and the 2 s loading
    * once everyone is ready.
    */
-  room(room: RoomInfo, meId: string, serverNow: number, error: string | null): void {
+  /** B18: the room panel open (CODM's: open by default), and which tab. */
+  private rpOpen = true;
+  private rpTab: "room" | "mine" = "room";
+
+  /**
+   * B18 (the owner: "10–15 controls ... a collapsible panel on the right like CODM, expanded by default ... the
+   * leader's settings for everyone, each player's own just for them"): the private room's panel. The Room tab is
+   * the leader's (everyone sees it; only the leader's arrows work); Just You is yours alone (your settings).
+   */
+  private roomPanel(room: RoomInfo, meId: string, p: RoomPanel): string {
+    const o = room.ro;
+    if (!o) return "";
+    const lead = room.owner === meId && room.state === "lobby" && !room.map;
+    const onOff = (v: number) => (v ? t("On") : t("Off"));
+    const rows: [keyof RoomOpts, string, string][] = [
+      ["mode", t("Mode"), p.modes.find((m) => m.id === o.mode)?.name ?? o.mode],
+      ["size", t("Max players"), String(o.size)],
+      ["time", t("Match time"), o.time ? `${o.time} min` : t("Mode's")],
+      ["teams", t("Teams"), o.teams === 0 ? t("Mode's") : o.teams === 1 ? t("Everyone alone") : o.teams === 2 ? t("Red vs Blue") : `${o.teams} ${t("teams")}`],
+      ["respawn", t("Respawn"), o.respawn === 2 ? t("Mode's") : onOff(o.respawn)],
+      ["swarm", t("Swarm waves"), onOff(o.swarm)],
+      ["spiders", t("Spiders"), onOff(o.spiders)],
+      ["zone", t("Closing circle"), onOff(o.zone)],
+      ["airfall", t("Supply drops"), onOff(o.airfall)],
+      ["boats", t("Boats"), onOff(o.boats)],
+      ["items", t("Loot"), `×${o.items}`],
+      ["lock", t("Lock room"), onOff(o.lock)],
+    ];
+    const roomRows = rows
+      .map(([k, label, val]) =>
+        lead
+          ? `<div class="rp-row"><span>${esc(label)}</span><span class="rp-val"><button class="rp-ar" data-act="ropt" data-k="${k}" data-d="-1" aria-label="${esc(label)} −">‹</button><b>${esc(val)}</b><button class="rp-ar" data-act="ropt" data-k="${k}" data-d="1" aria-label="${esc(label)} +">›</button></span></div>`
+          : `<div class="rp-row"><span>${esc(label)}</span><span class="rp-val ro"><b>${esc(val)}</b></span></div>`,
+      )
+      .join("");
+    const mine = p.mine
+      .map(([k, label, val]) => `<div class="rp-row"><span>${esc(t(label))}</span><span class="rp-val"><button class="rp-sw ${val === true ? "on" : ""}" data-act="rmine" data-k="${k}">${esc(typeof val === "string" ? t(val[0].toUpperCase() + val.slice(1)) : val ? t("On") : t("Off"))}</button></span></div>`)
+      .join("");
+    return `<aside class="rp ${this.rpOpen ? "open" : ""}" data-rp>
+        <button class="rp-tog" data-act="rp-toggle" aria-label="${esc(t(this.rpOpen ? "Hide room settings" : "Room settings"))}">${this.rpOpen ? "›" : "‹"}</button>
+        <div class="rp-body">
+          <div class="rp-tabs"><button class="${this.rpTab === "room" ? "on" : ""}" data-act="rp-tab" data-tab="room">${esc(t("Room")).toUpperCase()}</button><button class="${this.rpTab === "mine" ? "on" : ""}" data-act="rp-tab" data-tab="mine">${esc(t("Just you")).toUpperCase()}</button></div>
+          <div class="rp-note">${esc(this.rpTab === "room" ? (lead ? t("You lead: these apply to everyone") : t("Set by the room's leader")) : t("Only you see these"))}</div>
+          <div class="rp-list">${this.rpTab === "room" ? roomRows : mine}</div>
+        </div>
+      </aside>`;
+  }
+
+  /** B18: the room panel's own buttons (open/close, the tabs): redrawn here, nothing sent. */
+  roomPanelAct(act: string, el: HTMLElement): boolean {
+    if (act === "rp-toggle") this.rpOpen = !this.rpOpen;
+    else if (act === "rp-tab") this.rpTab = el.dataset.tab === "mine" ? "mine" : "room";
+    else return false;
+    return true;
+  }
+
+  room(room: RoomInfo, meId: string, serverNow: number, error: string | null, panel?: RoomPanel): void {
     const n = room.players.length;
     const ready = room.players.filter((p) => p.ready).length;
     const me = room.players.find((p) => p.id === meId);
@@ -1773,6 +1836,7 @@ export class Screens {
              ? `<div class="sq-status glass sq-loading" data-starts="${room.startsAt ?? ""}" data-loading="1"><span>Loading</span><i class="sq-load"><b data-load></b></i></div>`
              : `<div class="sq-status glass" data-starts="${room.startsAt ?? ""}">${this.roomStatus(room, serverNow, !!me?.ready)}</div>`
        }
+       ${room.kind === "private" && panel ? this.roomPanel(room, meId, panel) : ""}
        <div class="sq-bar glass">
          <button class="btn secondary" data-act="leave-room">${icon("exit", "", 16)}Leave</button>
          <button class="btn secondary" data-act="emote-quick" aria-label="${esc(t("Emote"))}">${icon("emote", "", 16)}${esc(t("Emote"))}</button>

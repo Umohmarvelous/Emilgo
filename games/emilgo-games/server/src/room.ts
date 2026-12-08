@@ -40,6 +40,7 @@ import type { ModeDef } from "../../src/content/modes";
 import { now } from "./clock";
 import { packSnap, type WireEvent } from "../../src/net/matchWire";
 import { assignSquads, FfaGame } from "./ffa";
+import { defaultRoomOpts, matchOptsOf, mergeRoomOpts, teamSquads, type RoomOpts } from "../../src/game/core/roomOpts";
 import type { Peer } from "./peer";
 
 const SNAP_EVERY = Math.round(NET.tickHz / NET.snapshotHz);
@@ -112,14 +113,39 @@ export class Room {
 
   constructor(
     readonly kind: "quick" | "private" | "match",
-    readonly size: number,
+    public size: number,
     readonly code: string | null,
     owner: Peer | null,
     readonly match: MatchSpec | null,
-    /** The Free For All mode this room plays. */
-    readonly ffa: ModeDef,
+    /** The Free For All mode this room plays (a private room's leader may change it: B18). */
+    public ffa: ModeDef,
   ) {
     this.owner = owner?.id ?? null;
+    this.opts = defaultRoomOpts(size, ffa.id);
+  }
+
+  /** 7 Dec 2026 (B18): a private room's leader-set options (game/core/roomOpts.ts), sent to everyone in it. */
+  opts: RoomOpts;
+
+  /**
+   * B18: the leader changes the room's options (anyone else, or once loading has begun: refused). `modeOf`: the
+   * modes the leader may pick (built, opened by their rank).
+   */
+  setOpts(peer: Peer, o: Partial<Record<keyof RoomOpts, unknown>>, modeOf: (id: string) => ModeDef | null): boolean {
+    if (this.kind !== "private" || this.owner !== peer.id || this.state !== "lobby" || this.pending) return false;
+    const want = typeof o.mode === "string" && o.mode !== this.ffa.id ? modeOf(o.mode) : null;
+    const def = want ?? this.ffa;
+    const sizes = NET.privateSizes.filter((n) => n <= def.players.max);
+    const next = mergeRoomOpts(this.opts, o, sizes, Math.max(2, this.members.length), want ? [want.id] : [this.ffa.id]);
+    if (want) {
+      this.ffa = want;
+      // the new mode's most, at the least who's here
+      if (next.size > want.players.max) next.size = Math.max(this.members.length, sizes[sizes.length - 1] ?? 2);
+    }
+    this.opts = next;
+    this.size = next.size;
+    this.broadcastRoom();
+    return true;
   }
 
   /** Ranked (Phase 6): double XP and the mode's harder rules. */
@@ -160,6 +186,7 @@ export class Room {
     if (this.kind === "match") return "started"; // match rooms are entered with addToMatch
     if (this.state !== "lobby" || this.loading) return "started";
     if (this.full) return "full";
+    if (this.kind === "private" && this.opts.lock === 1) return "full";
     this.members.push(peer);
     this.bySeat.set(peer.id, peer);
     peer.roomId = this.id;
@@ -346,9 +373,10 @@ export class Room {
     }
     const seed = this.pending?.seed ?? randomInt(0, 2 ** 31);
     // v8 (A12): a public queue merges people who came alone into squads with room.
-    const squads = assignSquads(members, def, this.kind === "quick");
+    const priv = this.kind === "private";
+    const squads = (priv ? teamSquads(this.opts.teams, members.map((m) => m.party)) : null) ?? assignSquads(members, def, this.kind === "quick");
     this.mev = [];
-    this.game = new FfaGame(def, seed, roster.map((r) => ({ id: r.id, name: r.name, ...(r.look ? { look: r.look } : {}) })), squads, this.ranked && this.kind === "quick");
+    this.game = new FfaGame(def, seed, roster.map((r) => ({ id: r.id, name: r.name, ...(r.look ? { look: r.look } : {}) })), squads, this.ranked && this.kind === "quick", priv ? matchOptsOf(this.opts) : undefined);
     this.inRound.clear();
     for (const r of roster) this.inRound.add(r.id);
     this.start = { seed, s: t, roster, init: [], map: def.map, ffa: this.game.start };
@@ -528,6 +556,7 @@ export class Room {
       ffa: this.ffa.id,
       min: this.ffa.players.min,
       ...(this.ranked ? { rk: true } : {}),
+      ...(this.kind === "private" ? { ro: this.opts } : {}),
     };
   }
 

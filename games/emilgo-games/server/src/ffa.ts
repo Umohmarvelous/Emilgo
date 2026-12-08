@@ -10,6 +10,7 @@ import { randomInt } from "node:crypto";
 import { BUILTIN_MANIFEST, type ModeDef } from "../../src/content/modes";
 import { buildable } from "../../src/content/catalog";
 import { actCode } from "../../src/game/combat";
+import { applyRoomOpts, isPlainRoom, type MatchOpts } from "../../src/game/core/roomOpts";
 import { Match, settingsOf, weeklyMutator, type MatchWorld, type Standing } from "../../src/game/core/match";
 import type { Space } from "../../src/game/core/space";
 import type { AirfallModule } from "../../src/game/modules/airfall";
@@ -170,14 +171,16 @@ export class FfaGame {
     readonly roster: { id: string; name: string; look?: WireLook }[],
     squads: number[],
     readonly ranked = false,
+    /** B18: a private room's options (the start carries them: the phones' copies apply the same). */
+    ro?: MatchOpts,
   ) {
     // This week's mutator (§10.13): not in a staked match.
     const mu = def.tags?.includes("staked") ? undefined : weeklyMutator(Date.now());
-    this.start = { mode: def.id, v: def.v, map: def.map, sq: squads, cd: FFA_COUNTDOWN, ...(ranked ? { rk: 1 as const } : {}), ...(mu ? { mu } : {}) };
+    this.start = { mode: def.id, v: def.v, map: def.map, sq: squads, cd: FFA_COUNTDOWN, ...(ranked ? { rk: 1 as const } : {}), ...(mu ? { mu } : {}), ...(ro && !isPlainRoom(ro) ? { ro } : {}) };
     this.match = new Match({
       seed,
       world: worldFor(def.map),
-      settings: settingsOf(def, ranked, mu),
+      settings: applyRoomOpts(settingsOf(def, ranked, mu), ro),
       contestants: roster.map((r, i) => ({ id: r.id, name: r.name, bot: false, squad: squads[i] })),
       countdown: FFA_COUNTDOWN,
       // Hidden things (the flag's stash, the circles to come) from a seed no phone has.

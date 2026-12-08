@@ -12,6 +12,7 @@
 //          rounded. A phone (re)joining mid-match gets them all again (the
 //          server keeps the log) and replays them into a fresh copy.
 
+import type { MatchOpts } from "../game/core/roomOpts";
 import type { Cause } from "../game/core/body";
 import type { Mutator } from "../game/core/match";
 import type { MatchEvent, MatchPhase } from "../game/core/module";
@@ -36,6 +37,8 @@ export interface FfaStart {
   rk?: 1;
   /** This week's mutator (§10.13), if any: the copy plays the same ground and air. */
   mu?: Mutator;
+  /** B18: a private room's options (game/core/roomOpts.ts), applied to the copy as the server applies them. */
+  ro?: MatchOpts;
 }
 
 // v5: bodies and cars go as packed bytes in base64 (pb, vb), not lists of numbers.

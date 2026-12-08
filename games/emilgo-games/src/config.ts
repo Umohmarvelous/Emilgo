@@ -945,7 +945,8 @@ export const NET = {
   //    world's edge band, new events (warded, edge, sp*, spnest, portal), the "nest" hit kind.
   // 27 (v11): the world's own coast (the land, the villages and props near the sea moved), the Ancestral Ward's dome.
   // 28 (v11): the owner's huts (HM3, HM2) in the villages (the houses' walls moved).
-  protocol: 28,
+  // 29 (7 Dec 2026): the dome drives creatures off, the swarm (its event, frenzy), a private room's options (ropt, start.ffa.ro).
+  protocol: 29,
   tickHz: 60,
   /** Server → client state broadcasts per second. */
   snapshotHz: 15,

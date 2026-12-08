@@ -17,6 +17,7 @@
 //   else          happen and are applied to the copy (Match.applyRemote), then
 //                 handed to the screen in the same order.
 
+import { applyRoomOpts } from "../game/core/roomOpts";
 import { GADGETS, MELEE, MOVE, NET } from "../config";
 import { BUILTIN_MANIFEST, type ModeDef } from "../content/modes";
 import type { Contestant } from "../game/core/body";
@@ -97,7 +98,7 @@ export class OnlineMatch {
     this.match = new Match({
       seed: start.seed,
       world,
-      settings: settingsOf(def, f.rk === 1, f.mu),
+      settings: applyRoomOpts(settingsOf(def, f.rk === 1, f.mu), f.ro),
       contestants: start.roster.map((r, i) => ({ id: r.id, name: r.name, bot: false, squad: f.sq[i] })),
       countdown: f.cd,
       mirror: true,

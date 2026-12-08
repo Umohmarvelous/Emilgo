@@ -69,6 +69,9 @@ interface Body {
   yaw: number;
   bitAt: number;
   skitter: number;
+  /** B10: its next chitter (s), and whether it was running at you last frame (a hiss as it starts). */
+  chit: number;
+  ran: boolean;
 }
 
 const _p = { x: 0, z: 0 };
@@ -300,7 +303,7 @@ export class SpidersView {
   private body(index: number, kind: SpiderKind): Body {
     let b = this.bodies.get(index);
     if (b) return b;
-    b = { index, kind, root: new Group(), model: null, mixer: null, crawl: null, run: null, strike: null, yaw: 0, bitAt: -1, skitter: 0 };
+    b = { index, kind, root: new Group(), model: null, mixer: null, crawl: null, run: null, strike: null, yaw: 0, bitAt: -1, skitter: 0, chit: 1 + Math.random() * 3, ran: false };
     this.group.add(b.root);
     this.bodies.set(index, b);
     return b;
@@ -397,6 +400,16 @@ export class SpidersView {
           b.skitter = 0.5 + Math.random() * 0.6;
           this.o.sound.spiderSkitter(Math.max(0, 1 - Math.hypot(camera.position.x - _p.x, camera.position.z - _p.z) / 14));
         }
+        // B10: its voice: a chitter now and then (more often running), a hiss as it breaks into a run.
+        const near = Math.max(0, 1 - Math.hypot(camera.position.x - _p.x, camera.position.z - _p.z) / 18);
+        b.chit -= dt;
+        if (b.chit <= 0) {
+          b.chit = (fast > 0.5 ? 1.2 : 2.6) + Math.random() * 2.5;
+          this.o.sound.spiderChitter(near);
+        }
+        const running = fast > 0.6;
+        if (running && !b.ran) this.o.sound.spiderHiss(near);
+        b.ran = running;
       }
     }
     // Gone: dropped from the scene.

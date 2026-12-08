@@ -95,6 +95,12 @@ export class Lobby {
     return e.state === "locked" ? "locked" : def;
   }
 
+  /** B18: a mode a private room's leader may switch their room to, or null. */
+  modeFor(peer: Peer, id: string): ModeDef | null {
+    const d = this.openFor(peer, id);
+    return typeof d === "string" ? null : d;
+  }
+
   /** Who comes along: the whole party (its leader asks), or just them. A member can't pick for the party. */
   private crew(peer: Peer): Peer[] | ErrorCode {
     const party = peer.party ? this.parties.get(peer.party) : undefined;

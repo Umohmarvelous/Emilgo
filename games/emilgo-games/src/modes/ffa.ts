@@ -57,6 +57,7 @@ import { GunsView } from "../world/gunsView";
 import { SpidersView } from "../world/spidersView";
 import type { SpidersModule } from "../game/modules/spiders";
 import { HitFlash } from "../world/hitFlash";
+import { PALETTE, TeamMarks, type TeamBody } from "../world/teamMarks";
 import { KillCam, type KillCamFrame } from "../world/killCam";
 import { ReplayOverlay } from "../ui/replay";
 import { getLang, t } from "../ui/i18n";
@@ -268,6 +269,10 @@ export class FfaMode implements GameMode {
   private readonly juice = new Juice();
   /** 7 Dec 2026: what your rounds land on blinks white. */
   private readonly flash = new HitFlash();
+  /** 7 Dec 2026 (B19): squads' colours: chevrons over heads, rings at feet, bands and a badge on the body. */
+  private teams: TeamMarks | null = null;
+  private readonly teamBodies: TeamBody[] = [];
+  private readonly teamSeen: { at: number; on: boolean }[] = [];
   /** v9: each body's armour as last seen (an armour break), your kills' times (streaks), who last dropped you. */
   private readonly lastAr = new Map<string, number>();
   private readonly killTimes: number[] = [];
@@ -918,7 +923,11 @@ export class FfaMode implements GameMode {
         break;
       case "portal":
         // v10 (row 15): through your own Glyph Portal: the camera there at once (not swept across the world).
-        if (e.id === me.id && e.at === -1) h.sound.cine("portal-out");
+        if (e.id === me.id && e.at === -1) {
+          h.sound.cine("portal-out");
+          this.portalFlare();
+          h.haptic("heavy");
+        }
         if (e.id === me.id && e.at === -1) h.rig.follow(true, { x: me.x, z: me.z, y: me.y, stance: me.stance, ground: me.h }, h.rig.yaw, 0.12);
         break;
       case "respawn": {
@@ -1436,6 +1445,7 @@ export class FfaMode implements GameMode {
     if (this.gunsView) this.gunFrame(dt, m, me, kc);
     this.spiders?.update(dt, m, h.camera);
     this.flash.update(dt);
+    this.teamFrame(dt, m, me);
     this.fieldFrame(m, me);
     this.soundFrame(dt, m, me);
     const trPin = this.treasure?.update(dt, m, h.camera, this.marks).pin ?? null;
@@ -1835,6 +1845,72 @@ export class FfaMode implements GameMode {
     }
   }
 
+  /**
+   * 7 Dec 2026 (B19, the owner: "separate colours ... like CODM, the red team has a red badge on their clothes ...
+   * easily identified from a far distance"): with squads, your squad wears blue, the next red, then the rest of
+   * PALETTE, on the body (Human.setTeam) and as a chevron over the head and a ring at the feet (TeamMarks). Solo
+   * matches wear none. A camouflaged rival wears the colour they're showing.
+   */
+  private teamFrame(dt: number, m: Match, me: Contestant): void {
+    const crowd = this.host.crowd;
+    const sizes = m.squadSizes();
+    let squads = false;
+    for (const n of sizes.values()) if (n > 1) squads = true;
+    if (!squads) {
+      if (this.teams) {
+        this.teams.dispose();
+        this.teams = null;
+        for (const c of m.contestants) crowd.human(c.index)?.setTeam?.(null);
+      }
+      return;
+    }
+    if (!this.teams) this.teams = new TeamMarks(this.ms.group);
+    const gd = m.module<GadgetsModule>("gadgets");
+    const mine = m.squads[me.index];
+    const slotOf = new Map<number, number>([[mine, 0]]);
+    for (const c of m.contestants) {
+      const sq = m.squads[c.index];
+      if (!slotOf.has(sq)) slotOf.set(sq, slotOf.size);
+    }
+    const bodies = this.teamBodies;
+    bodies.length = 0;
+    const cam = this.host.camera;
+    const space = m.world.space;
+    for (const c of m.contestants) {
+      const shown = gd ? gd.shownSquad(m, c.index) : m.squads[c.index];
+      const slot = slotOf.get(shown) ?? slotOf.get(m.squads[c.index]) ?? 1;
+      const hu = crowd.human(c.index);
+      hu?.setTeam?.(PALETTE[slot % PALETTE.length]);
+      let x = c.x;
+      let y = c.h + c.y;
+      let z = c.z;
+      if (hu) {
+        const e = hu.mesh.matrixWorld.elements;
+        x = e[12];
+        y = e[13];
+        z = e[14];
+      }
+      const alive = c.status === "alive" && !m.seated(c) && !(gd && gd.hidden(m, c.index) && c !== me);
+      bodies.push({ x, y, z, slot, mine: m.squads[c.index] === mine, alive, me: c === me });
+    }
+    const seen = this.teamSeen;
+    const t = m.elapsed;
+    this.teams.update(dt, bodies, cam, this.host.renderer?.domElement.clientHeight ?? innerHeight, (b) => {
+      const i = bodies.indexOf(b);
+      const s = (seen[i] ??= { at: -1, on: false });
+      if (t - s.at < 0.2 && t >= s.at) return s.on;
+      // in plain view: nothing solid between the lens and their chest
+      const o = cam.position;
+      const dx = b.x - o.x;
+      const dy = b.y + 1.3 - o.y;
+      const dz = b.z - o.z;
+      const d = Math.hypot(dx, dy, dz);
+      s.on = d < 1 || space.ray(o.x, o.y, o.z, dx / d, dy / d, dz / d, d) >= d - 0.6;
+      s.at = t;
+      return s.on;
+    });
+  }
+
   /** Guns, each frame: the camera down the sights, the guns drawn, the gun HUD, a dry click. */
   private gunFrame(dt: number, m: Match, me: Contestant, kc: KillCamFrame | null): void {
     const h = this.host;
@@ -1956,6 +2032,9 @@ export class FfaMode implements GameMode {
   private portalCam(dt: number): void {
     const h = this.host;
     const w = this.ms.myWalk();
+    // 7 Dec 2026 (B6, the owner: "make the portal more cinematic"): the walk is a scene: cinema bars in, the HUD
+    // faded back, the lens pushing in as you go; through it, a flare of the portal's light (the "portal" event).
+    this.portalScene(!!w && (w.phase === "in" || w.u < 0.75));
     if (!w) {
       // The walk done: the last of the way back behind you (or you turn it yourself), then let go.
       if (this.pcamYaw === null) return;
@@ -1973,6 +2052,36 @@ export class FfaMode implements GameMode {
     h.rig.yaw += d * (1 - Math.exp(-dt * (w.phase === "in" ? 3.2 : 4)));
     h.rig.pitch += (0.1 - h.rig.pitch) * (1 - Math.exp(-dt * 3));
     h.rig.adsWant = 0;
+  }
+
+  private pcine: HTMLElement | null = null;
+  private pcineOn = false;
+
+  private portalScene(on: boolean): void {
+    if (on === this.pcineOn) return;
+    this.pcineOn = on;
+    const h = this.host;
+    if (!this.pcine) {
+      this.pcine = document.createElement("div");
+      this.pcine.className = "pcine";
+      this.pcine.innerHTML = `<i class="pc-flash"></i>`;
+      h.ui.appendChild(this.pcine);
+    }
+    this.pcine.classList.toggle("on", on);
+    for (const r of [this.play.root, this.fk.root]) {
+      r.style.transition = "opacity 0.45s";
+      r.style.opacity = on ? "0.12" : "";
+    }
+    if (on) h.rig.push(0.84, 2.6);
+  }
+
+  /** B6: through the gate: the flare. */
+  private portalFlare(): void {
+    const el = this.pcine;
+    if (!el) return;
+    el.classList.remove("flare");
+    void el.offsetWidth;
+    el.classList.add("flare");
   }
 
   /** A kill cam frame: the screen given over to it, the lens behind the killer, turned towards you. */
@@ -2132,6 +2241,10 @@ export class FfaMode implements GameMode {
     this.fk.dispose();
     this.juice.dispose();
     this.flash.clear();
+    this.teams?.dispose();
+    this.teams = null;
+    this.pcine?.remove();
+    this.pcine = null;
     this.worldSound.dispose();
     h.scene.remove(this.scenery.group);
     this.scenery.dispose();

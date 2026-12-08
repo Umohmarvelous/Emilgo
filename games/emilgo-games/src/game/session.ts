@@ -57,7 +57,8 @@ import { setWarmTarget, warmScene as warmAll } from "../graphics/warm";
 import { busyWhile } from "../ui/busy";
 import { QuickChat } from "../ui/quickchat";
 import { Scoreboard } from "../ui/scoreboard";
-import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode, type StoreState } from "../ui/screens";
+import { Screens, honourTitle, naira, payoutOf, type FfaResultView, type LobbyState, type LobbyTab, type OnlineAvailability, type PlayMode, type RoomPanel, type StoreState } from "../ui/screens";
+import { ROOM_ITEMS, ROOM_TEAMS, ROOM_TIMES } from "./core/roomOpts";
 import { NetStatus } from "../ui/netstatus";
 import { showInterstitial } from "../ui/interstitial";
 import { artForMap, LOBBY_ART_URL, nextDrop } from "../ui/places";
@@ -1544,7 +1545,70 @@ export class Game {
     this.stage.setFraming("center");
     this.stage.interactive = true;
     this.loop.setFpsCap(30);
-    this.screens.room(this.room, me, net.serverNow(), this.onlineError);
+    this.screens.room(this.room, me, net.serverNow(), this.onlineError, this.roomPanel());
+  }
+
+  /** B18: the private room panel's lists: the modes this leader may pick, and their own switches. */
+  private roomPanel(): RoomPanel {
+    const modes = catalog(this.content.manifest, { xp: this.rankXp })
+      .filter((e) => e.def.family === "ffa" && e.state === "play" && !e.def.tags?.includes("staked"))
+      .map((e) => ({ id: e.def.id, name: e.def.name.en }));
+    const st = this.settings;
+    return {
+      modes,
+      mine: [
+        ["autoFire", "Auto-fire", st.autoFire],
+        ["aimAssist", "Aim assist", st.aimAssist],
+        ["firstPerson", "First person", st.firstPerson],
+        ["haptics", "Vibration", st.haptics],
+        ["blood", "Blood", st.blood],
+        ["shake", "Camera shake", st.shake],
+        ["killFeed", "Kill feed", st.killFeed],
+        ["mapSize", "Map size", st.mapSize],
+      ],
+    };
+  }
+
+  /** B18: the leader's arrow on a room option: the next value (round), sent; the server's room update redraws. */
+  private roomOptStep(key: string, dir: number): void {
+    const ro = this.room?.ro;
+    if (!ro || !this.net) return;
+    const p = this.roomPanel();
+    const turn = <T,>(list: readonly T[], v: T): T => list[(Math.max(0, list.indexOf(v)) + dir + list.length) % list.length];
+    const def = this.content.manifest.modes.find((d) => d.id === ro.mode);
+    const n = this.room!.players.length;
+    let v: number | string;
+    switch (key) {
+      case "mode":
+        v = turn(p.modes.map((m) => m.id), ro.mode);
+        break;
+      case "size":
+        v = turn(NET.privateSizes.filter((x) => x >= Math.max(2, n) && x <= (def?.players.max ?? 99)), ro.size);
+        break;
+      case "time":
+        v = turn(ROOM_TIMES, ro.time as (typeof ROOM_TIMES)[number]);
+        break;
+      case "teams":
+        v = turn(ROOM_TEAMS, ro.teams as (typeof ROOM_TEAMS)[number]);
+        break;
+      case "respawn":
+        v = turn([2, 1, 0], ro.respawn);
+        break;
+      case "items":
+        v = turn(ROOM_ITEMS, ro.items as (typeof ROOM_ITEMS)[number]);
+        break;
+      case "swarm":
+      case "spiders":
+      case "zone":
+      case "airfall":
+      case "boats":
+      case "lock":
+        v = ro[key] ? 0 : 1;
+        break;
+      default:
+        return;
+    }
+    this.net.send({ t: "ropt", o: { [key]: v } });
   }
 
   /** Leave any room (the lobby keeps a light connection for the counts). */
@@ -2684,6 +2748,25 @@ export class Game {
       case "ready":
         this.net?.send({ t: "ready", on: d.on === "1" });
         break;
+      case "ropt":
+        this.roomOptStep(d.k ?? "", Number(d.d) || 1);
+        break;
+      case "rp-toggle":
+      case "rp-tab":
+        if (this.screens.roomPanelAct(act, node as HTMLElement)) this.showRoom();
+        break;
+      case "rmine": {
+        // B18: your own switches, from the room panel (yours only: saved like Settings').
+        const key = d.k as keyof Settings;
+        const st = this.settings as unknown as Record<string, unknown>;
+        if (key === "mapSize") st.mapSize = (["small", "medium", "large"] as const)[(["small", "medium", "large"].indexOf(this.settings.mapSize) + 1) % 3];
+        else if (typeof st[key] === "boolean") st[key] = !st[key];
+        else break;
+        this.applySettings();
+        saveSettings(this.host, this.settings);
+        this.showRoom();
+        break;
+      }
       case "room":
         this.endRound();
         this.hud.show(false);

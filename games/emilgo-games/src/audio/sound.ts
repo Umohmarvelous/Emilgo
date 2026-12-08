@@ -1269,6 +1269,33 @@ export class Sound {
     for (let k = 0; k < 5; k++) this.noise(t + k * 0.032, 0.018, { gain: 0.07 * near, freq: 4600 - k * 200, type: "bandpass" });
   }
 
+  /**
+   * 7 Dec 2026 (B10, the owner: "spider sounds"): its chitter: a fast, uneven run of mandible clicks, each a little
+   * different, over a thin rasping whine. Close ones only, now and then.
+   */
+  spiderChitter(near: number): void {
+    if (near <= 0.08 || this.busy(VOICE_CAP - 12)) return;
+    const t = this.now;
+    const n = 7 + Math.floor(Math.random() * 7);
+    let at = t;
+    const base = 2100 + Math.random() * 900;
+    for (let k = 0; k < n; k++) {
+      this.noise(at, 0.012, { gain: 0.11 * near * (0.6 + Math.random() * 0.4), freq: base + Math.random() * 1400, type: "bandpass" });
+      at += 0.016 + Math.random() * 0.03;
+    }
+    this.tone(1650 + Math.random() * 300, t, at - t + 0.04, { type: "sawtooth", gain: 0.018 * near, to: 1250, attack: 0.02 });
+  }
+
+  /** B10: one turning to run at you: a rising hiss with a rattle in it. */
+  spiderHiss(near: number): void {
+    if (near <= 0.05 || this.busy(VOICE_CAP - 10)) return;
+    const t = this.now;
+    this.noise(t, 0.55, { gain: 0.15 * near, freq: 4200, type: "highpass" });
+    this.noise(t + 0.08, 0.4, { gain: 0.09 * near, freq: 2600, type: "bandpass" });
+    for (let k = 0; k < 6; k++) this.noise(t + 0.1 + k * 0.05, 0.02, { gain: 0.08 * near, freq: 3000 + k * 160, type: "bandpass" });
+    this.tone(700, t, 0.5, { type: "sawtooth", gain: 0.03 * near, to: 1100, attack: 0.15 });
+  }
+
   /** A bite: a hiss and a wet snap. */
   spiderBite(near: number): void {
     if (near <= 0.03 || this.busy(VOICE_CAP - 8)) return;

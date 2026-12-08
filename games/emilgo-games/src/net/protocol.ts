@@ -11,6 +11,7 @@
 // Nothing here identifies a person beyond the display name the host gave us.
 // No ids from Lagos Life or EMILGO ever reach the server in Phase 2.
 
+import type { RoomOpts } from "../game/core/roomOpts";
 import { NET } from "../config";
 import { EMOTE_IDS, type EmoteId } from "../social/emotes";
 import { filterChat } from "../social/filter";
@@ -23,6 +24,8 @@ export type ClientMsg =
   | { t: "hello"; v: number; name: string; resume?: string }
   /** A private room for a Free For All mode (m, its id). */
   | { t: "create"; size: number; m: string }
+  /** B18: a private room's leader changes its options (game/core/roomOpts.ts); the rest are refused. */
+  | { t: "ropt"; o: Partial<RoomOpts> }
   /** Free For All's public queue for a featured mode (protocol 12). A party's leader brings the party. */
   | { t: "fq"; m: string; r?: boolean }
   /** A party (up to 4, kept together as a squad): make one, join one by its code, leave it. */
@@ -186,6 +189,8 @@ export interface RoomInfo {
   min: number;
   /** Ranked (Phase 6): double XP and the mode's harder rules. */
   rk?: boolean;
+  /** B18: a private room's options (its leader sets them; everyone sees them). */
+  ro?: RoomOpts;
 }
 
 export interface StartInfo {
@@ -315,6 +320,8 @@ const int = (v: unknown, min: number, max: number): number | null =>
   typeof v === "number" && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : null;
 
 /** Parse one client message. Returns null for anything malformed. */
+const ROOM_KEYS = ["size", "mode", "time", "teams", "respawn", "swarm", "spiders", "zone", "airfall", "boats", "items", "lock"];
+
 export function parseClient(raw: string): ClientMsg | null {
   if (raw.length > NET.maxMessageBytes) return null;
   let o: Record<string, unknown>;
@@ -340,6 +347,18 @@ export function parseClient(raw: string): ClientMsg | null {
       const size = int(o.size, 0, 99);
       if (size === null || !NET.privateSizes.includes(size)) return null;
       return typeof o.m === "string" && MODE_ID.test(o.m) ? { t: "create", size, m: o.m } : null;
+    }
+    case "ropt": {
+      // B18: only known keys, numbers (the mode: an id); mergeRoomOpts checks the ranges.
+      const src = o.o;
+      if (!src || typeof src !== "object" || Array.isArray(src)) return null;
+      const out: Record<string, number | string> = {};
+      for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+        if (!ROOM_KEYS.includes(k)) return null;
+        if (k === "mode" ? typeof v === "string" && MODE_ID.test(v) : typeof v === "number" && Number.isFinite(v)) out[k] = v as number | string;
+        else return null;
+      }
+      return { t: "ropt", o: out as Partial<RoomOpts> };
     }
     case "fq":
       return typeof o.m === "string" && MODE_ID.test(o.m) ? { t: "fq", m: o.m, ...(o.r === true ? { r: true } : {}) } : null;

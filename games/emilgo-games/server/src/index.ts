@@ -493,6 +493,9 @@ function handle(peer: Peer, msg: ClientMsg): void {
     case "create":
       sendErr(peer, lobby.create(peer, msg.size, msg.m));
       break;
+    case "ropt":
+      room?.setOpts(peer, msg.o, (id) => lobby.modeFor(peer, id));
+      break;
     case "join":
       sendErr(peer, lobby.join(peer, msg.code));
       break;
