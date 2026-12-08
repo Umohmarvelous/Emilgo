@@ -368,7 +368,8 @@ export class GunsModule implements RuleModule {
     const t = m.elapsed;
     const K = GUNS.kinds[kind];
     const a = m.aims[i];
-    this.nextAt[i] = t + 1 / K.rate;
+    // 7 Dec 2026: FRENZY (the swarm's wave cleared): twice the rate of fire.
+    this.nextAt[i] = t + 1 / (K.rate * (m.effect(c, "frenzy") > 0 ? 2 : 1));
     if (K.hold > 0) this.holdAt[i] = t + 1 / K.hold;
     this.mag[i][s]--;
     const moving = Math.hypot(c.vx, c.vz) > 0.6;

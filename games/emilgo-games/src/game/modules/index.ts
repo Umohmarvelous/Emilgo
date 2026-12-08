@@ -58,7 +58,8 @@ export function makeModules(mods: Partial<Record<ModuleId, Record<string, unknow
   if (mods.guns || (mods.melee && !mods.tag && !mods.blackout)) {
     out.push(new GunsModule(mods.guns));
     // v10: and the spiders with them (after the guns: their bites hurt through the guns' health).
-    if (FEATURES.spiders) out.push(new SpidersModule());
+    // (7 Dec 2026: `guns.swarm` turns on the swarm's waves: Play Solo, or a private room's choice.)
+    if (FEATURES.spiders) out.push(new SpidersModule({ swarm: (mods.guns as { swarm?: unknown } | undefined)?.swarm === true }));
     // 1 Dec 2026: and the mythic abilities, every operator's alike (modules/abilities.ts).
     out.push(new AbilitiesModule());
   }

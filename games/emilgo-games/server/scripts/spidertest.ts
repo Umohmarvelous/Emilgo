@@ -325,6 +325,32 @@ console.log("the phone's copy:");
   check(pst.live.length === sst.live.length, `the same ones up (${pst.live.length} / ${sst.live.length})`);
 }
 
+console.log("the swarm (Play Solo):");
+{
+  const s = settings(false);
+  s.modules.guns = { ...(s.modules.guns ?? {}), swarm: true };
+  const w = new Match({ seed: 9, world, settings: s, countdown: 0.1, contestants: [{ id: "p0", name: "P0", bot: false }] });
+  const ws = w.module<SpidersModule>("spiders")!;
+  const wg = w.module<GunsModule>("guns")!;
+  check(ws.swarm, "the swarm is on when the room asks");
+  const ev: MatchEvent[] = [];
+  run(w, 14, ev, () => {
+    put(w, "p0", YARD[0], YARD[1]);
+    wg.hp[0] = GUNS.hp;
+  });
+  const waves = of(ev, "swarm").filter((e) => e.on === 0);
+  check(waves.length === 1 && waves[0].wave === 1 && waves[0].n > 0, `wave 1 comes for the player (${waves[0]?.n ?? 0} spiders)`);
+  // clear it: every spider on the player shot down at once
+  for (const sp of [...ws.live]) if (sp.alive) ws.hurt(w, sp, 1e4, w.get("p0")!);
+  const ev2: MatchEvent[] = [];
+  run(w, 0.5, ev2, () => put(w, "p0", YARD[0], YARD[1]));
+  const cleared = of(ev2, "swarm").filter((e) => e.on === 1);
+  check(cleared.length === 1, "wave cleared: frenzy granted");
+  check(w.effect(w.get("p0")!, "frenzy") > 0, "frenzy on");
+  const plain = newMatch(9, false, [false]);
+  check(!plain.module<SpidersModule>("spiders")!.swarm, "no swarm without it");
+}
+
 void p1;
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);

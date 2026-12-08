@@ -55,6 +55,7 @@ import { WorldSound } from "../audio/world";
 import { emittersOf, Scenery } from "../world/scenery";
 import { GunsView } from "../world/gunsView";
 import { SpidersView } from "../world/spidersView";
+import type { SpidersModule } from "../game/modules/spiders";
 import { HitFlash } from "../world/hitFlash";
 import { KillCam, type KillCamFrame } from "../world/killCam";
 import { ReplayOverlay } from "../ui/replay";
@@ -1060,7 +1061,22 @@ export class FfaMode implements GameMode {
           this.combat?.hitMark(false, true);
           h.sound.hitMarker(false, true);
           h.haptic("select");
-          h.hud.pushFeed(t("Spider down: it dropped something"), "safe");
+          // (in the swarm, the count on the wave says it; the feed would flood)
+          if (!m.module<SpidersModule>("spiders")?.swarm) h.hud.pushFeed(t("Spider down: it dropped something"), "safe");
+        }
+        break;
+      case "swarm":
+        // 7 Dec 2026: the swarm's waves (Play Solo): a wave coming, a wave cleared and the FRENZY it earns.
+        if (e.id === me.id) {
+          if (e.on === 0) {
+            this.juice.award("wave", `${t("Wave")} ${e.wave} · ${e.n}`);
+            h.sound.cine("braam");
+            h.haptic("heavy");
+          } else {
+            this.juice.award("cleared", t("Frenzy: double fire rate"));
+            h.sound.cine("triumph");
+            h.haptic("select");
+          }
         }
         break;
       case "spbite":

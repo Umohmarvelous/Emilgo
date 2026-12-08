@@ -129,6 +129,8 @@ const PCM: Record<string, string> = {
   "Lagos Life match": "Lagos Life match",
   "Make a room and share its code, or join one": "Make room, share the code, or join one",
   Practice: "Practice",
+  "Play Solo": "Play Solo",
+  "Solo: no XP. Play online to rank up.": "Solo no dey give XP. Play online to rank up.",
   Stakes: "Stake",
   "You're offline": "You no dey online",
   "You're offline right now.": "You no dey online now.",

@@ -1208,7 +1208,7 @@ export class Game {
     const net = this.ensureNet();
     if (!net) {
       // No server URL configured at all: the only online modes that can run are none.
-      this.playError = "Online play isn't set up in this build. Use Practice, or install with a game server.";
+      this.playError = "Online play isn't set up in this build. Use Play Solo, or install with a game server.";
       if (this.screens.name === "play") this.showPlay();
       else this.showPlay();
       return;
@@ -2968,7 +2968,11 @@ export class Game {
     void this.ensureNaija(def.map).then((w) => {
       // Cancelled while it built.
       if (this.screens.name !== "room" || this.room || this.gm) return;
-      this.beginFfa(this.v3!.FfaMode.practice(this.modeHost(), w, def, randomSeed(), this.host.player.name || "You"));
+      // 7 Dec 2026: Play Solo is the swarm: waves of spiders, bigger each time (game/modules/spiders.ts SWARM).
+      const mods = def.modules as Record<string, Record<string, unknown> | undefined>;
+      const shooter = !!mods.guns || (!!mods.melee && !mods.tag && !mods.blackout);
+      const solo: ModeDef = shooter ? ({ ...def, modules: { ...def.modules, guns: { ...(mods.guns ?? {}), swarm: true } } } as ModeDef) : def;
+      this.beginFfa(this.v3!.FfaMode.practice(this.modeHost(), w, solo, randomSeed(), this.host.player.name || "You"));
     }, () => this.matchLoadFailed());
   }
 

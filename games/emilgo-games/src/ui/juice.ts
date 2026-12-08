@@ -42,7 +42,7 @@ interface Arc {
   live: boolean;
 }
 
-export type BadgeId = "headshot" | "double" | "triple" | "multi" | "longshot" | "first" | "blank" | "revenge" | "break";
+export type BadgeId = "headshot" | "double" | "triple" | "multi" | "longshot" | "first" | "blank" | "revenge" | "break" | "wave" | "cleared";
 
 const BADGES: Record<BadgeId, { label: string; sub?: string; tier: number }> = {
   headshot: { label: "Headshot", tier: 1 },
@@ -54,6 +54,9 @@ const BADGES: Record<BadgeId, { label: string; sub?: string; tier: number }> = {
   blank: { label: "Point blank", tier: 1 },
   revenge: { label: "Revenge", tier: 2 },
   break: { label: "Armour break", tier: 1 },
+  // 7 Dec 2026: the swarm (Play Solo).
+  wave: { label: "Swarm incoming", tier: 2 },
+  cleared: { label: "Wave cleared", tier: 3 },
 };
 
 export class Juice {

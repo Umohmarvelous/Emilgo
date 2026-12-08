@@ -147,8 +147,30 @@ const _p = { x: 0, z: 0 };
 /** How far the Ancestral Ward's dome drives the creatures off (m from the operator). */
 const REPEL = DOME.r + 4;
 
+/**
+ * 7 Dec 2026 (the owner: the casual horde shooter's feel "applied only to the practice gameplay only (which will be
+ * changed to play solo)" — a private room can switch it on): the swarm. Waves of spiders come for each player, bigger
+ * every time: wave n is `base + per·n` of them (to `top`), `first` s in, then `every` s apart, or `rest` s after the
+ * last one's cleared. Clearing a wave: FRENZY (double fire rate, `frenzy` s), rounds and a plate dropped at your feet.
+ */
+export const SWARM = { first: 12, every: 26, rest: 5, base: 3, per: 2, top: 16, most: 44, perTarget: 18, frenzy: 8, spread: 14 } as const;
+
 export class SpidersModule implements RuleModule {
   readonly id = "spiders" as const;
+  /** 7 Dec 2026: the swarm's waves are on (Play Solo; a private room's choice). */
+  readonly swarm: boolean;
+  /** Per player: the wave they're on (0 none yet), when the next comes, how many of this wave are still out. */
+  wave: number[] = [];
+  private waveAt: number[] = [];
+  private waveLeft: number[] = [];
+  private readonly mostNow: number;
+  private readonly perNow: number;
+
+  constructor(opts: { swarm?: boolean } = {}) {
+    this.swarm = !!opts.swarm;
+    this.mostNow = this.swarm ? SWARM.most : SPIDERS.most;
+    this.perNow = this.swarm ? SWARM.perTarget : SPIDERS.perTarget;
+  }
   readonly list: Spider[] = [];
   readonly live: Spider[] = [];
   readonly nests: Nest[] = [];
@@ -167,6 +189,42 @@ export class SpidersModule implements RuleModule {
     this.activeAt = new Float64Array(n);
     this.lastYaw = new Float64Array(n);
     this.idleNext = new Float64Array(n).fill(Infinity);
+    this.wave = new Array(n).fill(0);
+    this.waveAt = new Array(n).fill(SWARM.first);
+    this.waveLeft = new Array(n).fill(0);
+  }
+
+  /** 7 Dec 2026: the swarm's next wave on player c, round them (open ground only). */
+  private nextWave(m: Match, c: Contestant): void {
+    const i = c.index;
+    const w = ++this.wave[i];
+    const n = Math.min(SWARM.top, SWARM.base + SWARM.per * w);
+    const before = this.onTarget(i);
+    this.crawl(m, c, c.x, c.z, n, SWARM.spread);
+    this.waveLeft[i] = this.onTarget(i) - before;
+    this.waveAt[i] = m.elapsed + SWARM.every;
+    m.emit({ type: "swarm", id: c.id, wave: w, n: this.waveLeft[i], on: 0 });
+  }
+
+  /** 7 Dec 2026: the swarm, every step: a wave due, or one cleared (FRENZY and a gift). */
+  private stepSwarm(m: Match): void {
+    const t = m.elapsed;
+    for (const c of m.contestants) {
+      const i = c.index;
+      if (c.bot || c.status !== "alive" || m.seated(c)) continue;
+      if (this.wave[i] > 0 && this.waveLeft[i] > 0 && this.onTarget(i) === 0) {
+        this.waveLeft[i] = 0;
+        m.setEffect(c, "frenzy", SWARM.frenzy);
+        const g = this.guns(m);
+        if (g) {
+          g.gift(m, "ammo", c.x + 0.8, c.z, c.h);
+          if (this.wave[i] % 2 === 0) g.gift(m, "plate", c.x - 0.8, c.z, c.h);
+        }
+        m.emit({ type: "swarm", id: c.id, wave: this.wave[i], n: 0, on: 1 });
+        this.waveAt[i] = Math.min(this.waveAt[i], t + SWARM.rest);
+      }
+      if (t >= this.waveAt[i]) this.nextWave(m, c);
+    }
   }
 
   /**
@@ -217,6 +275,7 @@ export class SpidersModule implements RuleModule {
 
   step(m: Match): void {
     const t = m.elapsed;
+    if (this.swarm) this.stepSwarm(m);
     // Who's idle.
     for (const c of m.contestants) {
       const i = c.index;
@@ -296,7 +355,7 @@ export class SpidersModule implements RuleModule {
         if (c.status !== "alive") continue;
       }
       if (t >= s.t1) this.leg(m, s, c);
-      if (t - s.hurtAt >= SPIDERS.breed && this.live.length < SPIDERS.most && this.onTarget(s.tg) < SPIDERS.perTarget) {
+      if (t - s.hurtAt >= SPIDERS.breed && this.live.length < this.mostNow && this.onTarget(s.tg) < this.perNow) {
         s.hurtAt = t;
         this.spawn(m, s.kind === "brood" ? "runner" : s.kind, c, _p.x + (this.rng.next() - 0.5) * 1.6, _p.z + (this.rng.next() - 0.5) * 1.6);
       }
@@ -306,7 +365,7 @@ export class SpidersModule implements RuleModule {
   /** n crawl out round (x, z) (within `spread` m) after c: open ground only. */
   private crawl(m: Match, c: Contestant, x: number, z: number, n: number, spread: number): void {
     for (let k = 0; k < n; k++) {
-      if (this.live.length >= SPIDERS.most || this.onTarget(c.index) >= SPIDERS.perTarget) return;
+      if (this.live.length >= this.mostNow || this.onTarget(c.index) >= this.perNow) return;
       const brood = k === 0 && Math.floor(this.rng.next() * SPIDERS.broodOdds) === 0;
       const kind: SpiderKind = brood ? "brood" : this.rng.next() < 0.3 ? "runner" : "spider";
       for (let tries = 0; tries < 6; tries++) {

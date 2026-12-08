@@ -190,7 +190,7 @@ const ROMAN = ["I", "II", "III", "IV", "V"];
  * and a rank up's badge (hidden until the roll ends, then it pops). Practice: no XP.
  */
 function xpHtml(r: FfaResultView): string {
-  if (!r.online) return `<div class="lbl"><span>${esc(t("Practice: no XP. Play online to rank up.")).toUpperCase()}</span></div>`;
+  if (!r.online) return `<div class="lbl"><span>${esc(t("Solo: no XP. Play online to rank up.")).toUpperCase()}</span></div>`;
   const k = r.rank;
   const next = k.top ? "" : ` → ${ROMAN[k.division] ?? ""}`;
   const head = `<div class="lbl"><span>XP <b data-xpn>${r.xp === null ? "…" : "+0"}</b>${r.xpNote ? ` <small>${esc(r.xpNote)}</small>` : ""}</span><span>${esc(k.name.toUpperCase())}${r.rankUp ? "" : next}</span></div>`;
@@ -1154,7 +1154,7 @@ export class Screens {
     const info: Record<PlayMode, { name: string; sub: string; icon: string; tag: string }> = {
       new: { name: "Quick match", sub: "This week's featured modes · 12 players", icon: "people", tag: "Online" },
       friends: { name: "Private room", sub: "Any mode you've unlocked, with your people", icon: "invite", tag: "Online" },
-      solo: { name: "Practice", sub: "The big world on your own: learn the moves", icon: "target", tag: "Alone" },
+      solo: { name: "Play Solo", sub: "Hold off the swarm, wave after wave: the big world on your own", icon: "target", tag: "Alone" },
       lagos: { name: "Lagos Life match", sub: "The Flag Duel · 2–4 players · optional stakes", icon: "trophy", tag: "Stakes" },
     };
     const order: PlayMode[] = ["new", "friends", "solo", "lagos"];
@@ -1208,7 +1208,7 @@ export class Screens {
            ${ranked}
            ${s.mutator ? `<span class="small mu pdesc">${icon("star", "", 12)} ${esc(t("This week"))}: ${esc(t(s.mutator))}</span>` : ""}
            ${p ? `<span class="small pdesc">${esc(p.blurb.en)} ${p.players.min === p.players.max ? `${p.players.max} players` : `${p.players.min}–${p.players.max} players`}${p.players.squad[1] > 1 ? `, squads of ${p.players.squad[0] === p.players.squad[1] ? p.players.squad[0] : `up to ${p.players.squad[1]}`}` : ""}${p.modules.zone?.clock === true ? "" : `, ${Math.round(p.time / 60)} min`}.</span>` : ""}`;
-    const label = s.mode === "friends" ? "Make a room" : s.mode === "solo" ? "Practice" : s.mode === "lagos" ? "Stakes" : "Start Match";
+    const label = s.mode === "friends" ? "Make a room" : s.mode === "solo" ? "Play Solo" : s.mode === "lagos" ? "Stakes" : "Start Match";
     const blocked = off(s.mode) || s.connecting || (s.mode !== "lagos" && !picked) || (s.mode === "new" && !lead);
 
 
