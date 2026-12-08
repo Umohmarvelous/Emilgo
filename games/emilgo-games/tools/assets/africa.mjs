@@ -95,6 +95,11 @@ export const MODELS = [
   // v11 (row 5, the owner: "chest model"): the treasure chests, "Old wooden chest" by Yury Misiyuk (CC-BY 4.0), the
   // size of the drawn one (treasure.ts CHEST); split at its lid's seam where it's used (the lid swings).
   ["chest", "45f93c78e5174036801bfb535c139ac7", "rock", { w: 0.8 }],
+  // v11 (row 13) / B21: Treasure Hunt's upload machine, "Sci-fi Terminal" by Tronin Dmitry (CC-BY 4.0), a console
+  // a person's height; and (row 12) the Mythic rifle, "Sci Fi Assault rifle laser blaster" by Artem Goyko (CC-BY 4.0),
+  // its barrel along the model's z.
+  ["terminal", "78ac9439b01c45eebf0df2c5d16b04bf", "rock", { h: 1.5 }],
+  ["mythicrifle", "f730872e1ee843e9a3934e9e3f6719c0", "rock", { w: 0.9 }],
 ];
 
 await MeshoptSimplifier.ready;

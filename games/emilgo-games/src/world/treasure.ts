@@ -699,6 +699,23 @@ export class TreasureView {
     ringMesh.renderOrder = disc.renderOrder = 2;
     this.ringParts.push(ringMesh, disc);
     this.machine.add(body, lit, screen, ringMesh, disc);
+    // v11 (row 13) / B21: the downloaded "Sci-fi Terminal" (Tronin Dmitry, CC BY 4.0) once it has come, on the
+    // drawn kiosk's plinth (the drawn kiosk till then). Its own screen and lights; the ring still shows the upload.
+    void africaMesh("terminal", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
+      if (!m || this.gone) return;
+      const parts = m.parts.map((pt) => {
+        const mesh = new Mesh(pt.geometry, pt.material);
+        mesh.scale.setScalar(1.35);
+        mesh.position.y = 0.16;
+        mesh.castShadow = o.tier > 0;
+        return mesh;
+      });
+      body.geometry.dispose();
+      body.geometry = merge([part(new BoxGeometry(2.6, 0.16, 1.6), 0x8a8780, { p: [0, 0.08, 0] })]);
+      lit.visible = false;
+      screen.visible = false;
+      this.machine.add(...parts);
+    });
     // v7 (H6): while an upload runs, a pulse rolls out from the machine across the ground every PULSE_EVERY s.
     const pulseMat = new MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true });
     for (let k = 0; k < 2; k++) {

@@ -63,6 +63,12 @@ const MUZZLE: Record<GunKind, [number, number, number]> = {
 /** v11: the Mythic pistol model into the guns' frame (gunsView's mythic), and where its muzzle is then. */
 const MYTHIC_FIX = new Matrix4().compose(new Vector3(0, -0.045, 0.13), new Quaternion(), new Vector3(1.15, 1.15, 1.15));
 const MYTHIC_MUZZLE: [number, number, number] = [0, 0.035, 0.28];
+/**
+ * B21 (row 12): a Mythic rifle is the downloaded "Sci Fi Assault rifle laser blaster" (Artem Goyko, CC BY 4.0): its
+ * muzzle along +z, the grip a little behind its middle; brought to the hand and the built rifle's barrel line.
+ */
+const MYTHIC_RIFLE_FIX = new Matrix4().compose(new Vector3(0, -0.3, 0.19), new Quaternion(), new Vector3(1.4, 1.4, 1.4));
+const MYTHIC_RIFLE_MUZZLE: [number, number, number] = [0, 0.04, 0.82];
 const _mf = new Matrix4();
 /** Guns, loot and breakables are drawn this near, by tier (metres); people's guns a little further. */
 const VIEW = [45, 60, 80] as const;
@@ -342,6 +348,8 @@ export class GunsView {
    */
   private mythic: InstancedMesh[] = [];
   private mythicN = 0;
+  private mythicR: InstancedMesh[] = [];
+  private mythicRN = 0;
   private dead = false;
   /** Your aim's pitch and whether you're aiming (the session's camera). */
   myPitch = 0;
@@ -352,22 +360,25 @@ export class GunsView {
     const mat = realGunMaterial(o.tier);
     this.guns = GUN_KINDS.map((k) => this.inst(realGunGeometry(k, o.tier), mat, 64, true));
     this.casings = new Casings(o.tier, this.group, o.sound);
-    void africaMesh("drakefire", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
-      if (!m || this.dead) return;
-      const ims = m.parts.map((p) => {
-        const im = new InstancedMesh(p.geometry, p.material, 16);
-        im.instanceMatrix.setUsage(DynamicDrawUsage);
-        im.count = 0;
-        im.visible = false;
-        im.frustumCulled = false;
-        im.castShadow = o.tier > 0;
-        return im;
+    const mythicOf = (id: string, done: (ims: InstancedMesh[]) => void) =>
+      void africaMesh(id, o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
+        if (!m || this.dead) return;
+        const ims = m.parts.map((p) => {
+          const im = new InstancedMesh(p.geometry, p.material, 16);
+          im.instanceMatrix.setUsage(DynamicDrawUsage);
+          im.count = 0;
+          im.visible = false;
+          im.frustumCulled = false;
+          im.castShadow = o.tier > 0;
+          return im;
+        });
+        this.group.add(...ims);
+        void warmUp(ims).then(() => {
+          if (!this.dead) done(ims);
+        });
       });
-      this.group.add(...ims);
-      void warmUp(ims).then(() => {
-        if (!this.dead) this.mythic = ims;
-      });
-    });
+    mythicOf("drakefire", (ims) => (this.mythic = ims));
+    mythicOf("mythicrifle", (ims) => (this.mythicR = ims));
     const lit = o.tier === 0 ? new MeshLambertMaterial({ vertexColors: true }) : new MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.8 });
     this.ammo = this.inst(ammoGeometry(), lit, 48);
     // Its own material: the guns' carries instance colours, and one material on both kinds of mesh makes three.js re-pick its program every draw.
@@ -597,7 +608,15 @@ export class GunsView {
     // The guns in everyone's hands, and stowed (v11 P11).
     this.myMuzzleOk = false;
     this.mythicN = 0;
+    this.mythicRN = 0;
     const put = (gi: number, rarity: number, w: Matrix4): void => {
+      if (rarity >= 5 && GUN_KINDS[gi] === "rifle" && this.mythicR.length) {
+        if (this.mythicRN >= 16) return;
+        _mf.multiplyMatrices(w, MYTHIC_RIFLE_FIX);
+        for (const im of this.mythicR) im.setMatrixAt(this.mythicRN, _mf);
+        this.mythicRN++;
+        return;
+      }
       if (rarity >= 5 && GUN_KINDS[gi] === "pistol" && this.mythic.length) {
         if (this.mythicN >= 16) return;
         _mf.multiplyMatrices(w, MYTHIC_FIX);
@@ -670,7 +689,8 @@ export class GunsView {
       }
       put(gi, g.rarity[i][slot], _m);
       if (i === this.o.me && t >= 1) {
-        const mz = kind === "pistol" && g.rarity[i][slot] >= 5 && this.mythic.length ? MYTHIC_MUZZLE : MUZZLE[kind];
+        const myth = g.rarity[i][slot] >= 5;
+        const mz = kind === "pistol" && myth && this.mythic.length ? MYTHIC_MUZZLE : kind === "rifle" && myth && this.mythicR.length ? MYTHIC_RIFLE_MUZZLE : MUZZLE[kind];
         this.myMuzzle.set(mz[0], mz[1], mz[2]).applyMatrix4(_m);
         this.myMuzzleOk = true;
       }
@@ -741,6 +761,7 @@ export class GunsView {
     this.finish(this.drums, drums);
     for (let k = 0; k < this.guns.length; k++) this.finish(this.guns[k], counts[k], true);
     for (const im of this.mythic) this.finish(im, this.mythicN);
+    for (const im of this.mythicR) this.finish(im, this.mythicRN);
     this.finish(this.pillars, pillars, true);
 
     // The shots.
@@ -824,6 +845,7 @@ export class GunsView {
   dispose(): void {
     this.dead = true;
     for (const im of this.mythic) im.removeFromParent();
+    for (const im of this.mythicR) im.removeFromParent();
     // The crowd outlives the match: nobody keeps holding a gun in the lobby.
     for (let i = 0; i < 128; i++) {
       const h = this.o.crowd.human(i);
