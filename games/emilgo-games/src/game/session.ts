@@ -21,6 +21,7 @@
 // the pre-match screen → drop in → play → results. "How to play" opens the
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
+import { PerfHud } from "../ui/perfHud";
 import { avatarInner, shrinkPicture } from "../ui/avatars";
 import { ACESFilmicToneMapping, BackSide, Mesh, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
 
@@ -1645,6 +1646,9 @@ export class Game {
     this.hud.setOnline(false);
   }
 
+  /** C7/C12: the ?perf readout (ui/perfHud.ts). */
+  private readonly perf = new PerfHud(document.body);
+
   // ── Frame ─────────────────────────────────────────────────────────────────
 
   private render(frameDt: number): void {
@@ -1675,6 +1679,7 @@ export class Game {
       }
       this.updateSocial();
       this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
+      if (this.perf.on) this.perf.frame(frameDt * 1000, performance.now() - workStart, this.renderer.info.render, this.renderer.getPixelRatio(), this.spec.name);
       return;
     }
 
@@ -1682,6 +1687,7 @@ export class Game {
       this.gm.render(frameDt);
       this.updateSocial();
       this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
+      if (this.perf.on) this.perf.frame(frameDt * 1000, performance.now() - workStart, this.renderer.info.render, this.renderer.getPixelRatio(), this.spec.name);
       return;
     }
   }
@@ -2695,6 +2701,7 @@ export class Game {
         if (key === "sprintMode" && (d.val === "toggle" || d.val === "hold" || d.val === "auto")) this.settings.sprintMode = d.val;
         if (key === "lang" && (d.val === "en" || d.val === "pcm")) this.settings.lang = d.val;
         if (key === "gfxStyle" && GRADE_STYLES.includes(d.val as GradeStyle)) this.settings.gfxStyle = d.val as GradeStyle;
+        if (key === "camDist" && ["auto", "close", "standard", "far", "wide"].includes(d.val ?? "")) this.settings.camDist = d.val as Settings["camDist"];
         if (key === "lightMode" && (d.val === "auto" || d.val === "light" || d.val === "dark")) {
           this.settings.lightMode = d.val;
           this.stage.setLightMode(this.settings.lightMode);

@@ -15,6 +15,7 @@ import { GROWTH, GUN_KINDS, GUNS, HARMATTAN, MOVE, VEHICLES } from "../config";
 import { ITEM_DEFS, portalAct } from "../content/items";
 import { type ModeDef } from "../content/modes";
 import { Rng } from "../core/rng";
+import { camArm } from "../settings";
 import type { Contestant } from "../game/core/body";
 import { KIT, KIT_DEFAULT, wornFrom, type Worn } from "../shop/kit";
 import { Match, settingsOf, weeklyMutator, type MatchWorld } from "../game/core/match";
@@ -1205,8 +1206,11 @@ export class FfaMode implements GameMode {
     }
     // The camera: further back and higher; behind the car while you aren't looking round.
     const k = 1 - Math.exp(-dt * 4);
-    h.rig.arm += ((car ? 2.6 : 1) - h.rig.arm) * k;
-    h.rig.lift += ((car ? 0.7 : 0) - h.rig.lift) * k;
+    // 8 Dec 2026 (C2, the owner: "drift the camera further away ... only applies in solo and players can also change
+    // this ... in the settings"): Settings' camera distance (Auto: further back and a little higher in Play Solo).
+    const arm = camArm(h.settings, !this.online);
+    h.rig.arm += ((car ? Math.max(2.6, arm) : arm) - h.rig.arm) * k;
+    h.rig.lift += ((car ? 0.7 : 0.35 * (arm - 1)) - h.rig.lift) * k;
     const c = h.controls;
     if (car && car.speed > 1 && !c.looking) {
       const want = car.heading + Math.PI;

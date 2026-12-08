@@ -1575,6 +1575,7 @@ export class Screens {
         <div class="row-set"><span class="lbl"><b>Mouse</b><small>Computer: click to take the mouse (Esc gives it back), or drag as a stick</small></span>${seg("mouseLook", s.mouseLook, [["lock", "Mouse look"], ["stick", "Joystick"]])}</div>
         ${sw("stickTurn", "Camera follows the stick", "Pushing the move stick (or A / D) sideways turns the view with you, so you stay in sight. Phones, tablets and computers, either way up")}
         ${sw("autoCam", "Camera drifts back behind you", "Off: the camera stays where you leave it")}
+        <div class="row-set"><span class="lbl"><b>Camera distance</b><small>How far behind your operator the camera sits. Auto: further back in Play Solo, so you see all round you; over the shoulder online</small></span>${seg("camDist", s.camDist, [["auto", "Auto"], ["close", "Close"], ["standard", "Mid"], ["far", "Far"], ["wide", "Wide"]])}</div>
         ${sw("firstPerson", "Start in first person", "Switch any time with the eye button")}
         <div class="label" style="margin:14px 0 6px">All controls</div>
         <ul class="list ctl-list">${CONTROLS.map((c) => {
