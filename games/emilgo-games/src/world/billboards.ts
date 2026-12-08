@@ -75,6 +75,30 @@ export interface HouseInfo {
   runTop: number[];
 }
 
+/**
+ * Throws if `img` would taint a canvas (a host refusing CORS). 8 Dec 2026 (C12, lag): asked of a 1-pixel canvas kept
+ * on the CPU (willReadFrequently), where it was asked of the atlas's GPU canvas: a read back from the GPU stalls the
+ * frame while an ad's picture comes in mid-match.
+ */
+let taintG: CanvasRenderingContext2D | null = null;
+function probeTaint(img: CanvasImageSource): void {
+  if (!taintG) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 1;
+    taintG = c.getContext("2d", { willReadFrequently: true });
+  }
+  if (!taintG) return;
+  taintG.clearRect(0, 0, 1, 1);
+  taintG.drawImage(img, 0, 0, 1, 1);
+  try {
+    taintG.getImageData(0, 0, 1, 1);
+  } catch (e) {
+    // Tainted for good: a fresh canvas for the next picture.
+    taintG = null;
+    throw e;
+  }
+}
+
 type HouseKind = "modes" | "top" | "ranks" | "app";
 
 interface House {
@@ -507,7 +531,7 @@ export class BillboardView {
         const sg = scratch.getContext("2d")!;
         try {
           paintImage(sg, img, 0, 0, this.cw, this.ch);
-          sg.getImageData(0, 0, 1, 1);
+          probeTaint(img);
           const [x, y] = this.cellXY(wc);
           this.g.drawImage(scratch, x, y);
           this.ready.set(url, true);
@@ -520,7 +544,7 @@ export class BillboardView {
         const ug = up.getContext("2d")!;
         try {
           paintTall(ug, img, up.width, up.height);
-          ug.getImageData(0, 0, 1, 1);
+          probeTaint(img);
           this.putUpright(up, tc);
           this.ready.set(`p:${url}`, true);
         } catch {

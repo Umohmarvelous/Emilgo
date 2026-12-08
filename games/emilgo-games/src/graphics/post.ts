@@ -252,6 +252,15 @@ export class Post {
     renderer.getDrawingBufferSize(this.size);
     const w = Math.max(1, this.size.x);
     const h = Math.max(1, this.size.y);
+    // 8 Dec 2026 (C12, the owner: "lag while playing"): 4× multisampling of a half-float picture is a phone GPU's
+    // heaviest memory traffic at a sharp pixel ratio, where 2× looks the same (the pixels are small). 4× below 1.5.
+    // Changed only with the size (the governor's steps), never mid-frame.
+    const samples = renderer.getPixelRatio() >= 1.5 ? 2 : 4;
+    if (this.full.samples !== samples) {
+      this.full.dispose();
+      this.full.samples = samples;
+      this.full.setSize(1, 1);
+    }
     if (this.full.width !== w || this.full.height !== h) {
       this.full.setSize(w, h);
       if (this.full.depthTexture) {

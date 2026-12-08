@@ -211,7 +211,7 @@ function sunOf(tex: Texture): Vector3 {
   const c = document.createElement("canvas");
   c.width = 128;
   c.height = 64;
-  const g = c.getContext("2d")!;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
   g.drawImage(im, 0, 0, 128, 64);
   const d = g.getImageData(0, 0, 128, 32).data;
   let best = -1;
@@ -240,7 +240,7 @@ function horizonOf(tex: Texture): Color {
   const c = document.createElement("canvas");
   c.width = 64;
   c.height = 32;
-  const g = c.getContext("2d")!;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
   g.drawImage(im, 0, 0, 64, 32);
   const d = g.getImageData(0, 15, 64, 2).data;
   let r = 0, gg = 0, b = 0;

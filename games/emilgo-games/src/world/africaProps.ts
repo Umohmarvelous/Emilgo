@@ -78,7 +78,7 @@ function askRock(): void {
     try {
       const c = document.createElement("canvas");
       c.width = c.height = 8;
-      const g = c.getContext("2d");
+      const g = c.getContext("2d", { willReadFrequently: true });
       if (g) {
         g.drawImage(im, 0, 0, 8, 8);
         const d = g.getImageData(0, 0, 8, 8).data;
