@@ -209,7 +209,11 @@ if (uSkinOn > 0.5) {
   diffuseColor.rgb = mix(diffuseColor.rgb, dye * pow(clamp(lit, 0.0, 1.5), 2.2), cloth);
   // Real skin: the tone; the paint's light and shade mostly from a blurred read of it (its drawn muscle lines
   // soften away: the model's own form and the scene's lights shade him), kept at ~35% of its depth.
+#ifdef USE_MAP
   vec3 cb = pow(max(texture2D(map, vMapUv, 3.0).rgb, vec3(0.0)), vec3(1.0 / 2.2));
+#else
+  vec3 cb = c;
+#endif
   float mxb = max(cb.r, max(cb.g, cb.b));
   float shade = clamp(pow(mix(mxb, mx, 0.3) / 0.45, 0.35), 0.72, 1.18);
   diffuseColor.rgb = mix(diffuseColor.rgb, uSkin * pow(shade, 2.2), gSkin);
@@ -237,6 +241,7 @@ export class WarriorNativeRig {
   readonly rest: Record<BoneName, V3>;
   readonly triangles: number;
   private readonly levels: readonly import("three").BufferGeometry[];
+  private readonly bare: readonly import("three").BufferGeometry[];
   private readonly trisAt: readonly number[];
   readonly rootBone: Bone;
   /** Whose rig this is (op.ts WARRIOR_SPEC, MANNEQUIN_SPEC). */
@@ -280,6 +285,7 @@ export class WarriorNativeRig {
     this.rest = tmpl.rest;
     this.triangles = tmpl.triangles;
     this.levels = tmpl.levels;
+    this.bare = tmpl.bare;
     this.trisAt = tmpl.trisAt;
     this.clips = tmpl.clips;
     this.speedOf = tmpl.speedOf as Record<Loco, number>;
@@ -364,13 +370,21 @@ export class WarriorNativeRig {
     this.refreshLocal();
   }
 
+  private hatOn = true;
+  /** 8 Dec 2026: his headdress (bought in the store: shop/kit.ts "feathers"), or his bare, shaved head. */
+  setHat(on: boolean): void {
+    if (on === this.hatOn) return;
+    this.hatOn = on;
+    this.mesh.geometry = (on ? this.levels : this.bare)[this.levelNow];
+  }
+
   private levelNow = 3;
   /** His detail level (0 far … 3 his own): the same skin and vertices, fewer triangles. */
   setLevel(level: number): void {
     const l = Math.max(0, Math.min(3, level));
     if (l === this.levelNow) return;
     this.levelNow = l;
-    this.mesh.geometry = this.levels[l];
+    this.mesh.geometry = (this.hatOn ? this.levels : this.bare)[l];
   }
 
   trianglesAt(level: number): number {

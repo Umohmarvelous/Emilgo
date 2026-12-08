@@ -824,7 +824,7 @@ export class Screens {
     const ashe = PRODUCT_BY_ID[ASHE_PRODUCT];
     const warriorTile = `<div class="tile kit-tile r-epic${op.body === "m" ? " on" : ""}" style="--rc:${RARITY_COLOUR.epic}">
         <button data-act="look" data-key="body" data-val="m" class="kit-try" aria-label="${esc(t("Try on"))} African Warrior">
-          <span class="kit-rarity">${esc(t("epic")).toUpperCase()} · ${esc(t("Free"))}</span><span class="t">African Warrior</span><span class="s">${esc(t("Everyone's operator: a feathered headdress, a woven wrap and his own moves. Every colourway recolours him."))}</span>
+          <span class="kit-rarity">${esc(t("epic")).toUpperCase()} · ${esc(t("Free"))}</span><span class="t">African Warrior</span><span class="s">${esc(t("Everyone's operator: a shaved head, a woven wrap and his own moves. His Feather Crown is in Hair; every colourway recolours him."))}</span>
         </button>${op.body === "m" ? `<button class="btn secondary on" style="height:32px;width:100%" disabled>${esc(t("Equipped"))}</button>` : `<button class="btn primary" style="height:32px;width:100%" data-act="look" data-key="body" data-val="m">${esc(t("Equip"))}</button>`}</div>`;
     const asheAction = op.ashe
       ? op.body === "f"

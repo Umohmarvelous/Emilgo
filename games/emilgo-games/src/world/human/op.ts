@@ -39,6 +39,8 @@ export interface NativeOpTemplate {
   triangles: number;
   /** His geometry per detail level (0 far … 3 the file's own; tools/operator/african.ts), all on the same skin. */
   levels: BufferGeometry[];
+  /** The same levels without his headdress, his bald crown instead (splitHat). */
+  bare: BufferGeometry[];
   trisAt: number[];
   rest: Record<BoneName, V3>;
   /** Each locomotion clip's own ground speed (m/s), measured from its feet: the rate it is played at for a speed. */
@@ -260,6 +262,35 @@ export const MANNEQUIN_SPEC: NativeSpec = {
   clips: { Idle: "Idle_A" },
 };
 
+/**
+ * 8 Dec 2026: his headdress and his bald crown (_hat 1 and 2, tools/operator/african.ts). A level is split in two on
+ * the same vertex buffers (only the index lists differ): with the headdress (the level itself, its crown left out),
+ * and bare (no headdress, the crown in), for a body that doesn't wear it (WarriorNativeRig.setHat). A file without
+ * them: the level itself, twice.
+ */
+function splitHat(g: BufferGeometry): BufferGeometry {
+  const hat = g.getAttribute("_hat");
+  const ix = g.index;
+  if (!hat || !ix) return g;
+  const a = ix.array;
+  const kind = (t: number) => Math.round(Math.min(hat.getX(a[t]), hat.getX(a[t + 1]), hat.getX(a[t + 2])));
+  const worn: number[] = [];
+  const bare: number[] = [];
+  for (let t = 0; t < a.length; t += 3) {
+    const k = kind(t);
+    if (k !== 2) worn.push(a[t], a[t + 1], a[t + 2]);
+    if (k !== 1) bare.push(a[t], a[t + 1], a[t + 2]);
+  }
+  const typed = (v: number[]) => (a instanceof Uint32Array ? Uint32Array.from(v) : Uint16Array.from(v));
+  g.setIndex(new BufferAttribute(typed(worn), 1));
+  const out = new BufferGeometry();
+  for (const [name, at] of Object.entries(g.attributes)) out.setAttribute(name, at);
+  out.setIndex(new BufferAttribute(typed(bare), 1));
+  out.boundingSphere = g.boundingSphere;
+  out.boundingBox = g.boundingBox;
+  return out;
+}
+
 function buildNativeTemplate(scene: Group, animations: AnimationClip[], spec: NativeSpec): NativeOpTemplate {
   const meshes: SkinnedMesh[] = [];
   scene.traverse((o) => {
@@ -274,6 +305,8 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[], spec: Na
   // (the lighter levels, lightest first, then his own; a file without them uses his own at every level)
   const levels = [...meshes.slice(1).reverse().map((m) => m.geometry), sm.geometry];
   while (levels.length < 4) levels.unshift(levels[0]);
+  const split = new Map<BufferGeometry, BufferGeometry>();
+  const bare = levels.map((g) => split.get(g) ?? split.set(g, splitHat(g)).get(g)!);
   const trisAt = levels.map(tri);
   const posByJoint = new Map<string, V3>();
   const m = new Matrix4();
@@ -332,7 +365,7 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[], spec: Na
     if (tr) for (let i = 0; i < tr.values.length; i += 4, k++) sum += 2 * Math.atan2(tr.values[i + 1], tr.values[i + 3]);
     yawOf[n] = k ? sum / k : 0;
   }
-  return { spec, scene, clips, triangles, levels, trisAt, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
+  return { spec, scene, clips, triangles, levels, bare, trisAt, rest, speedOf, yawOf, clone: () => SkeletonUtils.clone(scene) as Group };
 }
 
 let mannequin: NativeOpTemplate | null = null;

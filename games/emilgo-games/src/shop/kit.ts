@@ -2,7 +2,8 @@
 // to rank levels and then kept for ever, "copy the style of CODM"). Replaces the figurines.
 //
 // Five slots, worn on the warrior (src/world/human: kit.ts models, jbwPaint.ts colourways):
-//   hair     her own ochre locs (the warrior as sent), or a hair bought with CP (the African Warrior wears his headdress)
+//   hair     her own ochre locs (the warrior as sent), or a hair bought with CP (the African Warrior: a shaved head,
+//            or his Feather Crown, bought with CP, 8 Dec 2026)
 //   face     a mask (rank rewards)
 //   back     the weapon across her back: her spear, or one a rank gives
 //   skin     her kit's colourway: the jaguar default, or one bought or earned
@@ -114,6 +115,8 @@ export const KIT: readonly KitItem[] = [
   { id: "zulu", slot: "skin", name: "Zulu Shield", blurb: "Black and white, like an impi's cowhide shield.", rarity: "epic", rank: "legendary-1", swatch: ["#161616", "#f2f2f2"] },
   { id: "rosegold", slot: "skin", name: "Rose Gold Queen", blurb: "Wine-dark cloth, rose-gold trims.", rarity: "legendary", rank: "master-1", swatch: ["#6a1838", "#f0b8a0"] },
   { id: "neon", slot: "skin", name: "Afrofuture Neon", blurb: "Black cloth, neon-cyan trims: the future, from here.", rarity: "legendary", rank: "grandmaster-1", swatch: ["#141420", "#22e6c8"] },
+  // 8 Dec 2026 (the owner: the Warrior goes bald, his headdress is bought): his own, as he was sent
+  { id: "feathers", slot: "hair", name: "Feather Crown", blurb: "The African Warrior's beaded headband and crown of feathers.", rarity: "legendary", cp: 3000 },
 ];
 
 export const KIT_BY_ID: Record<string, KitItem> = Object.fromEntries(KIT.map((k) => [k.id, k]));

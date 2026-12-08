@@ -146,7 +146,8 @@ looks.forEach((l, i) => {
   if (set === "warrior" && lineup) h.setKit(wornFrom(q.get("tones") ? `.....${SKIN_TONES[i].id}` : `...${COLOURWAYS[i].id}..${q.get("tone") ?? ""}`));
   if (set === "warrior" && !q.get("styles") && !lineup) {
     // &way=<colourway id>&tone=<tone id>: one look on every pose
-    if (q.get("way") || q.get("tone")) h.setKit(wornFrom(`...${q.get("way") ?? ""}..${q.get("tone") ?? ""}`));
+    // (&hair=feathers: his headdress)
+    if (q.get("way") || q.get("tone") || q.get("hair")) h.setKit(wornFrom(`${q.get("hair") ?? ""}...${q.get("way") ?? ""}..${q.get("tone") ?? ""}`));
     const w = WARRIOR[wOnly >= 0 ? wOnly : i];
     if (w[3]) {
       const hd = newHold(w[3] as never);
