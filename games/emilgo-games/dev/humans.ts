@@ -256,6 +256,8 @@ function tick(now: number) {
       p.update(dt, w[0], w[1], w[2]);
     });
   } else for (const p of people) p.update(dt, speed, stance);
+  // &team=2f8cff: the team's colour marks (v11 B19); &cap=1 with the captain's band too
+  if (q.get("team")) for (const p of people) { p.setTeam(parseInt(q.get("team")!, 16)); if (q.get("cap")) p.setCaptain(true); }
   for (const [h, g] of guns) {
     if (h.hold?.ready) g.matrix.multiplyMatrices(h.mesh.matrixWorld, h.hold.local);
     else if (q.get("stow")) {

@@ -38,7 +38,7 @@ import { buildBody, nearDetail, type BuiltBody, type Detail, type Tier } from ".
 import { paintLook, TEX_SIZE } from "./paint";
 import { FALL_TIME, type FallKind } from "./ragdoll";
 import { packMesh, refitPack } from "./pack";
-import { armbandMesh } from "./armband";
+import { armbandMesh, chestBadgeMesh } from "./armband";
 import { BONES, PARENT, type BoneName, type V3 } from "./skeleton";
 import { applyHold, type Hold } from "./hold";
 import { dressedGeometry, growthGeometry, katanaRest, mythicGeometry, zombieGeometry, type Kit } from "./gear";
@@ -420,6 +420,10 @@ export class Human {
   /** v6: the captain's armband (the squad leader), and the body it was fitted to. */
   private band: import("three").Mesh | null = null;
   private bandFor: Body | WarriorNativeRig | null = null;
+  /** v11 B19: the team's colour marks (a band round each upper arm, a chest badge), their colour and body. */
+  private teamMarks: import("three").Mesh[] = [];
+  private teamColor: number | null = null;
+  private teamFor: Body | WarriorNativeRig | null = null;
   /** Posed since the skin last read the bones. */
   private skinDirty = true;
   /** v9: the katana drawn into the right hand (0 on the back … 1 in the hand), and the hand's hold on it (rest space). */
@@ -1506,7 +1510,42 @@ export class Human {
     if (this.band) this.band.visible = on;
   }
 
+  /**
+   * v11 B19: the team's colour on this body (a band round both upper arms, a badge on the chest), or none (null).
+   * Cheap to call every tick: it only builds when the colour or the body under it changes.
+   */
+  setTeam(color: number | null): void {
+    const keyBody = this.native ?? this.body;
+    if (color === this.teamColor && (color === null || this.teamFor === keyBody)) return;
+    this.clearTeam();
+    this.teamColor = color;
+    if (color === null) return;
+    this.teamFor = keyBody;
+    const sk = this.mesh.skeleton;
+    const on = (name: BoneName, make: (bi: number | undefined, inv: Matrix4 | undefined) => import("three").Mesh) => {
+      const b = this.bone(name);
+      const bi = sk.bones.indexOf(b);
+      const m = make(bi >= 0 ? bi : undefined, this.native && bi >= 0 ? sk.boneInverses[bi] : undefined);
+      b.add(m);
+      this.teamMarks.push(m);
+    };
+    for (const s of ["L", "R"] as const)
+      on(`upperArm${s}`, (bi, inv) => armbandMesh(this.bodyGeometry, this.restJoints, s, bi, inv, { color, along: 0.66 }));
+    on("chest", (bi, inv) => chestBadgeMesh(this.bodyGeometry, this.restJoints, color, bi, inv));
+  }
+
+  private clearTeam(): void {
+    for (const m of this.teamMarks) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      (m.material as Material).dispose();
+    }
+    this.teamMarks = [];
+    this.teamFor = null;
+  }
+
   dispose(): void {
+    this.clearTeam();
     this.pack?.removeFromParent();
     if (this.band) {
       this.band.removeFromParent();
