@@ -37,7 +37,7 @@ import {
   type WebGLRenderer,
 } from "three";
 
-import { applyLook, GRADE_GLSL, gradeUniforms, type GradeLook } from "./grade";
+import { applyLook, styled, GRADE_GLSL, gradeUniforms, type GradeLook } from "./grade";
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -115,7 +115,7 @@ export class Post {
   setLook(look: GradeLook, renderer: WebGLRenderer): void {
     applyLook(this.out.uniforms, look, true);
     if (this.maxT) applyLook(this.maxT.outMax.uniforms, look, true);
-    renderer.toneMappingExposure = look.exposure;
+    renderer.toneMappingExposure = styled(look).exposure;
   }
 
   /** Max on or off; how far down the sights (depth of field) and how much is happening (chromatic aberration). */

@@ -1532,6 +1532,7 @@ export class Screens {
     let body = "";
     if (tab === "graphics") {
       body = `<div class="row-set"><span class="lbl"><b>Quality</b><small>${esc(tierNote)}</small></span>${seg("graphics", s.graphics, [["auto", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["max", "Max"]])}</div>
+        <div class="row-set"><span class="lbl"><b>Style</b><small>The colour of everything: Realistic as made, Vibrant richer, Soft gentle, Cinematic deep and warm, Classic clean (Medium and up)</small></span>${seg("gfxStyle", s.gfxStyle, [["realistic", "Real"], ["vibrant", "Vivid"], ["soft", "Soft"], ["cinematic", "Cine"], ["classic", "Clean"]])}</div>
         <div class="row-set"><span class="lbl"><b>Light / dark mode</b><small>Light: full daylight, street lights off. Dark: full night, street lights and neon on; in Africa a starry night, moonlight and no shadows (switches live, even mid-match)</small></span>${seg("lightMode", s.lightMode, [["auto", "Map"], ["light", "Light"], ["dark", "Dark"]])}</div>
         ${sw("rotate", "Rotate the game", "Turns the game on its side, for landscape with rotation lock on")}
         ${sw("dataSaver", "Data saver", "Half the updates from the server online. Others look a touch less smooth")}

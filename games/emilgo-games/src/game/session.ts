@@ -31,7 +31,7 @@ import { QualityGovernor } from "../core/quality";
 import { Rng, randomSeed } from "../core/rng";
 import { Post } from "../graphics/post";
 const NO_GRADE = import.meta.env.DEV && new URLSearchParams(location.search).has("nograde");
-import { Grade, gradeLights, LOOKS, lookForSky, vignetteCss, type GradeLook } from "../graphics/grade";
+import { Grade, GRADE_STYLES, gradeLights, LOOKS, lookForSky, setGradeStyle, vignetteCss, type GradeLook, type GradeStyle } from "../graphics/grade";
 import { MatchFlow } from "../flow/machine";
 import { tierSpec, type Tier, type TierSpec } from "../graphics/tiers";
 import { Controls } from "../input/controls";
@@ -560,6 +560,25 @@ export class Game {
     this.chat.setAvailable(false);
     this.showLobby();
     if (!this.loop.isRunning && !this.hostPaused) this.loop.start();
+    this.prebuild();
+  }
+
+  private prebuildAt = 0;
+
+  /**
+   * 7 Dec 2026 (B13, the owner: "make the loading faster, but everything still preloaded"): a few seconds after the
+   * lobby settles, the world your next match plays on starts building behind it (in idle slices, the lobby keeps its
+   * frames), and its models load and compile. Play then finds it built, or well on: the loading screen only waits for
+   * what's left. Not with Data Saver on (it's a download).
+   */
+  private prebuild(): void {
+    if (this.settings.dataSaver) return;
+    clearTimeout(this.prebuildAt);
+    this.prebuildAt = window.setTimeout(() => {
+      if (this.view !== "lobby" || this.gm || this.hostPaused) return;
+      const def = this.ffaPick();
+      void this.ensureNaija(def?.map).catch(() => {});
+    }, 2500);
   }
 
   /** Ask the host for the player's money, at most every 30 s (a lobby can redraw often); the slot updates when it answers. */
@@ -2675,6 +2694,7 @@ export class Game {
         if (key === "mapSize" && (d.val === "small" || d.val === "medium" || d.val === "large")) this.settings.mapSize = d.val;
         if (key === "sprintMode" && (d.val === "toggle" || d.val === "hold" || d.val === "auto")) this.settings.sprintMode = d.val;
         if (key === "lang" && (d.val === "en" || d.val === "pcm")) this.settings.lang = d.val;
+        if (key === "gfxStyle" && GRADE_STYLES.includes(d.val as GradeStyle)) this.settings.gfxStyle = d.val as GradeStyle;
         if (key === "lightMode" && (d.val === "auto" || d.val === "light" || d.val === "dark")) {
           this.settings.lightMode = d.val;
           this.stage.setLightMode(this.settings.lightMode);
@@ -3405,6 +3425,7 @@ export class Game {
 
   private applySettings(): void {
     const s = this.settings;
+    setGradeStyle(s.gfxStyle);
     this.sound.setLevels(s.master, s.music ? s.musicVol : 0, s.sound ? s.sfxVol : 0);
     if (getLang() !== s.lang) {
       // Whatever is already on screen (the HUD, the buttons) follows at once.

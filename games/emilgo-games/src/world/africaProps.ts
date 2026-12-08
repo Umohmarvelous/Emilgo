@@ -72,10 +72,10 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
     sh.uniforms.uHalf = uHalf;
     sh.uniforms.uDry = uDry;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; uniform vec2 uHalf;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCut = position.xz / uHalf;`);
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; varying vec3 vObjP; varying vec3 vObjN; uniform vec2 uHalf;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCut = position.xz / uHalf; vObjP = position; vObjN = normal;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; uniform float uDry;")
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; varying vec3 vObjP; varying vec3 vObjN; uniform float uDry; uniform vec2 uHalf;")
       .replace(
         "void main() {",
         `void main() {
@@ -84,6 +84,22 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
+        #ifdef USE_MAP
+        {
+          // 7 Dec 2026 (B11, the owner: stretched textures on the mountains and boulders): the scans are textured from
+          // above, so a steep wall smears its few texels into long streaks. Steep faces take the same picture side-on
+          // instead (seen along x and along z, blended by the face's facing): rock at the same detail as the tops.
+          vec3 an = abs(normalize(vObjN));
+          float steep = smoothstep(0.82, 0.5, an.y);
+          if (steep > 0.001) {
+            float k = 0.5 / max(uHalf.x, uHalf.y);
+            vec4 sx = texture2D(map, vec2(vObjP.z * k + 0.5, vObjP.y * k + 0.5));
+            vec4 sz = texture2D(map, vec2(vObjP.x * k + 0.5, vObjP.y * k + 0.5));
+            vec3 side = (sx.rgb * an.x + sz.rgb * an.z) / max(1e-3, an.x + an.z);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * side, steep);
+          }
+        }
+        #endif
         {
           float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           // Greenish (even a grey sage): green above red. All of it warms a little; the greens go most of the way.
@@ -92,7 +108,7 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
         }`,
       );
   };
-  f.customProgramCacheKey = () => `af-scan2-${m.type}`;
+  f.customProgramCacheKey = () => `af-scan3-${m.type}`;
   faded.set(key, f);
   return f;
 }

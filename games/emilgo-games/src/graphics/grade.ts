@@ -126,7 +126,44 @@ export function gradeUniforms(): Record<string, { value: unknown }> {
   };
 }
 
-export function applyLook(u: Record<string, { value: unknown }>, look: GradeLook, grain: boolean): void {
+/**
+ * 7 Dec 2026 (B10, the owner: "graphics styles" in Settings, as CODM has): a style laid over every place's own look.
+ * Realistic is the look as made; the rest lean it: Vibrant (richer colour, a little brighter), Soft (gentler contrast,
+ * lifted shadows, no grain), Cinematic (deeper shadows, warmer light, a heavier vignette and grain), Classic (clean
+ * and neutral: no vignette, no grain, less colour cast).
+ */
+export type GradeStyle = "realistic" | "vibrant" | "soft" | "cinematic" | "classic";
+export const GRADE_STYLES: readonly GradeStyle[] = ["realistic", "vibrant", "soft", "cinematic", "classic"];
+const STYLE_K: Record<GradeStyle, { sat: number; con: number; exp: number; vig: number; grain: number; temp: number; lift: number }> = {
+  realistic: { sat: 1, con: 1, exp: 1, vig: 1, grain: 1, temp: 0, lift: 0 },
+  vibrant: { sat: 1.24, con: 1.04, exp: 1.05, vig: 0.75, grain: 0.6, temp: 0.05, lift: 0 },
+  soft: { sat: 0.94, con: 0.9, exp: 1.03, vig: 0.55, grain: 0, temp: 0, lift: 0.008 },
+  cinematic: { sat: 0.86, con: 1.1, exp: 0.95, vig: 1.4, grain: 1.5, temp: 0.12, lift: 0 },
+  classic: { sat: 1.04, con: 1.0, exp: 1.0, vig: 0, grain: 0, temp: -0.5, lift: 0 },
+};
+let style: GradeStyle = "realistic";
+export function setGradeStyle(s: GradeStyle): void {
+  style = GRADE_STYLES.includes(s) ? s : "realistic";
+}
+/** A look with the style on it. */
+export function styled(look: GradeLook): GradeLook {
+  const k = STYLE_K[style];
+  if (style === "realistic") return look;
+  return {
+    exposure: look.exposure * k.exp,
+    temp: style === "classic" ? look.temp * 0.5 : look.temp + k.temp,
+    tint: style === "classic" ? look.tint * 0.5 : look.tint,
+    contrast: 1 + (look.contrast - 1) * k.con + (k.con - 1) * 0.5,
+    saturation: look.saturation * k.sat,
+    lift: [look.lift[0] + k.lift, look.lift[1] + k.lift, look.lift[2] + k.lift],
+    gain: look.gain,
+    vignette: look.vignette * k.vig,
+    grain: look.grain * k.grain,
+  };
+}
+
+export function applyLook(u: Record<string, { value: unknown }>, lookIn: GradeLook, grain: boolean): void {
+  const look = styled(lookIn);
   balance(look, u.uBalance.value as Vector3);
   u.uContrast.value = look.contrast;
   u.uSat.value = look.saturation;

@@ -130,6 +130,8 @@ export interface Settings {
   ffaSeen: string;
   /** Light / dark mode (SPEC-V2 §6.4): full daylight, full night, or the map's own sky. */
   lightMode: "auto" | "light" | "dark";
+  /** 7 Dec 2026 (B10): the graphics style over every place's colour grade (graphics/grade.ts GRADE_STYLES). */
+  gfxStyle: "realistic" | "vibrant" | "soft" | "cinematic" | "classic";
   /** Controls (SPEC-V2 §4, §7.5): stick size and opacity, how sprint works. */
   stickSize: "small" | "medium" | "large";
   /** v4 rework: the player's own arrangement of the game-screen controls (layout.ts), JSON; "" the defaults. */
@@ -279,6 +281,7 @@ export function defaults(host: Host): Settings {
     itemsSeen: "",
     ranked: false,
     lightMode: "auto",
+    gfxStyle: "realistic",
     stickSize: "medium",
     ctlLayout: "",
     stickOpacity: 0.8,
@@ -366,6 +369,7 @@ export function loadSettings(host: Host): Settings {
     if (typeof out.ranked !== "boolean") out.ranked = base.ranked;
     if (typeof out.itemsSeen !== "string" || !/^[a-z0-9,-]{0,400}$/.test(out.itemsSeen)) out.itemsSeen = base.itemsSeen;
     if (!["auto", "light", "dark"].includes(out.lightMode)) out.lightMode = base.lightMode;
+    if (!["realistic", "vibrant", "soft", "cinematic", "classic"].includes(out.gfxStyle)) out.gfxStyle = base.gfxStyle;
     if (!["small", "medium", "large"].includes(out.stickSize)) out.stickSize = base.stickSize;
     if (typeof out.ctlLayout !== "string" || out.ctlLayout.length > 8000) out.ctlLayout = base.ctlLayout;
     if (!["small", "medium", "large"].includes(out.mapSize)) out.mapSize = base.mapSize;
