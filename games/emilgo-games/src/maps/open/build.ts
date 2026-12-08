@@ -8,6 +8,7 @@
 // Draw calls stay flat however big the city: about three per visible cell,
 // plus the ground, the water and the sky.
 
+import { compileSliced } from "../../graphics/warm";
 import { EDGE_BAND } from "../../game/modules/edge";
 import { GROUND_LIB, WALL_LIB } from "./atlasLists";
 import { ktxAtlas } from "../../assets/ktx";
@@ -1906,7 +1907,8 @@ function* steps(L: OpenLayout, spec: TierSpec, opts: { night?: boolean }, lib: W
     async warm(renderer, scene, camera) {
       // Everything on for the compile, so no material is missed; the next update() hides what's out of view.
       for (const c of cells) for (const o of c.objects) o.visible = true;
-      await renderer.compileAsync(scene, camera);
+      // D9: in slices (an iPhone compiles on the main thread: one compile of everything froze the loading screen).
+      await compileSliced(renderer, scene, camera);
     },
     set onThunder(f: ((dist: number) => void) | null) {
       if (lightning) lightning.onThunder = f;

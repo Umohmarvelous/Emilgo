@@ -243,6 +243,8 @@ interface Kind {
   /** [the tier's level, the low level] (the second null when they're the same). */
   pools: [Pool | null, Pool | null];
   asked: boolean;
+  /** D8: drawn at the low level for now; its own level still to fetch (0), on its way (1), swapped in or failed (2). */
+  up: 0 | 1 | 2;
 }
 /** One level of a model on screen: a mesh per part, all sharing one instance buffer. */
 interface Pool {
@@ -316,7 +318,7 @@ export class PropField {
     for (const [id, per] of byId) {
       let total = 0;
       for (const l of per) if (l) total += l.length;
-      const k: Kind = { id, mats: new Float32Array(total * 16), xs: new Float32Array(total), zs: new Float32Array(total), runs: [], pools: [null, null], asked: false };
+      const k: Kind = { id, mats: new Float32Array(total * 16), xs: new Float32Array(total), zs: new Float32Array(total), runs: [], pools: [null, null], asked: false, up: 2 };
       let j = 0;
       per.forEach((list, sq) => {
         if (!list) return;
@@ -355,17 +357,75 @@ export class PropField {
     return undefined;
   }
 
-  /** A model's meshes, once both its levels have come (true: made now). */
+  /**
+   * A model's meshes, once its low level has come (true: made now).
+   *
+   * 8 Dec 2026 (D8, the owner: "Let's make assets loading 70% faster"): High waited for every model's high level
+   * before the match (~94 MB of them, Medium's ~16 MB): now a model starts at its low level everywhere, and its own
+   * level comes in the background once the match is on (two at a time, so an online match's link isn't swamped),
+   * compiled before it's swapped in (upgrade()).
+   */
   private makeKind(k: Kind): boolean {
     if (k.asked) return false;
     const [ln, lf] = this.levels(k.id);
-    const mn = this.want(k.id, ln);
-    const mf = ln === lf ? mn : this.want(k.id, lf);
-    if (mn === undefined || mf === undefined) return false;
-    k.asked = true;
+    const mf = this.want(k.id, lf);
+    if (mf === undefined) return false;
     const total = k.xs.length;
+    const key = `${k.id}.${ln}`;
+    if (ln !== lf && !this.ready.has(key)) {
+      // Its own level not here yet: the low one everywhere (it casts, as the near level does).
+      if (!mf) return false;
+      k.asked = true;
+      k.up = 0;
+      k.pools = [this.pool(mf, total, true, k.id), null];
+      return true;
+    }
+    const mn = ln === lf ? mf : (this.ready.get(key) ?? null);
+    k.asked = true;
+    k.up = 2;
     k.pools = [mn ? this.pool(mn, total, true, k.id) : null, mf && mf !== mn ? this.pool(mf, total, false, k.id) : null];
     return true;
+  }
+
+  /** D8: models on their low level get their own, two downloads at a time, each swapped in once compiled. */
+  private upFlight = 0;
+  private upgrade(): void {
+    for (const k of this.kinds) {
+      if (!k.asked || k.up === 2) continue;
+      const [ln, lf] = this.levels(k.id);
+      const key = `${k.id}.${ln}`;
+      if (k.up === 0) {
+        if (this.upFlight >= 2) continue;
+        k.up = 1;
+        this.upFlight++;
+        this.asked.add(key);
+        void africaMesh(k.id, ln, this.spec.pbr).then((mn) => {
+          this.upFlight--;
+          if (this.dead) return;
+          this.ready.set(key, mn);
+          k.up = 2;
+          if (!mn) return;
+          const mf = this.ready.get(`${k.id}.${lf}`) ?? null;
+          const total = k.xs.length;
+          const next: Kind["pools"] = [this.pool(mn, total, true, k.id), mf && mf !== mn ? this.pool(mf, total, false, k.id) : null];
+          void Promise.all(next.map((p) => p?.warm)).then(() => {
+            const old = k.pools;
+            if (this.dead) {
+              for (const p of next) if (p) for (const im of p.ims) im.dispose();
+              return;
+            }
+            k.pools = next;
+            for (const p of old)
+              if (p)
+                for (const im of p.ims) {
+                  im.removeFromParent();
+                  im.dispose();
+                }
+            this.dirty = true;
+          });
+        });
+      }
+    }
   }
 
   /** A mountain, cliff or the arch: its meshes, once its model has come. */
@@ -399,11 +459,8 @@ export class PropField {
    */
   async preload(step?: (done: number, total: number) => void): Promise<void> {
     const ids: [string, AfricaLevel][] = [];
-    for (const k of this.kinds) {
-      const [ln, lf] = this.levels(k.id);
-      ids.push([k.id, ln]);
-      if (lf !== ln) ids.push([k.id, lf]);
-    }
+    // D8: the low level of every model (its own comes once the match is on: upgrade()); the mountains at theirs.
+    for (const k of this.kinds) ids.push([k.id, this.levels(k.id)[1]]);
     for (const b of this.bigs) ids.push([b.p.m, this.levels(b.p.m)[0]]);
     const uniq = [...new Map(ids.map((e) => [`${e[0]}.${e[1]}`, e])).values()];
     let done = 0;
@@ -491,6 +548,7 @@ export class PropField {
 
   /** `cam`: the camera; `focus`: what it follows (the player): which way it looks, and who casts shadows. */
   update(cam: Vector3, focus: Vector3 = cam): void {
+    this.upgrade();
     const reach = this.view + 30;
     const hx = focus.x - cam.x;
     const hz = focus.z - cam.z;
