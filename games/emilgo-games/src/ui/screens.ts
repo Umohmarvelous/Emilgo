@@ -1784,7 +1784,10 @@ export class Screens {
       ["items", t("Loot"), `×${o.items}`],
       ["lock", t("Lock room"), onOff(o.lock)],
     ];
+    // E9 (8 Dec 2026 night): a quick room's host sets the same, but not its mode (what it was matched for) nor a lock.
+    const quick = room.kind === "quick";
     const roomRows = rows
+      .filter(([k]) => !quick || (k !== "mode" && k !== "lock"))
       .map(([k, label, val]) =>
         lead
           ? `<div class="rp-row"><span>${esc(label)}</span><span class="rp-val"><button class="rp-ar" data-act="ropt" data-k="${k}" data-d="-1" aria-label="${esc(label)} −">‹</button><b>${esc(val)}</b><button class="rp-ar" data-act="ropt" data-k="${k}" data-d="1" aria-label="${esc(label)} +">›</button></span></div>`
@@ -1798,7 +1801,7 @@ export class Screens {
         <button class="rp-tog" data-act="rp-toggle" aria-label="${esc(t(this.rpOpen ? "Hide room settings" : "Room settings"))}">${this.rpOpen ? "›" : "‹"}</button>
         <div class="rp-body">
           <div class="rp-tabs"><button class="${this.rpTab === "room" ? "on" : ""}" data-act="rp-tab" data-tab="room">${esc(t("Room")).toUpperCase()}</button><button class="${this.rpTab === "mine" ? "on" : ""}" data-act="rp-tab" data-tab="mine">${esc(t("Just you")).toUpperCase()}</button></div>
-          <div class="rp-note">${esc(this.rpTab === "room" ? (lead ? t("You lead: these apply to everyone") : t("Set by the room's leader")) : t("Only you see these"))}</div>
+          <div class="rp-note">${esc(this.rpTab === "room" ? (lead ? t(quick ? "You're the host: these apply to everyone" : "You lead: these apply to everyone") : t(quick ? "Set by the room's host (first in)" : "Set by the room's leader")) : t("Only you see these"))}</div>
           <div class="rp-list">${this.rpTab === "room" ? roomRows : mine}</div>
         </div>
       </aside>`;
@@ -1840,7 +1843,7 @@ export class Screens {
              ? `<div class="sq-status glass sq-loading" data-starts="${room.startsAt ?? ""}" data-loading="1"><span>Loading</span><i class="sq-load"><b data-load></b></i></div>`
              : `<div class="sq-status glass" data-starts="${room.startsAt ?? ""}">${this.roomStatus(room, serverNow, !!me?.ready)}</div>`
        }
-       ${room.kind === "private" && panel ? this.roomPanel(room, meId, panel) : ""}
+       ${(room.kind === "private" || (room.kind === "quick" && room.ro)) && panel ? this.roomPanel(room, meId, panel) : ""}
        <div class="sq-bar glass">
          <button class="btn secondary" data-act="leave-room">${icon("exit", "", 16)}Leave</button>
          <button class="btn secondary" data-act="emote-quick" aria-label="${esc(t("Emote"))}">${icon("emote", "", 16)}${esc(t("Emote"))}</button>

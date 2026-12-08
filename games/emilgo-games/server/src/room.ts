@@ -132,7 +132,16 @@ export class Room {
    * modes the leader may pick (built, opened by their rank).
    */
   setOpts(peer: Peer, o: Partial<Record<keyof RoomOpts, unknown>>, modeOf: (id: string) => ModeDef | null): boolean {
-    if (this.kind !== "private" || this.owner !== peer.id || this.state !== "lobby" || this.pending) return false;
+    // 8 Dec 2026 night (E9 = C8, the owner: the private room's settings "in the quick match room where the game
+    // matches players and teams to play together"): a quick room's host (whoever has been in it longest) sets them
+    // too, but not its mode (the queue it was matched for) nor a lock (it's public); Ranked keeps its own rules.
+    const quick = this.kind === "quick";
+    if ((this.kind !== "private" && !(quick && !this.ranked)) || this.owner !== peer.id || this.state !== "lobby" || this.pending) return false;
+    if (quick) {
+      o = { ...o };
+      delete o.mode;
+      delete o.lock;
+    }
     const want = typeof o.mode === "string" && o.mode !== this.ffa.id ? modeOf(o.mode) : null;
     const def = want ?? this.ffa;
     const sizes = NET.privateSizes.filter((n) => n <= def.players.max);
@@ -190,6 +199,8 @@ export class Room {
     this.members.push(peer);
     this.bySeat.set(peer.id, peer);
     peer.roomId = this.id;
+    // (E9: a quick room's host: its first)
+    if (!this.owner && this.kind === "quick") this.owner = peer.id;
     peer.send({ t: "seat", id: peer.id });
     this.broadcastRoom();
     return null;
@@ -373,7 +384,7 @@ export class Room {
     }
     const seed = this.pending?.seed ?? randomInt(0, 2 ** 31);
     // v8 (A12): a public queue merges people who came alone into squads with room.
-    const priv = this.kind === "private";
+    const priv = this.kind === "private" || (this.kind === "quick" && !this.ranked);
     const squads = (priv ? teamSquads(this.opts.teams, members.map((m) => m.party)) : null) ?? assignSquads(members, def, this.kind === "quick");
     this.mev = [];
     this.game = new FfaGame(def, seed, roster.map((r) => ({ id: r.id, name: r.name, ...(r.look ? { look: r.look } : {}) })), squads, this.ranked && this.kind === "quick", priv ? matchOptsOf(this.opts) : undefined);
@@ -556,7 +567,7 @@ export class Room {
       ffa: this.ffa.id,
       min: this.ffa.players.min,
       ...(this.ranked ? { rk: true } : {}),
-      ...(this.kind === "private" ? { ro: this.opts } : {}),
+      ...(this.kind === "private" || (this.kind === "quick" && !this.ranked) ? { ro: this.opts } : {}),
     };
   }
 

@@ -8,6 +8,8 @@ import { BUILTIN_MANIFEST } from "../../src/content/modes";
 import { settingsOf } from "../../src/game/core/match";
 import { applyRoomOpts, defaultRoomOpts, isPlainRoom, matchOptsOf, mergeRoomOpts, teamSquads } from "../../src/game/core/roomOpts";
 import { parseClient } from "../../src/net/protocol";
+import type { Peer } from "../src/peer";
+import { Room } from "../src/room";
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -51,6 +53,24 @@ console.log("on the wire:");
 check(parseClient(JSON.stringify({ t: "ropt", o: { time: 5, mode: def.id } }))?.t === "ropt", "a leader's change parses");
 check(parseClient(JSON.stringify({ t: "ropt", o: { evil: 1 } })) === null, "unknown keys refused");
 check(parseClient(JSON.stringify({ t: "ropt", o: { time: "5" } })) === null, "wrong types refused");
+
+// E9 (8 Dec 2026 night): a quick room's host (its first) sets the options, but not the mode or a lock; others can't;
+// a Ranked quick room keeps its rules.
+{
+  const peer = (id: string) => ({ id, name: id, roomId: null, connected: true, send: () => {}, sendRaw: () => {}, blockedWith: () => false, party: null, look: null }) as unknown as Peer;
+  const q = new Room("quick", def.players.max, null, null, null, def);
+  const host = peer("h");
+  const other = peer("o");
+  q.add(host);
+  q.add(other);
+  check(q.owner === "h", "quick room: the first in hosts");
+  check(q.setOpts(host, { time: 5, mode: "nope", lock: 1 }, () => null) && q.opts.time === 5 && q.opts.mode === def.id && q.opts.lock === 0, "quick room: the host's time kept, mode and lock refused");
+  check(!q.setOpts(other, { time: 8 }, () => null) && q.opts.time === 5, "quick room: only the host");
+  const r = new Room("quick", def.players.max, null, null, null, def);
+  r.ranked = true;
+  r.add(host);
+  check(!r.setOpts(host, { time: 5 }, () => null), "ranked quick room: no options");
+}
 
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);
