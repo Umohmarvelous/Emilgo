@@ -40,6 +40,14 @@ import {
 import { applyLook, styled, GRADE_GLSL, gradeUniforms, type GradeLook } from "./grade";
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+/**
+ * 8 Dec 2026 (C6, the owner: "black boxes that lines up when i switch resolution to a higher resolution ... in front of
+ * my view"): a pixel the scene drew as NaN or Inf (a degenerate normal in a scan, a highlight past half-float's
+ * 65504) went through the bloom's quarter-size blur and the god rays' march and came out as black blocks and
+ * stair-stepped lines. Every pass that reads the scene takes it through this first: such a pixel is black, and
+ * nothing is brighter than 64.
+ */
+const SAFE = /* glsl */ `vec3 safeC(vec3 c) { if (any(isnan(c)) || any(isinf(c)) || !(c.r + c.g + c.b >= 0.0)) return vec3(0.0); return min(c, vec3(64.0)); }`;
 
 export class Post {
   private readonly scene = new Scene();
@@ -70,8 +78,9 @@ export class Post {
       vertexShader: VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap; varying vec2 vUv;
+        ${SAFE}
         void main() {
-          vec3 c = texture2D(tMap, vUv).rgb;
+          vec3 c = safeC(texture2D(tMap, vUv).rgb);
           float l = max(c.r, max(c.g, c.b));
           gl_FragColor = vec4(c * smoothstep(1.4, 3.0, l), 1.0);
         }`,
@@ -98,8 +107,9 @@ export class Post {
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap, tGlow; varying vec2 vUv;
         ${GRADE_GLSL}
+        ${SAFE}
         void main() {
-          vec3 c = texture2D(tMap, vUv).rgb + texture2D(tGlow, vUv).rgb * 0.45;
+          vec3 c = safeC(texture2D(tMap, vUv).rgb) + safeC(texture2D(tGlow, vUv).rgb) * 0.45;
           gl_FragColor = vec4(gradeColor(c, vUv), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -179,7 +189,7 @@ export class Post {
     const copy = new ShaderMaterial({
       uniforms: { tMap: { value: null } },
       vertexShader: VERT,
-      fragmentShader: /* glsl */ `uniform sampler2D tMap; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(tMap, vUv).rgb, 1.0); }`,
+      fragmentShader: /* glsl */ `uniform sampler2D tMap; varying vec2 vUv; ${SAFE} void main() { gl_FragColor = vec4(safeC(texture2D(tMap, vUv).rgb), 1.0); }`,
       depthTest: false,
       depthWrite: false,
     });
@@ -193,11 +203,12 @@ export class Post {
       fragmentShader: /* glsl */ `
         uniform sampler2D tMap, tGlow, tAo, tRays, tBlur, tDepth; uniform float uNear, uFar, uAds, uCa; varying vec2 vUv;
         ${GRADE_GLSL}
+        ${SAFE}
         float lin(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
         void main() {
           // Chromatic aberration: red out, blue in, growing to the edges.
           vec2 off = (vUv - 0.5) * uCa * 0.012;
-          vec3 c = vec3(texture2D(tMap, vUv + off).r, texture2D(tMap, vUv).g, texture2D(tMap, vUv - off).b);
+          vec3 c = safeC(vec3(texture2D(tMap, vUv + off).r, texture2D(tMap, vUv).g, texture2D(tMap, vUv - off).b));
           c *= texture2D(tAo, vUv).r;
           // Depth of field down the sights: focused where the crosshair is.
           if (uAds > 0.01) {
@@ -208,7 +219,7 @@ export class Post {
             coc *= smoothstep(0.08, 0.3, length((vUv - 0.5) * vec2(1.6, 1.0)));
             c = mix(c, texture2D(tBlur, vUv).rgb * texture2D(tAo, vUv).r, coc * uAds);
           }
-          c += texture2D(tGlow, vUv).rgb * 0.45 + texture2D(tRays, vUv).rgb;
+          c += safeC(texture2D(tGlow, vUv).rgb) * 0.45 + safeC(texture2D(tRays, vUv).rgb);
           gl_FragColor = vec4(gradeColor(c, vUv), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

@@ -12,7 +12,7 @@
 // (and the ones round it). Shadows: the props near the player sit first in the buffer, and the shadow pass draws
 // only those (onBeforeShadow), where it drew every square's every prop in sight (+200 draws a shadow frame).
 
-import { DoubleSide, DynamicDrawUsage, type Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector2, Vector3, type Object3D } from "three";
+import { DataTexture, DoubleSide, DynamicDrawUsage, RepeatWrapping, SRGBColorSpace, Texture, type Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, Quaternion, Vector2, Vector3, type Object3D } from "three";
 import { AFRICA_MODELS } from "../content/africaModels";
 import { africaLevel, africaMesh, type AfricaLevel, type AfricaMesh } from "../assets/africa";
 import type { Prop } from "../maps/open/naija";
@@ -20,6 +20,7 @@ import type { TierSpec } from "../graphics/tiers";
 import { MOUNTAIN_CUT } from "../maps/open/max";
 import { WIND_GLSL, WIND_U } from "../maps/open/grass";
 import { warmUp } from "../graphics/warm";
+import { texAlbedo } from "../assets/library";
 
 const CELL = 100;
 /** Inside this (m, to the square's edge): the tier's level; past it, the low one. */
@@ -50,10 +51,56 @@ const faded = new Map<string, Material>();
 const DRY: Record<string, number> = { kibo: 0.35 };
 const DRY_DEFAULT = 0.8;
 
+/**
+ * 8 Dec 2026 (C5): the rock close up. The scans' own textures are atlases (patches of the photographs, packed): at a
+ * few metres they are zig-zags and pale smears (B11's side-on lookup read the atlas as a picture from above, which
+ * it isn't). Near the eye a scan is the library's rock photograph, laid on from the three axes in the world (no
+ * stretching on any face), tinted by the scan's own colour seen from afar (its atlas at a coarse mip: the patches'
+ * colours, none of their seams). Far off, the scan's texture as it was. Shared by every scan; a 1-pixel grey until
+ * the photograph comes (offline: the scans as before).
+ */
+const ROCK = { value: new DataTexture(new Uint8Array([128, 124, 118, 255]), 1, 1) as Texture };
+const ROCK_MEAN = { value: new Vector3(0.5, 0.49, 0.46) };
+const ROCK_ON = { value: 0 };
+let rockAsked = false;
+function askRock(): void {
+  if (rockAsked) return;
+  rockAsked = true;
+  ROCK.value.needsUpdate = true;
+  void texAlbedo("rock", 512).then((im) => {
+    if (!im) return;
+    const t = new Texture(im);
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.colorSpace = SRGBColorSpace;
+    t.anisotropy = 4;
+    t.needsUpdate = true;
+    // Its mean colour (the tint divides it out, so the scan's own colour is what shows).
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 8;
+      const g = c.getContext("2d");
+      if (g) {
+        g.drawImage(im, 0, 0, 8, 8);
+        const d = g.getImageData(0, 0, 8, 8).data;
+        let r = 0, gg = 0, b = 0;
+        for (let i = 0; i < d.length; i += 4) (r += d[i]), (gg += d[i + 1]), (b += d[i + 2]);
+        const n = (d.length / 4) * 255;
+        const lin = (v: number) => Math.pow(v / n, 2.2);
+        ROCK_MEAN.value.set(lin(r), lin(gg), lin(b));
+      }
+    } catch {
+      /* a tainted canvas: the default mean */
+    }
+    ROCK.value = t;
+    ROCK_ON.value = 1;
+  });
+}
+
 function fadeNear(m: Material, half: [number, number], dry: number, unlitK: number): Material {
   const key = `${m.uuid}|${half[0]}|${half[1]}|${dry}|${unlitK}`;
   let f = faded.get(key);
   if (f) return f;
+  askRock();
   f = m.clone();
   if ((f as MeshBasicMaterial).isMeshBasicMaterial) (f as MeshBasicMaterial).color.multiplyScalar(unlitK);
   // Scanned rock: solid, both faces (a scan's shell has no back; seen from inside a gully it would show holes).
@@ -71,32 +118,53 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
   f.onBeforeCompile = (sh) => {
     sh.uniforms.uHalf = uHalf;
     sh.uniforms.uDry = uDry;
+    sh.uniforms.uRock = ROCK;
+    sh.uniforms.uRockMean = ROCK_MEAN;
+    sh.uniforms.uRockOn = ROCK_ON;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; varying vec3 vObjP; varying vec3 vObjN; uniform vec2 uHalf;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCut = position.xz / uHalf; vObjP = position; vObjN = normal;`);
+      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; varying vec3 vWp; varying vec3 vWn; uniform vec2 uHalf;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>\nvCut = position.xz / uHalf;
+        vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWn = normalize(transpose(inverse(mat3(modelMatrix))) * normal);`,
+      );
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vCut; varying vec3 vObjP; varying vec3 vObjN; uniform float uDry; uniform vec2 uHalf;")
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec2 vCut; varying vec3 vWp; varying vec3 vWn; uniform float uDry; uniform vec2 uHalf; uniform sampler2D uRock; uniform vec3 uRockMean; uniform float uRockOn;",
+      )
       .replace(
         "void main() {",
         `void main() {
-          if (length(vCut) > ${MOUNTAIN_CUT.toFixed(3)}) discard;`,
+          if (length(vCut) > ${MOUNTAIN_CUT.toFixed(3)}) discard;
+          // 8 Dec 2026 (C5, the owner: "a whitish looking ground that sinks my operator inside"): a scan's gentle ground
+          // (its tile's slopes and tops: pale, streaked close up) stood up to a metre over the ground you walk on (its
+          // height grid stamped on the 4 m terrain grid, a hair under). Near the eye that ground gives way, dithered, to
+          // the terrain itself (the same stamp, the game's own earth and grass): what you see is what you stand on.
+          // The steep rock stays the scan.
+          {
+            float gentle = smoothstep(0.74, 0.86, abs(vWn.y));
+            float nearK = 1.0 - smoothstep(42.0, 72.0, distance(vWp.xz, cameraPosition.xz));
+            float dith = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            if (gentle * nearK > dith) discard;
+          }`,
       )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
         #ifdef USE_MAP
         {
-          // 7 Dec 2026 (B11, the owner: stretched textures on the mountains and boulders): the scans are textured from
-          // above, so a steep wall smears its few texels into long streaks. Steep faces take the same picture side-on
-          // instead (seen along x and along z, blended by the face's facing): rock at the same detail as the tops.
-          vec3 an = abs(normalize(vObjN));
-          float steep = smoothstep(0.82, 0.5, an.y);
-          if (steep > 0.001) {
-            float k = 0.5 / max(uHalf.x, uHalf.y);
-            vec4 sx = texture2D(map, vec2(vObjP.z * k + 0.5, vObjP.y * k + 0.5));
-            vec4 sz = texture2D(map, vec2(vObjP.x * k + 0.5, vObjP.y * k + 0.5));
-            vec3 side = (sx.rgb * an.x + sz.rgb * an.z) / max(1e-3, an.x + an.z);
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * side, steep);
+          // C5: the rock close up (see ROCK in africaProps.ts).
+          float nearR = (1.0 - smoothstep(80.0, 150.0, distance(vWp, cameraPosition))) * uRockOn;
+          if (nearR > 0.001) {
+            vec3 w = pow(abs(normalize(vWn)), vec3(4.0));
+            w /= max(1e-4, w.x + w.y + w.z);
+            vec3 P = vWp * 0.21;
+            vec3 r = texture2D(uRock, P.zy).rgb * w.x + texture2D(uRock, P.xy).rgb * w.z + texture2D(uRock, P.xz).rgb * w.y;
+            vec3 broad = texture2D(map, vMapUv, 6.0).rgb;
+            broad = mix(broad, vec3(dot(broad, vec3(0.3, 0.59, 0.11))), 0.45);
+            vec3 rock = clamp(broad * r / max(uRockMean, vec3(0.04)), 0.0, 1.5);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * rock, nearR);
           }
         }
         #endif
@@ -108,7 +176,7 @@ function fadeNear(m: Material, half: [number, number], dry: number, unlitK: numb
         }`,
       );
   };
-  f.customProgramCacheKey = () => `af-scan3-${m.type}`;
+  f.customProgramCacheKey = () => `af-scan5-${m.type}`;
   faded.set(key, f);
   return f;
 }

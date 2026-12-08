@@ -9,7 +9,7 @@
 //   node tools/audio/music.mjs
 //
 //   lobby     the lobby and menus                   menu      the room, loading
-//   explore / explore2 / rush   a match, one picked per match
+//   heroic    a match (C13: the one match track)   explore / explore2 / rush   kept (the car radio plays rush)
 //   final     the final circle                      dead      knocked out for good, watching the rest
 //   ending    the results after a win               victory / defeat   the stings at the end
 
@@ -42,6 +42,9 @@ export const TRACKS = [
   ["final", `${F}Juhani%20Junkala%20-%20Epic%20Boss%20Battle%20%5BSeamlessly%20Looping%5D.wav`, `${OGA}boss-battle-music`, "Juhani Junkala", "Epic Boss Battle [Seamlessly Looping]", CC0, 0, 0, 0.01, 0.02],
   ["dead", `${F}Lament%20of%20the%20War%20-%20MP3%20Preview_0.mp3`, `${OGA}laments-of-the-war`, "Cethiel", "Laments of the War", CC0, 150, 0, 0.5, 4],
   ["ending", `${F}ChoirChordsBassMaster.wav`, `${OGA}epic-endgame-cinematic`, "cynicmusic", "Epic Endgame Cinematic", CC0, 0, 0, 0.2, 2.5],
+  // 8 Dec 2026 (C13, the owner: "a more heroic background music only when i am playing the game"): the match's one
+  // track (lobby and menus keep theirs). Strings and horns over drums.
+  ["heroic", `${F}battleThemeA.mp3`, `${OGA}battle-theme-a`, "cynicmusic", "Battle Theme A", CC0, 0, 0, 0.01, 0.02],
   ["victory", `${F}Heavy_ConceptB.wav`, `${OGA}victory-fanfare-short`, "cynicmusic", "Victory Fanfare Short", CC0, 0, 0, 0.01, 0.6],
   ["defeat", `${F}Sinister%20Boss%20Appears.wav`, `${OGA}sinister-boss-appears`, "cynicmusic", "Sinister Boss Appears! (its first 9 s)", CC0, 9, 0, 0.01, 2.5],
 ];

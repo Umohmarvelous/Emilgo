@@ -11,7 +11,8 @@
 //      final circle changes it (audio/world.ts).
 //
 //   lobby    the menus and the lobby           menu   the room and loading
-//   explore / explore2 / rush   a match (one picked per match)
+//   heroic   a match (8 Dec 2026, C13: the owner's "more heroic" track, every match)
+//   explore / explore2 / rush   the car radio's (rush) and spares
 //   final    the final circle                  dead   knocked out for good, watching the rest
 //   ending   the results after a win
 //   victory / defeat   one-shot jingles
@@ -21,7 +22,7 @@
 import { customUrl } from "../assets/custom";
 import type { Sound } from "./sound";
 
-export type Track = "lobby" | "menu" | "explore" | "explore2" | "rush" | "final" | "dead" | "ending";
+export type Track = "lobby" | "menu" | "heroic" | "explore" | "explore2" | "rush" | "final" | "dead" | "ending";
 type Sting = "victory" | "defeat";
 
 /** Where the files are: the site's own /music/ (dev, web); the EMILGO app's offline copy streams them from the site. */

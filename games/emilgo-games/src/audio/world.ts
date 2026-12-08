@@ -219,9 +219,9 @@ export class WorldSound {
     this.wantState = s;
   }
 
-  /** Dead Streets plays its own track; Free For All one of three, picked per match. */
+  /** Dead Streets plays its own track; Free For All the heroic one (8 Dec 2026, C13: it was one of three picked per match). */
   theme: "ffa" | "dead" = "ffa";
-  private readonly matchTrack = (["explore", "explore2", "rush"] as const)[Math.floor(Math.random() * 3)];
+  private readonly matchTrack = "heroic" as const;
 
   /** v4 rework: the state picks a downloaded track (music.ts); "low" muffles the one on. */
   private musicTick(): void {
