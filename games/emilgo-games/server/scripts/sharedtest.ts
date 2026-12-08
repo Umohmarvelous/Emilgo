@@ -336,7 +336,9 @@ console.log("items and the backpack:");
   const d = ev.slice(dropped).find((e) => e.type === "drop");
   check(!!d && d.type === "drop" && d.kind === "zobo" && items.packs[0][2] === null && Math.hypot(d.x - c.x, d.z - c.z) < 1.2, "drop: on the ground in front of you");
 
-  // Death: the backpack becomes a loot bag; someone else takes what fits.
+  // Death: the backpack becomes a loot bag; someone else takes what fits. (D2: the Glyph Shield everyone starts with
+  // goes in the bag too; set aside here, the backpack's own items counted.)
+  items.wards[0] = 0;
   const kinds = items.packs[0].filter((k) => k).length;
   m.eliminate(c, "hazard");
   const evs = m.drain();

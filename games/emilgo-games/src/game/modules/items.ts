@@ -97,7 +97,9 @@ export class ItemsModule implements RuleModule {
     this.growth = new Int8Array(m.contestants.length);
     this.noAuto = new Int32Array(m.contestants.length).fill(-1);
     this.printed = new Uint8Array(m.contestants.length);
-    this.wards = new Uint8Array(m.contestants.length);
+    // 8 Dec 2026 (D2, the owner: "I cannot see the shield glyph"): everyone used to start with none (its tile dimmed,
+    // a tap did nothing until one was found): one to start with, three on the Terminal Run.
+    this.wards = new Uint8Array(m.contestants.length).fill(m.module("run") ? 3 : 1);
     this.portals = new Uint8Array(m.contestants.length);
     this.opening = new Float64Array(m.contestants.length).fill(-1);
     for (let i = 0; i < m.contestants.length; i++) this.dest[i] = { x: 0, z: 0, h: 0 };
