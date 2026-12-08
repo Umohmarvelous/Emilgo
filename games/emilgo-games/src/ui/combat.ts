@@ -128,6 +128,13 @@ export class CombatHud {
     this.root.hidden = !on;
   }
 
+  /** 8 Dec 2026 (D11, the owner: in Play Solo "the target icon at the centre ... will not matter anymore, because when
+   * i shoot the bullet moves forward directly in the direction that my operator faces"): no crosshair (the ring of
+   * health and armour, the hit marks and the rest stay). */
+  noSights(on: boolean): void {
+    this.root.classList.toggle("no-sights", on);
+  }
+
   update(s: CombatState): void {
     const hpV = s.hp / s.hpMax;
     // Health (the left arc) and armour (the right) both stand on the bottom and drain from the top.

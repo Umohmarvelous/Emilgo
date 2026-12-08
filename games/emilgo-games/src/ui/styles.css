@@ -760,6 +760,13 @@ input { font: inherit; color: inherit; }
   will-change: transform, opacity;
 }
 .netstat.visible { opacity: 1; transform: translate(-50%, 0); }
+/* D10: still cut off in a match: the keep-waiting card (the HUD's look). */
+.ns-card { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 92; width: min(340px, calc(100% - 32px)); padding: 14px 16px; pointer-events: auto;
+  background: linear-gradient(180deg, rgba(20, 20, 16, 0.94), rgba(10, 10, 8, 0.94)); border: 1px solid rgba(245, 166, 35, 0.5); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); color: #f2e6c9; text-align: center; }
+.ns-card b { display: block; font: 800 15px var(--num, sans-serif); letter-spacing: 0.12em; text-transform: uppercase; color: #ffb43a; }
+.ns-card p { margin: 6px 0 12px; font: 500 12.5px/1.4 var(--body, sans-serif); opacity: 0.9; }
+.ns-card-row { display: flex; gap: 8px; justify-content: center; }
+.ns-card-row .btn { flex: 1; }
 
 .netstat .ns-bars { flex: none; }
 .netstat .ns-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -1410,6 +1417,8 @@ background: var(--white); color: var(--black); opacity: 1; }
 .c-ar.torch { stroke: #ffb23a; }
 .c-rl { stroke: var(--amber); stroke-width: 1.6; opacity: 0; transition: opacity 0.15s; }
 .c-xh { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+/* D11: Play Solo's terminal run has no crosshair. */
+.no-sights .c-xh { display: none; }
 .c-xh i { position: absolute; left: 0; top: 0; background: var(--ink); box-shadow: 0 0 1px #000, 0 0 2px #0008; transition: transform 0.06s linear; }
 .c-xh .t0, .c-xh .t1 { width: 2px; height: 7px; }
 .c-xh .t2, .c-xh .t3 { width: 7px; height: 2px; }

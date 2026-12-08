@@ -59,12 +59,16 @@ export const SPIDERS = {
   swerve: 1.4,
   /** The kinds: health, speed (m/s, from–to: each spider its own), its body's hit sphere (centre height, radius). */
   kind: {
-    spider: { hp: 45, speed: [3.4, 5.6], y: 0.3, r: 0.42, bite: 7 },
-    runner: { hp: 25, speed: [6.2, 7.6], y: 0.18, r: 0.32, bite: 5 },
-    brood: { hp: 120, speed: [2.2, 3.0], y: 0.45, r: 0.7, bite: 13 },
-    mann: { hp: 70, speed: [3.3, 4.5], y: 1.05, r: 0.6, bite: 9 },
+    // 8 Dec 2026 (D1, the owner: "my operator life span is reduced too fast when he is being attacked by the
+    // creatures"): every bite about half what it was (7, 5, 13, 9), a creature bites every 1.3 s (0.9), and however
+    // many crowd round you, you're bitten at most once every `bite.anyEvery` s: a ring of mannequins takes 100
+    // health in about 16 s (no armour), not 2.
+    spider: { hp: 45, speed: [3.4, 5.6], y: 0.3, r: 0.42, bite: 4 },
+    runner: { hp: 25, speed: [6.2, 7.6], y: 0.18, r: 0.32, bite: 3 },
+    brood: { hp: 120, speed: [2.2, 3.0], y: 0.45, r: 0.7, bite: 7 },
+    mann: { hp: 70, speed: [3.3, 4.5], y: 1.05, r: 0.6, bite: 5 },
   } as const,
-  bite: { r: 1.35, every: 0.9 },
+  bite: { r: 1.35, every: 1.3, anyEvery: 0.8 },
   /** Unhurt this long: it lays another beside it. */
   breed: 18,
   /** Idle (no move, turn or shot) this long: they come for you; and again every `idleAgain` s you stay so. */
@@ -168,6 +172,8 @@ export class SpidersModule implements RuleModule {
   readonly swarm: boolean;
   /** Per player: the wave they're on (0 none yet), when the next comes, how many of this wave are still out. */
   wave: number[] = [];
+  /** D1: when each body was last bitten by any of them. */
+  private bitOn: number[] = [];
   private waveAt: number[] = [];
   private waveLeft: number[] = [];
   private readonly mostNow: number;
@@ -384,8 +390,9 @@ export class SpidersModule implements RuleModule {
         continue;
       }
       this.fled.delete(s.index);
-      if (d < SPIDERS.bite.r && t - s.bitAt >= SPIDERS.bite.every) {
+      if (d < SPIDERS.bite.r && t - s.bitAt >= SPIDERS.bite.every && t - (this.bitOn[c.index] ?? -Infinity) >= SPIDERS.bite.anyEvery) {
         s.bitAt = t;
+        this.bitOn[c.index] = t;
         m.emit({ type: "spbite", s: s.index, tg: c.id });
         if (guns) guns.hurt(m, c, SPIDERS.kind[s.kind].bite, null, false, "spider");
         if (c.status !== "alive") continue;

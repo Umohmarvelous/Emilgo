@@ -429,6 +429,8 @@ export class FfaMode implements GameMode {
     const guns = m.module<GunsModule>("guns");
     this.gunsView = guns ? new GunsView({ crowd: h.crowd, sound: h.sound, tier: h.spec.tier, me: me.index, blood: h.settings.blood }) : null;
     this.combat = guns ? new CombatHud() : null;
+    // D11: the terminal run aims where the operator faces: no crosshair.
+    if (this.combat && m.module("run")) this.combat.noSights(true);
     this.vitals = guns ? new Vitals() : null;
     if (this.gunsView) h.scene.add(this.gunsView.group);
     this.spiders = m.module("spiders") ? new SpidersView({ sound: h.sound, tier: h.spec.tier, me: me.index, arachnophobia: () => h.settings.arachnophobia }) : null;

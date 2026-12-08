@@ -723,7 +723,8 @@ setInterval(() => {
       // A socket that has said nothing for 30 s is dead, whatever TCP thinks.
       if (t - peer.lastSeen > 30_000) peer.socket!.terminate();
       else peer.ping();
-    } else if (peer.droppedAt && t - peer.droppedAt > NET.rejoinMs) {
+    } else if (peer.droppedAt && t - peer.droppedAt > (lobby.roomOf(peer)?.playing ? NET.rejoinMatchMs : NET.rejoinMs)) {
+      // (D10: mid-match the seat waits out the match: the phone keeps trying to come back.)
       // Too late to rejoin: give up their seat (and their party) for good.
       lobby.leave(peer);
       lobby.leaveParty(peer);

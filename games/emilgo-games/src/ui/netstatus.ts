@@ -32,6 +32,14 @@ const OFFLINE_RETURN_MS = 10 * 1000;
 const RESTORED_SHOW_MS = 4000;
 /** After coming back online, how long the "reconnecting" banner waits before calling it stable. */
 const STABLE_CHECK_MS = 1500;
+/**
+ * D10 (8 Dec 2026, the owner: "keep on reloading automatically while they are still in the game ... if it continues
+ * to remain like that send them a message if they want to go back to the game, keep sending this message after
+ * refreshing for a while just like CODM"): in a match, still cut off after PROMPT_FIRST_MS, a card asks; Keep waiting
+ * puts it away for PROMPT_AGAIN_MS (the game goes on trying all the while); Leave match quits. Never closed for you.
+ */
+const PROMPT_FIRST_MS = 25 * 1000;
+const PROMPT_AGAIN_MS = 45 * 1000;
 /** Keep in sync with the slide transition in the CSS (0.34s). */
 const SLIDE_MS = 340;
 
@@ -56,11 +64,29 @@ export class NetStatus {
   private returnTimer = 0;
   private stableTimer = 0;
   private slideTimer = 0;
+  /** D10: the keep-waiting card, its timer, and what Leave match does (the session's). */
+  private readonly card = el("div", "ns-card");
+  private cardTimer = 0;
+  onLeave: (() => void) | null = null;
 
   constructor(parent: HTMLElement) {
     this.root.setAttribute("role", "status");
     this.root.setAttribute("aria-live", "polite");
     parent.append(this.root);
+    this.card.dataset.ui = "1";
+    this.card.setAttribute("role", "dialog");
+    this.card.hidden = true;
+    this.card.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-ns]");
+      if (!b) return;
+      this.card.hidden = true;
+      if (b.dataset.ns === "leave") {
+        clearTimeout(this.cardTimer);
+        this.cardTimer = 0;
+        this.onLeave?.();
+      } else this.armCard(PROMPT_AGAIN_MS);
+    });
+    parent.append(this.card);
     window.addEventListener("offline", () => {
       this.offline = true;
       this.offlineSnoozed = false;
@@ -130,6 +156,7 @@ export class NetStatus {
   }
 
   private render(afterFlash = false): void {
+    this.watchCard();
     // Don't stomp the green banner while its display timer is running.
     if (this.shown === "restored" && !afterFlash && !this.offline && !this.resuming && this.link !== "reconnecting") return;
     if (this.offline) {
@@ -218,12 +245,35 @@ export class NetStatus {
     }, SLIDE_MS);
   }
 
+  /** D10: cut off in a match? Arm the card (once); back on, or out of the match: put it away. */
+  private watchCard(): void {
+    const cut = this.inMatch && (this.offline || this.link === "reconnecting");
+    if (!cut) {
+      clearTimeout(this.cardTimer);
+      this.cardTimer = 0;
+      this.card.hidden = true;
+      return;
+    }
+    if (!this.cardTimer && this.card.hidden) this.armCard(PROMPT_FIRST_MS);
+  }
+
+  private armCard(ms: number): void {
+    clearTimeout(this.cardTimer);
+    this.cardTimer = window.setTimeout(() => {
+      this.cardTimer = 0;
+      if (!(this.inMatch && (this.offline || this.link === "reconnecting"))) return;
+      this.card.innerHTML = `<b>${esc(t("Still no network"))}</b><p>${esc(t("Your match is still on and we keep reconnecting by ourselves. You can keep playing; everyone else will move again when you're back."))}</p>
+        <div class="ns-card-row"><button class="btn primary" data-ns="wait">${esc(t("Keep waiting"))}</button><button class="btn" data-ns="leave">${esc(t("Leave match"))}</button></div>`;
+      this.card.hidden = false;
+    }, ms);
+  }
+
   private fill(s: Shown): void {
     const [head, sub] =
       s === "offline"
         ? [t("No connection"), t("You're offline. Check your data or Wi-Fi.")]
         : s === "reconnecting"
-          ? [t("Connection lost"), this.inMatch ? t("Reconnecting… you're standing still") : t("Reconnecting…")]
+          ? [t("Connection lost"), this.inMatch ? t("No network: reconnecting… keep playing") : t("Reconnecting…")]
           : [t("Connection restored"), ""];
     this.root.innerHTML = `${bars(s === "offline")}<span class="ns-txt"><b>${esc(head)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${s === "reconnecting" ? '<i class="ns-spin" aria-hidden="true"></i>' : ""}`;
   }

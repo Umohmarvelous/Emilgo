@@ -185,7 +185,10 @@ export class OnlineMatch {
     if (car && me && m.phase === "play") this.driveMine(car, me, dt);
     else if (this.carHist.length) this.carHist.length = 0;
     if (me && me.status === "alive" && m.phase === "play" && !m.seated(me)) {
-      if (this.net.state !== "open") me.inX = me.inZ = 0;
+      // 8 Dec 2026 (D10, the owner: CODM's way: "they do not freeze but they keep on playing while other players
+      // freeze and when connection is back ... the game sets the player back on track"): with the link down you still
+      // run where your stick says (everyone else stands where they last were); back online, the server's word pulls you
+      // back to where it had you (reconcile: smoothly, or a snap when far).
       const follow = this.following();
       const zips = m.module<ZipsModule>("zips");
       if (zips?.riding(m, me)) zips.place(m, me);

@@ -947,7 +947,8 @@ export const NET = {
   // 28 (v11): the owner's huts (HM3, HM2) in the villages (the houses' walls moved).
   // 29 (7 Dec 2026): the dome drives creatures off, the swarm (its event, frenzy), a private room's options (ropt, start.ffa.ro).
   // 30 (8 Dec 2026): jumps over sloping ground keep their height (Space.resolve measures from the real feet; rising, you never land).
-  protocol: 30,
+  // 31 (8 Dec 2026, D1): creatures bite about half as hard, every 1.3 s, and a body is bitten at most every 0.8 s.
+  protocol: 31,
   tickHz: 60,
   /** Server → client state broadcasts per second. */
   snapshotHz: 15,
@@ -979,6 +980,8 @@ export const NET = {
   privateSizes: [2, 3, 4, 8, 12, 20] as readonly number[],
   /** A dropped player can rejoin their round for this long. */
   rejoinMs: 20000,
+  /** D10 (8 Dec 2026): in a match under way the seat waits this long instead (the match's whole length): never thrown out of a match for a bad network. */
+  rejoinMatchMs: 16 * 60 * 1000,
   /** Six letters, like Lagos Life match codes. No I/O to avoid misreading. */
   codeAlphabet: "ABCDEFGHJKLMNPQRSTUVWXYZ",
   codeLength: 6,

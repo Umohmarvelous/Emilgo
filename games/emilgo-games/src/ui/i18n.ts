@@ -467,6 +467,12 @@ const PCM: Record<string, string> = {
   Resume: "Continue",
   Restart: "Start again",
   "Quit match": "Comot for match",
+  // D10 (8 Dec 2026): cut off in a match.
+  "No network: reconnecting… keep playing": "No network: we dey reconnect… continue to play",
+  "Still no network": "Network never come back",
+  "Your match is still on and we keep reconnecting by ourselves. You can keep playing; everyone else will move again when you're back.": "Your match still dey go and we dey reconnect by ourself. You fit continue to play; everybody go start to move again when you come back.",
+  "Keep waiting": "Make I wait",
+  "Leave match": "Comot for match",
   "Quit to lobby": "Go back lobby",
   "The round goes on online. You're standing still, and standing still is safe.": "Round still dey go online. You dey stand still, and to stand still dey safe.",
   // Store

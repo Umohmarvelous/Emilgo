@@ -342,6 +342,8 @@ export class Game {
     this.quick = new QuickChat(ui);
     ui.append(this.screens.root, this.screens.toastNode);
     this.netStatus = new NetStatus(ui);
+    // D10: the keep-waiting card's Leave match quits the match, as the pause menu's does.
+    this.netStatus.onLeave = () => this.action("menu", document.body);
     this.bubbles = new Bubbles(bubbleLayer);
     this.chat = new ChatPanel(ui, this.controls.chatBtn);
     this.wheel = new EmoteWheel(ui);
