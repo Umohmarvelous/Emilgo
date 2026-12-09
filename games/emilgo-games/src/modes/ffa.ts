@@ -73,6 +73,7 @@ import { ModesView } from "../world/modesView";
 import { TreasureView } from "../world/treasure";
 import { RunView } from "../world/runView";
 import { GrowthView } from "../world/growth";
+import "../ui/run.css";
 import { PEAK_S, POWER_CSS, PowerView, RISE_SECONDS, SLOW_S } from "../world/power";
 import { PICK_SWING_S } from "../world/pickupFx";
 import { WaterFx } from "../world/water";
@@ -309,6 +310,9 @@ export class FfaMode implements GameMode {
   private introDone = false;
   private introEl: HTMLElement | null = null;
   private slowUntil = 0;
+  private readonly boostChip = document.createElement("div");
+  private readonly boostName = document.createElement("b");
+  private readonly boostBar = document.createElement("i");
   /** F4: when the surge lands (performance.now ms), 0 none. */
   private surgeAt = 0;
   private spectate = -1;
@@ -414,6 +418,13 @@ export class FfaMode implements GameMode {
     this.growth = new GrowthView(h.crowd);
     this.power = new PowerView(h.crowd, this.ms.pickFx, h.spec.tier);
     h.scene.add(this.power.group);
+    // F18: the booster's chip: its name and seconds while it lasts.
+    this.boostChip.className = "run-rounds boost-chip";
+    this.boostChip.hidden = true;
+    this.boostChip.append(this.boostName, document.createElement("span"));
+    (this.boostChip.lastChild as HTMLElement).className = "run-bar";
+    (this.boostChip.lastChild as HTMLElement).append(this.boostBar);
+    h.ui.append(this.boostChip);
     this.water = new WaterFx(h.crowd, h.sound);
     h.scene.add(this.water.group);
     this.power.onShock = (who, kind) => {
@@ -1547,6 +1558,7 @@ export class FfaMode implements GameMode {
     const trPin = this.safe("treasure", () => this.treasure?.update(dt, m, h.camera, this.marks).pin) ?? null;
     this.safe("growth", () => this.growth.update(dt, m, cam, me.index, h.rig.firstPerson));
     this.safe("power", () => this.power.update(dt, m, cam, me.index, h.rig.firstPerson));
+    this.safe("boost", () => this.boostFrame(m, me));
     this.safe("water", () => this.water.update(dt, m, cam, me.index));
     this.safe("prints", () => this.printFrame(m, me));
     const runPin = this.safe("run", () => this.runView?.update(dt, m, h.camera, this.marks).pin) ?? null;
@@ -1644,6 +1656,19 @@ export class FfaMode implements GameMode {
       this.dimLook.saturation = base.saturation * (1 - 0.35 * this.dimmed);
       h.draw(this.dimLook);
     } else h.draw(base);
+  }
+
+  /** F18: the booster's chip (Strength 25 s, Speed 20 s). */
+  private boostFrame(m: Match, me: Contestant): void {
+    const str = me.status === "alive" ? m.effect(me, "strength") : 0;
+    const spd = me.status === "alive" && !str && m.effectValue(me, "speed") >= 1.3 ? m.effect(me, "speed") : 0;
+    const left = str || spd;
+    this.boostChip.hidden = left <= 0;
+    if (left <= 0) return;
+    const txt = `${t(str ? "Strength" : "Speed")} · ${Math.ceil(left)}s`;
+    if (this.boostName.textContent !== txt) this.boostName.textContent = txt;
+    this.boostChip.style.setProperty("--rc", POWER_CSS[str ? 1 : 2]);
+    this.boostBar.style.width = `${Math.min(100, (left / (str ? 25 : 20)) * 100)}%`;
   }
 
   /** F8 (9 Dec 2026): one view's fault costs that view this frame, never the frame (the camera, the drawing). */
@@ -2318,6 +2343,7 @@ export class FfaMode implements GameMode {
 
   dispose(): void {
     const h = this.host;
+    this.boostChip.remove();
     this.hideIntro();
     h.rig.arm = 1;
     h.setTimeScale?.(1);

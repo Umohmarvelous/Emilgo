@@ -463,16 +463,22 @@ export class PowerView {
         this.crowd.setFx(i, f.camo, f.kind || 1, rgb[0] * 1.4, rgb[1] * 1.4, rgb[2] * 1.4, lit, this.time);
       }
       this.lastCamo[i] = f.camo;
-      if (lit <= 0.01 || !alive) {
+      // F18 (9 Dec 2026, the owner: "the cool vfx that follows just disappear … especially the super speed"): after
+      // the rise, while the booster lasts, a lighter sign stays: Speed's after-images as you run, Strength's burning
+      // eyes; both fade with the booster's last 0.6 s (f.a), never at once.
+      const keep = alive && rt >= RISE_SECONDS ? f.a : 0;
+      if ((lit <= 0.01 && keep <= 0.01) || !alive) {
         f.trailN = 0;
         continue;
       }
+      const after = lit <= 0.01;
       const dx = c.x - cam.x;
       const dz = c.z - cam.z;
       if (dx * dx + dz * dz > RANGE * RANGE) continue;
       const rgb = POWER_RGB[f.kind as 1 | 2];
       // Eye flames (not your own in first person: they'd fill the lens).
-      if (nf < MAX_BODIES * 2 && !(firstPerson && i === me) && this.crowd.eye(i, _eye)) {
+      if (nf < MAX_BODIES * 2 && !(firstPerson && i === me) && (!after || f.kind === 1) && this.crowd.eye(i, _eye)) {
+        const el = after ? keep * 0.85 : lit;
         const hd = c.heading;
         const rx = Math.cos(hd) * 0.032;
         const rz = -Math.sin(hd) * 0.032;
@@ -485,12 +491,12 @@ export class PowerView {
           fc[o] = rgb[0] * 1.5;
           fc[o + 1] = rgb[1] * 1.5;
           fc[o + 2] = rgb[2] * 1.5;
-          fc[o + 3] = lit;
+          fc[o + 3] = el;
           nf++;
         }
       }
       // The aura shell.
-      if (ns < MAX_BODIES && !(firstPerson && i === me)) {
+      if (ns < MAX_BODIES && !after && !(firstPerson && i === me)) {
         const lean = c.stance === 2 ? 0.4 : c.stance === 1 ? 0.72 : 1;
         this.shells.setMatrixAt(ns, _m.compose(_p.set(c.x, c.h + c.y, c.z), _q.setFromAxisAngle(UP, c.heading), _s.set(1, lean, 1)));
         sc[ns * 4] = rgb[0];
@@ -502,7 +508,7 @@ export class PowerView {
         ns++;
       }
       // v8 (B5): the ground under it.
-      if (ng < MAX_BODIES) {
+      if (ng < MAX_BODIES && !after) {
         ga[ng * 4] = c.x;
         ga[ng * 4 + 1] = c.h;
         ga[ng * 4 + 2] = c.z;
@@ -517,7 +523,7 @@ export class PowerView {
       if (f.kind === 2 && this.ghostMat.length && ghostBodies < this.ghostMax) {
         const sp = Math.hypot(c.vx, c.vz);
         this.trail(f, c.x, c.h + c.y, c.z);
-        if (sp > 3.5 && f.trailN >= 12) this.ghostsFor(ghostBodies++, i, f, c.heading, lit * Math.min(1, (sp - 3.5) / 3));
+        if (sp > 3.5 && f.trailN >= 12) this.ghostsFor(ghostBodies++, i, f, c.heading, (after ? keep * 0.8 : lit) * Math.min(1, (sp - 3.5) / 3));
       }
     }
     for (let k = ghostBodies; k < this.ghosts.length; k++) for (const gm of this.ghosts[k].mesh) gm.visible = false;

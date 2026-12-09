@@ -19,3 +19,6 @@
 @media (orientation: portrait) {
   .run-rounds { bottom: 200px; }
 }
+/* F18: the booster's chip, above the rounds' chip. */
+.boost-chip { bottom: 172px; }
+@media (orientation: portrait) { .boost-chip { bottom: 244px; } }
