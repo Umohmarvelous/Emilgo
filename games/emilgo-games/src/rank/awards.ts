@@ -258,8 +258,24 @@ export function recordMatch(s: AwardState, f: MatchFeats, day?: (s: AwardState) 
 
 /** The badge a wire look carries: "<id>.<step>" for a reached award; anything else, none. */
 export function badgeOf(s: AwardState): string {
-  const k = s.got[s.wear] ?? 0;
-  return s.wear && k > 0 ? `${s.wear}.${k}` : "";
+  const id = bestBadge(s);
+  return id ? `${id}.${s.got[id]}` : "";
+}
+
+/** F1 (9 Dec 2026, the owner: "remove the wear or take off"): the badge shown is always your best (achievements
+ * weigh 2.5 steps), no choosing. "" before the first. */
+export function bestBadge(s: AwardState): string {
+  let best = "";
+  let score = 0;
+  for (const d of AWARDS) {
+    const k = s.got[d.id] ?? 0;
+    const v = k * (d.stat ? 1 : 2.5);
+    if (k > 0 && v > score) {
+      score = v;
+      best = d.id;
+    }
+  }
+  return best;
 }
 
 /** A wire badge, checked: [def, step] or null. */

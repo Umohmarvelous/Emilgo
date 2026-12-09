@@ -42,8 +42,6 @@ import { BillboardView } from "../world/billboards";
 import type { ItemsModule } from "../game/modules/items";
 import type { TreasureModule } from "../game/modules/treasure";
 import type { ZoneModule } from "../game/modules/zone";
-import type { FlagsModule as FlagsRules } from "../game/modules/flags";
-import type { LineId } from "../audio/voice";
 import { gunStats, HIT_KINDS, type GunsModule } from "../game/modules/guns";
 import { CombatHud, GUN_NAMES } from "../ui/combat";
 import { avatarInner } from "../ui/avatars";
@@ -871,7 +869,7 @@ export class FfaMode implements GameMode {
     switch (e.type) {
       case "phase":
         if (e.phase === "play") {
-          h.sound.voice.say(startLine(m), true);
+          // F17 (9 Dec 2026, the owner): no "go go go" call at the start.
           h.sound.cine("braam");
           const b = this.src.def.blurb;
           h.hud.pushFeed(getLang() === "pcm" && b.pcm ? b.pcm : b.en, "info");
@@ -1084,7 +1082,7 @@ export class FfaMode implements GameMode {
           this.actionAt = m.elapsed;
           if (m.elapsed - this.spiderSaid > 20) {
             this.spiderSaid = m.elapsed;
-            h.hud.pushFeed(t("Spiders! Shoot them before they reach you"), "out");
+            h.hud.pushFeed(t(e.sk === 3 ? "Mannequins! Shoot them before they jump on you" : "Spiders! Shoot them before they reach you"), "out");
           }
         }
         break;
@@ -2289,7 +2287,8 @@ export class FfaMode implements GameMode {
       trail: this.trail,
     };
     this.sendBoards();
-    this.host.sound.voice.say(r.won ? "victory" : "defeat", true);
+    // F17: no "you lose": a player who lost knows it.
+    if (r.won) this.host.sound.voice.say("victory", true);
     this.host.onEnd(r);
   }
 
@@ -2398,18 +2397,6 @@ export class FfaMode implements GameMode {
 
 /** The weekly mutators' names (§10.13). */
 export { MUTATOR_NAME };
-
-/** The announcer's first order of a match, by what the mode is. */
-function startLine(m: Match): LineId {
-  if (m.module("treasure")) return "start_treasure";
-  const f = m.module<FlagsRules>("flags");
-  if (m.module("dropzones")) return "start_deliver";
-  if (m.module("capture")) return "start_rally";
-  if (f && f.claimHold > 0) return "start_flag";
-  if (f) return "start_hold";
-  if (m.module<GunsModule>("guns")?.royale) return "start_royale";
-  return "start_generic";
-}
 
 /** What the mode's measure is called on the results ("" when it has none). */
 function measureName(m: Match): string {

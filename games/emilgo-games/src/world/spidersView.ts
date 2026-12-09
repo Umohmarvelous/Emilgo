@@ -33,7 +33,7 @@ import { warmUp } from "../graphics/warm";
 import { AFRICA_MODELS } from "../content/africaModels";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
-import { SPIDERS, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
+import { LEAP, SPIDERS, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
 import { Human, lodLevels, type Tier } from "./human";
 import { KITS } from "./human/gear";
 import { onOperatorsReady } from "./human/op";
@@ -67,6 +67,8 @@ const WIDTH: Record<SpiderKind, number> = { spider: 1.4, runner: 1.1, brood: 2.2
  * MANN_SEE m; killed, one lies MANN_LIE s and sinks away over MANN_SINK s.
  */
 const MANN_POOL = 18;
+/** F7 (9 Dec 2026, the owner: "Mannequin attacking me are small, add a little more"): drawn this much bigger. */
+const MANN_SCALE = 1.15;
 const MANN_SEE = 75;
 const MANN_LIE = 2.6;
 const MANN_SINK = 1.1;
@@ -466,7 +468,14 @@ export class SpidersView {
       }
       spiderAt(s, t, _p);
       const c = m.contestants[s.tg];
-      const h = m.world.space.floorAt(_p.x, _p.z, (c?.h ?? 0) + 2).h;
+      let h = m.world.space.floorAt(_p.x, _p.z, (c?.h ?? 0) + 2).h;
+      // F3: a leap arcs through the air, legs tucked (the jump pose).
+      let air = 0;
+      if (s.leap && t >= s.t0 && t < s.t1) {
+        const u = (t - s.t0) / Math.max(0.05, s.t1 - s.t0);
+        h += 4 * LEAP.arc * u * (1 - u);
+        air = 1;
+      }
       const dx = s.x1 - s.x0;
       const dz = s.z1 - s.z0;
       const moving = Math.hypot(dx, dz) > 0.05 && t < s.t1;
@@ -481,8 +490,9 @@ export class SpidersView {
       hm.visible = true;
       hm.position.set(_p.x, h, _p.z);
       hm.rotation.y = q.yaw;
+      hm.scale.setScalar(DEFAULT_LOOK.height * MANN_SCALE);
       q.human.setDetail(d < 16 ? mid : far);
-      q.human.update(dt, moving ? s.speed : 0);
+      q.human.update(dt, moving ? Math.min(s.speed, 6) : 0, 0, air);
     }
   }
 

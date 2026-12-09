@@ -215,7 +215,7 @@ export type MatchEvent =
   /** Spider s (kind sk: SPIDER_KINDS; not `k`, the wire's own key) crawls out at x, z after tg, at `at`, running at v m/s. */
   | { type: "sp"; s: number; sk: number; tg: string; x: number; z: number; at: number; v: number }
   /** Its next leg: from (x0, z0) at t0 to (x, z) at t, after tg. */
-  | { type: "spleg"; s: number; x0: number; z0: number; t0: number; x: number; z: number; t: number; tg: string }
+  | { type: "spleg"; s: number; x0: number; z0: number; t0: number; x: number; z: number; t: number; tg: string; j?: number }
   /** It bit tg (the damage comes as a dmg event). */
   | { type: "spbite"; s: number; tg: string }
   /** Killed (by whom; it vanishes, its loot comes as pickups), or gone (its quarry far, out or seated). */

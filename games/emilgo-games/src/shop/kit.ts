@@ -125,7 +125,7 @@ export const KIT: readonly KitItem[] = [
 ];
 
 export const KIT_BY_ID: Record<string, KitItem> = Object.fromEntries(KIT.map((k) => [k.id, k]));
-export const KIT_DEFAULT: Record<KitSlot, string> = { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain", tone: "natural", char: "warrior" };
+export const KIT_DEFAULT: Record<KitSlot, string> = { hair: "locs", face: "bare", back: "spear", skin: "jaguar", flair: "plain", tone: "caramel", char: "warrior" };
 /** The plain kit on the wire (every slot its default). */
 export const WIRE_DEFAULT = ".".repeat(KIT_SLOTS.length - 1);
 const NONE: ReadonlySet<string> = new Set();

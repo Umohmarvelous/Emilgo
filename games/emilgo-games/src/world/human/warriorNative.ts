@@ -120,8 +120,8 @@ export const WARRIOR_STYLES: readonly { name: string; red: number; gold: number 
   { name: "Kente Emerald", red: 0x0e6b3c, gold: 0xf2c418 },
   { name: "Ivory & Gold", red: 0xe6dcc6, gold: 0xc9902a },
 ];
-/** The default style (0: as sent): the owner's pick goes here. */
-export const warriorStyle = { value: 0 };
+/** The default style: the owner's pick (9 Dec 2026, F2): 3, Ivory & Gold. */
+export const warriorStyle = { value: 3 };
 /** Dev: 1 paints where the shader finds his skin red (dev/humans.html&skinmask=1). */
 export const skinMaskDebug = { value: 0 };
 

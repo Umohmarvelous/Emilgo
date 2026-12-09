@@ -1242,7 +1242,6 @@ export class Screens {
 
         </div>
         <div class="start">
-          <button class="btn secondary howto" data-act="ffa-tutorial">${icon("help", "", 16)}How to play</button>
 
           <button class="btn primary cops-play" data-act="go" ${blocked ? "disabled" : ""}>${label}
           </button>

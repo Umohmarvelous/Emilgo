@@ -4,7 +4,7 @@
 // social/profile.ts and rank/awards.ts.
 
 import type { WireCard } from "../net/protocol";
-import { AWARDS, AWARD_BY_ID, badgeCount, shown, type AwardState } from "../rank/awards";
+import { AWARDS, AWARD_BY_ID, badgeCount, bestBadge, shown, type AwardState } from "../rank/awards";
 import { divisionStart, rankOf } from "../rank/ladder";
 import type { DmThread, MatchRecord } from "../social/profile";
 import { awardTitle, badgeEmblem, emblem } from "./awards";
@@ -54,7 +54,8 @@ export function profileBody(p: ProfileView): string {
   const st = a.stats;
   const winRate = st.matches ? Math.round((st.wins / st.matches) * 100) : 0;
   const { got, all } = badgeCount(a);
-  const worn = a.wear ? a.got[a.wear] ?? 0 : 0;
+  const top = bestBadge(a);
+  const worn = top ? a.got[top] ?? 0 : 0;
   // The best badges: highest steps first, then the achievements.
   const best = AWARDS.filter((d) => (a.got[d.id] ?? 0) > 0)
     .sort((x, y) => (a.got[y.id] ?? 0) * (y.stat ? 1 : 2.5) - (a.got[x.id] ?? 0) * (x.stat ? 1 : 2.5))
@@ -76,7 +77,7 @@ export function profileBody(p: ProfileView): string {
         <span class="pf-rank"><b>${esc(p.rank.name.toUpperCase())}</b>${p.rank.saved ? "" : ` <small>(${esc(t("this device"))})</small>`}</span>
         <span class="aw-bar"><i style="width:${p.rank.top ? 100 : Math.round((p.rank.into / Math.max(1, p.rank.need)) * 100)}%"></i></span>
         <small class="num">${p.rank.into.toLocaleString()} / ${p.rank.need.toLocaleString()} XP${p.honourTitle ? ` · ${esc(t(p.honourTitle))}` : ""}</small></span>
-      ${worn ? emblem(a.wear, worn, 48) : ""}
+      ${worn ? emblem(top, worn, 48) : ""}
     </div>
     <div class="pf-acts">
       <button class="btn secondary" data-act="customize">${icon("customize", "", 16)}${esc(t("Customize"))}</button>

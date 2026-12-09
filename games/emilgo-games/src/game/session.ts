@@ -3098,14 +3098,8 @@ export class Game {
       return;
     }
     this.settings.ffaMode = def.id;
-    // The first match of a mode: its "How to play" cards first (SPEC-V3 §3.3 #16).
-    const seen = this.settings.ffaSeen.split(",").filter(Boolean);
-    if (!seen.includes(def.id)) {
-      this.settings.ffaSeen = [...seen, def.id].join(",");
-      saveSettings(this.host, this.settings);
-      this.cards.show(def.id, () => this.goFfa());
-      return;
-    }
+    // F25 (9 Dec 2026, the owner: "Remove the entire how to play section"): no "How to play" cards before a mode's
+    // first match any more.
     saveSettings(this.host, this.settings);
     switch (this.playMode) {
       case "solo":

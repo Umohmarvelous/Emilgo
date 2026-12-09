@@ -66,7 +66,8 @@ export const SPIDERS = {
     spider: { hp: 45, speed: [3.4, 5.6], y: 0.3, r: 0.42, bite: 4 },
     runner: { hp: 25, speed: [6.2, 7.6], y: 0.18, r: 0.32, bite: 3 },
     brood: { hp: 120, speed: [2.2, 3.0], y: 0.45, r: 0.7, bite: 7 },
-    mann: { hp: 70, speed: [3.3, 4.5], y: 1.05, r: 0.6, bite: 5 },
+    // F7/F26 (9 Dec 2026): bigger (the view draws them ×MANN_SCALE), and slower than a running operator.
+    mann: { hp: 70, speed: [3.0, 4.2], y: 1.2, r: 0.7, bite: 5 },
   } as const,
   bite: { r: 1.35, every: 1.3, anyEvery: 0.8 },
   /** Unhurt this long: it lays another beside it. */
@@ -112,6 +113,9 @@ export interface Spider {
   bitAt: number;
   hurtAt: number;
   goneAt: number;
+  /** F3: this leg is a leap (the view arcs it), and when the last began (seconds of play). */
+  leap: number;
+  leapAt: number;
 }
 
 export interface Nest {
@@ -161,8 +165,17 @@ const REPEL = DOME.r + 4;
  * last one's cleared. Clearing a wave: FRENZY (double fire rate, `frenzy` s), rounds and a plate dropped at your feet.
  */
 /** 8 Dec 2026 (C14): the terminal run: most mannequins out at once; how far they follow you. */
-const RUN_MOST = 26;
+const RUN_MOST = 36;
 const RUN_LEASH = 90;
+/** F26: a run mannequin never outpaces a running operator (MOVE.run 6 m/s): its pace at most this. */
+const MANN_TOP = 5.2;
+/**
+ * F3 (9 Dec 2026, the owner: "Mannequin are not supposed to just stand when they get too close … I want them to jump
+ * on me just like in voodoo"): within `r` m (and beyond `min`) a run mannequin leaps at you: `s` s through the air,
+ * landing `land` m from you, then clings (short legs of `cling` s that keep it on you), again `every` s after. Each one
+ * on you (within `on` m) slows you ×`slow` (to `floor` at most): a pile of them leaves little room to run.
+ */
+export const LEAP = { r: 4.2, min: 1.3, s: 0.42, land: 0.45, every: 2.4, cling: 0.22, on: 1.25, slow: 0.82, floor: 0.4, arc: 1.1 } as const;
 
 export const SWARM = { first: 12, every: 26, rest: 5, base: 3, per: 2, top: 16, most: 44, perTarget: 18, frenzy: 8, spread: 14 } as const;
 
@@ -397,6 +410,11 @@ export class SpidersModule implements RuleModule {
         if (guns) guns.hurt(m, c, SPIDERS.kind[s.kind].bite, null, false, "spider");
         if (c.status !== "alive") continue;
       }
+      // F3: a run mannequin close enough leaps on you.
+      if (this.run && s.kind === "mann" && d < LEAP.r && d > LEAP.min && t - s.leapAt >= LEAP.every && !(s.leap && t < s.t1)) {
+        this.leapOn(m, s, c);
+        continue;
+      }
       if (t >= s.t1) this.leg(m, s, c);
       if (!this.run && t - s.hurtAt >= SPIDERS.breed && this.live.length < this.mostNow && this.onTarget(s.tg) < this.perNow) {
         s.hurtAt = t;
@@ -426,7 +444,8 @@ export class SpidersModule implements RuleModule {
 
   private spawn(m: Match, kind: SpiderKind, c: Contestant, x: number, z: number, fast = 1): void {
     const K = SPIDERS.kind[kind];
-    const speed = r2((K.speed[0] + this.rng.next() * (K.speed[1] - K.speed[0])) * fast);
+    let speed = r2((K.speed[0] + this.rng.next() * (K.speed[1] - K.speed[0])) * fast);
+    if (kind === "mann" && this.run) speed = Math.min(MANN_TOP, speed);
     const t = r3(m.elapsed);
     const s = this.add(this.list.length, kind, c.index, r2(x), r2(z), t, speed);
     m.emit({ type: "sp", s: s.index, sk: SPIDER_KINDS.indexOf(kind), tg: c.id, x: s.x0, z: s.z0, at: t, v: speed });
@@ -434,7 +453,7 @@ export class SpidersModule implements RuleModule {
   }
 
   private add(index: number, kind: SpiderKind, tg: number, x: number, z: number, t: number, speed: number): Spider {
-    const s: Spider = { index, kind, tg, x0: x, z0: z, t0: t, x1: x, z1: z, t1: t, px: x, pz: z, pt: t, speed, alive: true, hp: SPIDERS.kind[kind].hp, bitAt: -Infinity, hurtAt: t, goneAt: -1 };
+    const s: Spider = { index, kind, tg, x0: x, z0: z, t0: t, x1: x, z1: z, t1: t, px: x, pz: z, pt: t, speed, alive: true, hp: SPIDERS.kind[kind].hp, bitAt: -Infinity, hurtAt: t, goneAt: -1, leap: 0, leapAt: -Infinity };
     this.list[index] = s;
     this.live.push(s);
     return s;
@@ -468,10 +487,83 @@ export class SpidersModule implements RuleModule {
     m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
   }
 
+  /** F3: every mannequin on you slows you (the leap's pile). */
+  pre(m: Match): void {
+    if (!this.run) return;
+    const t = m.elapsed;
+    const on = this.onCount;
+    on.length = m.contestants.length;
+    on.fill(0);
+    for (const s of this.live) {
+      if (s.kind !== "mann") continue;
+      const c = m.contestants[s.tg];
+      if (!c || c.status !== "alive") continue;
+      spiderAt(s, t, _p);
+      if (Math.hypot(c.x - _p.x, c.z - _p.z) <= LEAP.on) on[s.tg]++;
+    }
+    for (let i = 0; i < on.length; i++) if (on[i] > 0) m.slow(m.contestants[i], Math.max(LEAP.floor, Math.pow(LEAP.slow, on[i])));
+  }
+  private readonly onCount: number[] = [];
+
+  /** F3: a leap through the air onto c (where c will be), landing LEAP.land m short. */
+  private leapOn(m: Match, s: Spider, c: Contestant): void {
+    const t = m.elapsed;
+    spiderAt(s, t, _p);
+    const [x, z] = this.ringSpot(s, c, _p.x, _p.z, LEAP.s);
+    s.px = s.x0;
+    s.pz = s.z0;
+    s.pt = s.t0;
+    s.x0 = r2(_p.x);
+    s.z0 = r2(_p.z);
+    s.t0 = r3(t);
+    s.x1 = r2(x);
+    s.z1 = r2(z);
+    s.t1 = r3(t + LEAP.s);
+    s.leap = 1;
+    s.leapAt = t;
+    s.tg = c.index;
+    m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id, j: 1 });
+  }
+
+  /**
+   * F3: its own place round c (where c will be in `lead` s): on the side it comes from, spread by its number, so a
+   * pile of them surrounds you instead of standing in one another.
+   */
+  private ringSpot(s: Spider, c: Contestant, fx: number, fz: number, lead: number): [number, number] {
+    const tx = c.x + c.vx * lead;
+    const tz = c.z + c.vz * lead;
+    const from = Math.atan2(fz - tz, fx - tx);
+    const a = from + (((s.index * 2.399) % (Math.PI * 2)) - Math.PI) * 0.55;
+    const r = LEAP.land + 0.12 * (s.index % 3);
+    return [tx + Math.cos(a) * r, tz + Math.sin(a) * r];
+  }
+
   /** The next leg: at its quarry (where they'll be), swerving, stopping short of them; open ground only. */
   private leg(m: Match, s: Spider, c: Contestant): void {
     const t = m.elapsed;
     spiderAt(s, t, _p);
+    const close = this.run && s.kind === "mann" ? Math.hypot(c.x - _p.x, c.z - _p.z) : Infinity;
+    if (close < LEAP.r) {
+      // F3: on you: straight to its place round you, at your pace if it has to.
+      const [x, z] = this.ringSpot(s, c, _p.x, _p.z, LEAP.cling);
+      const span = Math.hypot(x - _p.x, z - _p.z);
+      const most = Math.max(s.speed, Math.hypot(c.vx, c.vz) * 1.05) * LEAP.cling;
+      const k = span > most ? most / span : 1;
+      s.px = s.x0;
+      s.pz = s.z0;
+      s.pt = s.t0;
+      s.x0 = r2(_p.x);
+      s.z0 = r2(_p.z);
+      s.t0 = r3(t);
+      s.x1 = r2(_p.x + (x - _p.x) * k);
+      s.z1 = r2(_p.z + (z - _p.z) * k);
+      s.t1 = r3(t + LEAP.cling);
+      s.tg = c.index;
+      s.leap = 0;
+      m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
+      return;
+    }
+    // F3: a mannequin on you clings: short legs that keep it at you, stopping a hand away (not 0.9 m off).
     const dur = SPIDERS.leg + (this.rng.next() - 0.5) * 2 * SPIDERS.legJitter;
     const lead = Math.min(0.5, dur);
     const tx = c.x + c.vx * lead;
@@ -481,7 +573,7 @@ export class SpidersModule implements RuleModule {
     const d = Math.hypot(dx, dz) || 1;
     dx /= d;
     dz /= d;
-    const go = Math.min(s.speed * dur, Math.max(0, d - 0.9));
+    const go = Math.min(s.speed * dur, Math.max(0, d - (close < Infinity ? LEAP.land : 0.9)));
     const sw = d > 4 ? (this.rng.next() - 0.5) * 2 * SPIDERS.swerve : 0;
     let x = _p.x + dx * go - dz * sw;
     let z = _p.z + dz * go + dx * sw;
@@ -507,6 +599,7 @@ export class SpidersModule implements RuleModule {
     s.z1 = r2(z);
     s.t1 = r3(t + dur);
     s.tg = c.index;
+    s.leap = 0;
     m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
   }
 
@@ -592,6 +685,8 @@ export class SpidersModule implements RuleModule {
         s.x1 = e.x;
         s.z1 = e.z;
         s.t1 = e.t;
+        s.leap = e.j ?? 0;
+        if (s.leap) s.leapAt = e.t0;
         if (c) s.tg = c.index;
         break;
       }

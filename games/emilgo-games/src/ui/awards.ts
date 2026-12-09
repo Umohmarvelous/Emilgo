@@ -4,7 +4,7 @@
 // and the row the results card gets when a match reached something. Our own
 // drawings; the rules are rank/awards.ts.
 
-import { AWARD_BY_ID, AWARD_TIERS, AWARDS, badgeCount, parseBadge, shown, stepOf, type AwardState, type Unlock } from "../rank/awards";
+import { AWARD_BY_ID, AWARD_TIERS, AWARDS, badgeCount, bestBadge, parseBadge, shown, stepOf, type AwardState, type Unlock } from "../rank/awards";
 import { esc } from "./dom";
 import { t } from "./i18n";
 import { icon } from "./icons";
@@ -125,17 +125,15 @@ export function unlockedHtml(list: readonly Unlock[]): string {
 /** The Awards sheet's body. */
 export function awardsBody(s: AwardState): string {
   const { got, all } = badgeCount(s);
-  const worn = s.wear ? s.got[s.wear] ?? 0 : 0;
+  const top = bestBadge(s);
+  const worn = top ? s.got[top] ?? 0 : 0;
   const head = `<div class="aw-head">
-      ${worn ? emblem(s.wear, worn, 56) : emblem("veteran", 0, 56)}
-      <span class="grow"><b>${worn ? esc(awardTitle(s.wear, worn)) : esc(t("No badge worn"))}</b>
-        <small>${esc(t("Your worn badge shows on your profile card, beside your name. Never on your body in a match."))}</small>
+      ${worn ? emblem(top, worn, 56) : emblem("veteran", 0, 56)}
+      <span class="grow"><b>${worn ? esc(awardTitle(top, worn)) : esc(t("No badge yet"))}</b>
+        <small>${esc(t("Your best badge shows on your profile card, beside your name."))}</small>
         <span class="aw-bar"><i style="width:${Math.round((got / Math.max(1, all)) * 100)}%"></i></span>
         <small class="num">${got} / ${all} ${esc(t("badges"))}</small></span>
-      ${worn ? `<button class="btn secondary" data-act="award-wear" data-id="">${esc(t("Take off"))}</button>` : ""}
     </div>`;
-  const wear = (id: string) =>
-    s.wear === id ? `<span class="aw-on">${icon("check", "", 12)}${esc(t("Worn"))}</span>` : `<button class="mini" data-act="award-wear" data-id="${id}">${esc(t("Wear"))}</button>`;
   const miles = AWARDS.filter((d) => d.stat)
     .map((d) => {
       const n = s.stats[d.stat!] ?? 0;
@@ -151,7 +149,7 @@ export function awardsBody(s: AwardState): string {
           <small>${esc(t(d.blurb))}</small>
           <span class="aw-bar"><i style="width:${pct}%"></i></span>
           <small class="num">${shown(d, n).toLocaleString()}${k < 4 ? ` / ${shown(d, next).toLocaleString()}` : ""}${unit}</small></span>
-        <span class="aw-side"><span class="aw-pips">${pips}</span>${k ? wear(d.id) : ""}</span>
+        <span class="aw-side"><span class="aw-pips">${pips}</span></span>
       </div>`;
     })
     .join("");
@@ -159,7 +157,7 @@ export function awardsBody(s: AwardState): string {
     .map((d) => {
       const k = s.got[d.id] ?? 0;
       return `<div class="aw-tile${k ? "" : " locked"}${s.fresh.includes(d.id) ? " fresh" : ""}">
-        ${emblem(d.id, k, 40)}<b>${esc(t(d.name))}</b><small>${esc(t(d.blurb))}</small>${k ? wear(d.id) : `<span class="aw-lock">${icon("lock", "", 12)}</span>`}
+        ${emblem(d.id, k, 40)}<b>${esc(t(d.name))}</b><small>${esc(t(d.blurb))}</small>${k ? "" : `<span class="aw-lock">${icon("lock", "", 12)}</span>`}
       </div>`;
     })
     .join("");

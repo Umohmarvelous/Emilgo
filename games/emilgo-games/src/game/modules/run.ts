@@ -41,14 +41,18 @@ export const RUN = {
   /** A gate wakes when you come within this (m). */
   wake: 38,
   /** Its mannequins: `first` at the first gate … `last` at the terminal; their pace × 1 … `fast`. */
-  first: 3,
-  last: 10,
+  first: 4,
+  last: 12,
   fast: 1.5,
   /** The last `hot` share of the way: an ambush every `ambush` s, `ambushN` of them `ambushR` m round you. */
   hot: 0.3,
   ambush: 7,
   ambushN: 2,
   ambushR: 17,
+  /** F26 (9 Dec 2026, the owner: "they should be everywhere"): all the way, `roamN` more every `roam` s, `roamR` m round you. */
+  roam: 6,
+  roamN: 2,
+  roamR: 28,
   /** Within this of the terminal: the run is won (m). */
   reach: 4.5,
   /** Orbs of rounds along the way, each this long on the gun (s). */
@@ -290,6 +294,11 @@ export class RunModule implements RuleModule {
         o.taken = true;
         m.setEffect(c, "rounds", RUN.roundsFor, o.kind + 1);
         m.emit({ type: "run", id: c.id, k: "orb", n: o.index, v: o.kind });
+      }
+      // F26: before the last stretch, roamers: mannequins everywhere on the way.
+      if (sm && a < 1 - RUN.hot && t >= this.ambushAt[i]) {
+        this.ambushAt[i] = t + RUN.roam;
+        sm.spawnMann(m, c, c.x, c.z, RUN.roamN, RUN.roamR, 1);
       }
       // The last stretch: ambushes.
       if (sm && a >= 1 - RUN.hot && t >= this.ambushAt[i]) {
