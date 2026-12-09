@@ -36,6 +36,7 @@ import { AFRICA_MODELS } from "../content/africaModels";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import { LEAP, SPIDERS, SURGE, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
+import { isPhone } from "../graphics/tiers";
 import { Human, lodLevels, type Tier } from "./human";
 import { KITS } from "./human/gear";
 import { onOperatorsReady } from "./human/op";
@@ -68,7 +69,8 @@ const WIDTH: Record<SpiderKind, number> = { spider: 1.4, runner: 1.1, brood: 2.2
  * 8 Dec 2026 (C1, C14): the mannequins: at most this many bodies drawn (the nearest; a pool, reused), animated within
  * MANN_SEE m; killed, one lies MANN_LIE s and sinks away over MANN_SINK s.
  */
-const MANN_POOL = 18;
+/** At most this many drawn as full bodies (the nearest); F19: 12 on a phone (each one a skinned body, its kit). */
+const MANN_POOL = isPhone() ? 12 : 18;
 /** Their size (F7 made them 1.15×; the owner, 9 Dec: "restore their old size"). */
 const MANN_SCALE = 1;
 const MANN_SEE = 75;

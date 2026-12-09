@@ -87,5 +87,20 @@ export function autoTier(gl?: WebGLRenderingContext | WebGL2RenderingContext | n
 export function tierSpec(setting: GraphicsTier, gl?: WebGLRenderingContext | WebGL2RenderingContext | null, cap: Tier = 2): TierSpec {
   if (setting === "max") return SPECS[3];
   const t: Tier = setting === "low" ? 0 : setting === "medium" ? 1 : setting === "high" ? 2 : (Math.min(autoTier(gl), cap) as Tier);
-  return SPECS[t];
+  return t === 2 && isPhone() ? PHONE_HIGH : SPECS[t];
+}
+
+/**
+ * F19 (9 Dec 2026, the owner: "high graphics still does not run smoothly on my iPhone … even if you have to cut down
+ * … make sure it is not noticeable"): High on a phone keeps everything High draws (the people, the post chain, the
+ * textures) but where a phone's small screen hides it: the shadow map at half the pixels (1024: the same shadows,
+ * a touch softer at the edge), the sharpness capped at 1.6 (the screen's 3× is never drawn anyway; 1.6 against 2 is
+ * 36% fewer pixels for every pass), and the fog 40 m nearer (the far hills already sit in haze).
+ */
+const PHONE_HIGH: TierSpec = { ...SPECS[2], shadowSize: 1024, maxPixelRatio: 1.6, far: 260 };
+
+/** A phone or tablet (a touch screen as the main pointer). */
+export function isPhone(): boolean {
+  if (typeof navigator === "undefined" || typeof matchMedia === "undefined") return false;
+  return navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches;
 }
