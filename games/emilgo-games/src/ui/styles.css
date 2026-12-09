@@ -2504,7 +2504,8 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 .fk-radio .feed-item:nth-child(2) { opacity: 0.6; }
 .fk-radio .feed-item:nth-child(n + 3) { display: none; }
 @media (orientation: portrait) {
-  .fk-radio { right: auto; top: calc(var(--safe-t) + 186px); width: calc(100% - 32px); }
+  /* 9 Dec 2026 (portrait default): under the objective line (178px + its height), not into it. */
+  .fk-radio { right: auto; top: calc(var(--safe-t) + 204px); width: calc(100% - 32px); }
   .fk-radio .feed-item { white-space: normal; }
   .fk-radio .feed-item:nth-child(3) { display: block; opacity: 0.4; }
 }

@@ -564,8 +564,8 @@ export class Game {
     this.toLobby();
     this.loop.start();
     this.fromLink();
-    // §6.5: a portrait phone is offered the turn as the game starts (after a link's button is tapped).
-    this.rotator.prompt();
+    // 9 Dec 2026 (Vatar review, checklist 03: "plays well at 375 × 812 in portrait"): portrait is the default and
+    // the game no longer asks to be turned. Settings → "Rotate the game" still turns it, any time.
     void this.shop?.boot();
     const idle = (window as unknown as { requestIdleCallback?: (fn: () => void, o?: object) => void }).requestIdleCallback;
     const later = (fn: () => void, t: number) => (idle ? idle(fn, { timeout: t }) : setTimeout(fn, t));
@@ -3242,7 +3242,6 @@ export class Game {
     this.quick.toggle(false);
     this.settings.played++;
     saveSettings(this.host, this.settings);
-    this.rotator.prompt();
     // v11: nothing drawn (the loading screen still up) until every shader the match draws with has compiled in the
     // background: the first frames used to stop on each one.
     this.holdForWarm(gm);
