@@ -900,9 +900,16 @@ export class Sound {
    * loaded.
    */
   jump(): void {
-    // v8 (A13, "a new, weightier jump sound"): still one take, nothing layered: the deepest of the three (attack3),
-    // played lower and fuller, so the push off the ground has weight.
-    if (this.sample("voice-jump2", 0.62, 0.86)) return;
+    // F20 (9 Dec 2026, the owner: "Replace the current jump sound with realistic sound"): no voice; what a real jump
+    // sounds like: both boots pushing off the ground (two recorded steps a few ms apart, low and heavy), the gear and
+    // cloth moving with the body (a low, soft swish).
+    const a = 1 + Math.floor(Math.random() * 6);
+    const b = 1 + ((a + 2) % 6);
+    if (this.sample(`step-sand-${a}`, 0.55, 0.82 + Math.random() * 0.05)) {
+      this.sample(`step-sand-${b}`, 0.4, 0.86 + Math.random() * 0.05, { delay: 0.035 });
+      this.sample(`swish-${1 + Math.floor(Math.random() * 3)}`, 0.12, 0.62, { delay: 0.05, lp: 2200 });
+      return;
+    }
     const t = this.now;
     this.tone(310, t, 0.15, { type: "sawtooth", gain: 0.022, to: 235, attack: 0.012 });
     this.tone(620, t, 0.11, { type: "sine", gain: 0.02, to: 470, attack: 0.012 });
