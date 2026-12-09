@@ -141,6 +141,8 @@ export class Game {
   private post: Post | null = null;
   /** v10: frames drawn (Medium's shadow map every other one). */
   private drawN = 0;
+  /** F8: frames drawn (the fallback's test). */
+  private drawCount = 0;
   /** Medium's grade pass; Low grades through the lights, the exposure and the veil. */
   private grade: Grade | null = null;
   private readonly gradeVeil = document.createElement("div");
@@ -486,9 +488,7 @@ export class Game {
     window.addEventListener("orientationchange", () => setTimeout(() => this.resize(), 150));
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
-      this.loop.stop();
-      this.sound.suspend();
-      this.screens.fatal("Graphics paused", "Your phone needed its graphics memory back. Tap to carry on.");
+      this.glLost();
     });
 
     this.applySettings();
@@ -497,7 +497,54 @@ export class Game {
       (dt) => this.render(dt),
     );
     this.resize();
+    // F8 (9 Dec 2026, the owner: "the frame suddenly stopped … the operator and the camera not moving anymore … even
+    // in the lobby it still remained on that last frame. Make sure this NEVER happens again"): a watchdog, twice a
+    // second. A frame chain that died is restarted; a draw held past its deadline is let go; graphics memory taken
+    // back without the event (iOS does) is caught.
+    setInterval(() => this.watchdog(), 500);
   }
+
+  private glGone = false;
+  private glLost(): void {
+    if (this.glGone) return;
+    this.glGone = true;
+    this.loop.stop();
+    this.sound.suspend();
+    this.screens.fatal("Graphics paused", "Your phone needed its graphics memory back. Tap to carry on.");
+  }
+
+  private watchdog(): void {
+    if (!this.started || this.glGone || document.hidden || this.hostPaused) return;
+    const now = performance.now();
+    if (this.renderer.getContext().isContextLost()) return this.glLost();
+    if (this.holdDraw && now > this.holdDeadline) this.releaseHold();
+    if (this.loop.isRunning && this.loop.lastFrame > 0 && now - this.loop.lastFrame > 2500) {
+      console.warn("[watchdog] frame chain restarted");
+      this.loop.stop();
+      this.loop.start();
+    }
+  }
+
+  /** v11/F8: hold drawing (the loading panel up) until `ready` settles, never past `ms`. */
+  private holdFor(ready: Promise<unknown>, ms: number, then?: () => void): void {
+    const token = ++this.holdToken;
+    this.holdDraw = true;
+    this.holdDeadline = performance.now() + ms;
+    const done = () => {
+      if (token !== this.holdToken) return;
+      this.releaseHold();
+      then?.();
+    };
+    void ready.then(done, done);
+    setTimeout(done, ms);
+  }
+  private releaseHold(): void {
+    this.holdToken++;
+    this.holdDraw = false;
+    this.uiRoot.classList.remove("ll-hold");
+  }
+  private holdToken = 0;
+  private holdDeadline = 0;
 
   /** Budgets, for testing (draw calls, triangles, memory, how long the map took to build). */
   get stats(): { worldMs: number; calls: number; triangles: number; geometries: number; textures: number; map: string } {
@@ -1654,7 +1701,10 @@ export class Game {
   // ── Frame ─────────────────────────────────────────────────────────────────
 
   private render(frameDt: number): void {
-    if (this.holdDraw) return;
+    if (this.holdDraw) {
+      if (performance.now() < this.holdDeadline) return;
+      this.releaseHold();
+    }
     if (this.pendingRatio > 0) {
       this.renderer.setPixelRatio(Math.min(this.pendingRatio, this.spec.maxPixelRatio));
       this.pendingRatio = 0;
@@ -1664,7 +1714,12 @@ export class Game {
     this.renderer.info.reset();
     const { w, h } = gameSize();
     if (this.view === "lobby") {
-      this.stage.update(frameDt);
+      // F8: the stage's fault never stops the lobby's drawing.
+      try {
+        this.stage.update(frameDt);
+      } catch (e) {
+        if (++this.loop.faults.render <= 5) console.error("[lobby] stage failed", e);
+      }
       this.drawLobby();
       if (this.screens.name === "room" && this.net) {
         this.screens.tickRoom(this.net.serverNow());
@@ -1686,7 +1741,14 @@ export class Game {
     }
 
     if (this.gm) {
-      this.gm.render(frameDt);
+      // F8: a view that throws mid-frame still leaves a drawn frame (the camera where it got to).
+      const drawn = this.drawCount;
+      try {
+        this.gm.render(frameDt);
+      } catch (e) {
+        if (this.drawCount === drawn) this.draw();
+        throw e;
+      }
       this.updateSocial();
       this.quality.sample(frameDt * 1000, performance.now() - workStart, this.loop.targetMs);
       if (this.perf.on) this.perf.frame(frameDt * 1000, performance.now() - workStart, this.renderer.info.render, this.renderer.getPixelRatio(), this.spec.name);
@@ -1717,6 +1779,7 @@ export class Game {
     // v10 (row 17, the launch check): Medium redraws its shadow map every other frame (the map and its matrix stay a
     // pair, so nothing tears; a moving shadow trails a frame): the shadow pass was a fifth of Medium's frame on the
     // Africa world at 4× throttle. High and Max every frame.
+    this.drawCount++;
     const sm = this.renderer.shadowMap;
     sm.autoUpdate = this.spec.tier !== 1;
     if (!sm.autoUpdate) sm.needsUpdate = (this.drawN++ & 1) === 0;
@@ -3185,18 +3248,14 @@ export class Game {
 
   /** v11: hold the first frame of a match behind the loading screen until its shaders are compiled (≤ 12 s). */
   private holdForWarm(gm: FfaMode): void {
-    this.holdDraw = true;
     // 7 Dec 2026 (the owner: "In the loading screen the control button at some point after Loading it shows in the
     // loading screen"): the controls, the HUD and everything else in play stay hidden until the match is drawn.
     this.uiRoot.classList.add("ll-hold");
-    const done = () => {
-      if (this.gm !== gm || !this.holdDraw) return;
-      this.holdDraw = false;
-      this.uiRoot.classList.remove("ll-hold");
-      if (this.screens.name === "room") this.screens.hide();
-    };
-    void warmAll().then(done, done);
-    setTimeout(done, 12000);
+    // F8: the hold always ends (12 s at most, or leaving the match): it used to outlive a match left mid-warm, and
+    // the lobby after it never drew again.
+    this.holdFor(warmAll(), 12000, () => {
+      if (this.gm === gm && this.screens.name === "room") this.screens.hide();
+    });
   }
 
 
@@ -3204,7 +3263,7 @@ export class Game {
   /** Free For All is over, or left: put Red Light, Green Light's world back as it was. */
   private endFfa(): void {
     this.ffaWait = null;
-    this.uiRoot.classList.remove("ll-hold");
+    this.releaseHold();
     const gm = this.gm;
     if (!gm) return;
     this.gm = null;
@@ -3488,8 +3547,8 @@ export class Game {
       // stage's new looks) compiled in the background first, with nothing drawn meanwhile (the loading panel is up),
       // so no frame blocks on a compile. (Fresh only on a change of shadows; otherwise mostly the cache.)
       if (changed || shadowsWere !== spec.shadows) {
-        this.holdDraw = true;
-        this.warming = warmAll().then(() => void (this.holdDraw = false));
+        this.warming = warmAll().catch(() => undefined);
+        this.holdFor(this.warming, 6000);
       }
     }
     // E7 (8 Dec 2026 night, the owner: "keep testing strongly the high graphics i need that running smoothly"): High

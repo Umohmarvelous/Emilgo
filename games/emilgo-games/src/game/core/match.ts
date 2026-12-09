@@ -116,6 +116,15 @@ export { MUTATORS, weeklyMutator, type Mutator } from "../weekly";
 import type { Mutator } from "../weekly";
 
 /** How a mutator changes the ground and the air. */
+/** F8: a module's fault, logged (the first few per module and hook), the match carrying on. */
+const faults = new Map<string, number>();
+export function moduleFault(m: RuleModule, hook: string, e: unknown): void {
+  const k = `${m.id}.${hook}`;
+  const n = (faults.get(k) ?? 0) + 1;
+  faults.set(k, n);
+  if (n <= 3 || n % 600 === 0) console.error(`[match] ${k} failed (${n}×)`, e);
+}
+
 export function envOf(mu: Mutator | undefined): MoveEnv {
   return mu === "juju" ? { grav: 0.55, slip: 1 } : mu === "rainy" ? { grav: 1, slip: 0.45 } : NORMAL_ENV;
 }
@@ -548,7 +557,9 @@ export class Match {
   /** Queue an event, and let every module react to it now. */
   emit(e: MatchEvent): void {
     this.events.push(e);
-    for (const m of this.modules) m.onEvent?.(this, e);
+    for (const m of this.modules) {
+      try { m.onEvent?.(this, e); } catch (err) { moduleFault(m, "onEvent", err); }
+    }
   }
 
   drain(): MatchEvent[] {
@@ -565,15 +576,22 @@ export class Match {
     if (this.mirror) {
       // The copy: the clock runs (the server's snapshots keep it true); what can be worked out locally is.
       if (this.phase === "play") this.elapsed += dt;
-      for (const m of this.modules) m.view?.(this, dt);
+      for (const m of this.modules) {
+        try { m.view?.(this, dt); } catch (e) { moduleFault(m, "view", e); }
+      }
       return;
     }
     if (this.phase === "play") {
       this.elapsed += dt;
-      for (const m of this.modules) m.pre?.(this, dt);
+      // F8 (9 Dec 2026): one module's fault never stops the match (it used to stop every step after it, for good).
+      for (const m of this.modules) {
+        try { m.pre?.(this, dt); } catch (e) { moduleFault(m, "pre", e); }
+      }
       this.integrate(dt);
       this.interacts();
-      for (const m of this.modules) m.step?.(this, dt);
+      for (const m of this.modules) {
+        try { m.step?.(this, dt); } catch (e) { moduleFault(m, "step", e); }
+      }
       this.respawns();
       if (this.elapsed >= this.settings.time && this.phase === "play" && !this.modules.some((m) => m.overtime?.(this))) {
         for (const m of this.modules) if (!this.winner) m.timeUp?.(this);

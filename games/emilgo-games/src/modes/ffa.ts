@@ -1420,13 +1420,13 @@ export class FfaMode implements GameMode {
     const cam = h.camera.position;
     const md = c.consumeMouse();
     const pd = c.consumePad();
-    if (this.birds) {
-      this.birds.follow(cam.x, me.h, cam.z);
-      this.birds.update(dt);
-    }
-    if (this.vultures) {
-      this.vultures.update(dt, cam.x, me.h, cam.z);
-    }
+    this.safe("birds", () => {
+      if (this.birds) {
+        this.birds.follow(cam.x, me.h, cam.z);
+        this.birds.update(dt);
+      }
+      this.vultures?.update(dt, cam.x, me.h, cam.z);
+    });
     // The kill cam: the bodies as they were, from behind whoever took you out.
     const kc = this.killCam?.frame(m) ?? null;
     if (!kc && this.kcOn) this.kcShow(false);
@@ -1491,8 +1491,8 @@ export class FfaMode implements GameMode {
     h.rig.update(dt, { x: target.x, z: target.z, y: target.y + this.dropLift(target.index), stance: target.swim && target.status === "alive" ? 2 : target.stance, ground: target.h });
     if (this.powerCam && target === me && rise >= 0) this.powerShot(rise, me);
     this.focus.set(target.x, target.h, target.z);
-    this.world.update(dt, this.focus, cam);
-    this.boards?.update(dt, h.camera);
+    this.safe("world", () => this.world.update(dt, this.focus, cam));
+    this.safe("boards", () => this.boards?.update(dt, h.camera));
 
     // The map: your squad and the objectives only (rivals aren't shown: a holder's ping is the point).
     this.marks.length = 0;
@@ -1523,18 +1523,18 @@ export class FfaMode implements GameMode {
     };
     const { pin } = this.ms.update(dt, m, cam, this.marks, extra);
     const { goal: flagGoal } = this.view.update(dt, m, h.camera, this.marks, h.rig.firstPerson && target === me);
-    if (this.gunsView) this.gunFrame(dt, m, me, kc);
-    this.spiders?.update(dt, m, h.camera);
-    this.flash.update(dt);
-    this.teamFrame(dt, m, me);
-    this.fieldFrame(m, me);
-    this.soundFrame(dt, m, me);
-    const trPin = this.treasure?.update(dt, m, h.camera, this.marks).pin ?? null;
-    this.growth.update(dt, m, cam, me.index, h.rig.firstPerson);
-    this.power.update(dt, m, cam, me.index, h.rig.firstPerson);
-    this.water.update(dt, m, cam, me.index);
-    this.printFrame(m, me);
-    const runPin = this.runView?.update(dt, m, h.camera, this.marks).pin ?? null;
+    if (this.gunsView) this.safe("guns", () => this.gunFrame(dt, m, me, kc));
+    this.safe("spiders", () => this.spiders?.update(dt, m, h.camera));
+    this.safe("flash", () => this.flash.update(dt));
+    this.safe("team", () => this.teamFrame(dt, m, me));
+    this.safe("field", () => this.fieldFrame(m, me));
+    this.safe("sound", () => this.soundFrame(dt, m, me));
+    const trPin = this.safe("treasure", () => this.treasure?.update(dt, m, h.camera, this.marks).pin) ?? null;
+    this.safe("growth", () => this.growth.update(dt, m, cam, me.index, h.rig.firstPerson));
+    this.safe("power", () => this.power.update(dt, m, cam, me.index, h.rig.firstPerson));
+    this.safe("water", () => this.water.update(dt, m, cam, me.index));
+    this.safe("prints", () => this.printFrame(m, me));
+    const runPin = this.safe("run", () => this.runView?.update(dt, m, h.camera, this.marks).pin) ?? null;
     const goal = runPin ?? trPin ?? flagGoal ?? this.modes6.update(dt, m, this.marks).pin;
     // The Harmattan: the siren, then the dust; footprints gone; headlights on (or in a power cut).
     const hm = m.module<HarmattanModule>("harmattan");
@@ -1630,6 +1630,19 @@ export class FfaMode implements GameMode {
       h.draw(this.dimLook);
     } else h.draw(base);
   }
+
+  /** F8 (9 Dec 2026): one view's fault costs that view this frame, never the frame (the camera, the drawing). */
+  private safe<T>(k: string, f: () => T): T | undefined {
+    try {
+      return f();
+    } catch (e) {
+      const n = (this.faults.get(k) ?? 0) + 1;
+      this.faults.set(k, n);
+      if (n <= 3 || n % 600 === 0) console.error(`[ffa] ${k} failed (${n}×)`, e);
+      return undefined;
+    }
+  }
+  private readonly faults = new Map<string, number>();
 
   /** 7 Dec 2026: the Africa world's film look at night share k (0 day … 1 night). */
   private africaLook(k: number): GradeLook {

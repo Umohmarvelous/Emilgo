@@ -64,16 +64,36 @@ export class Loop {
     this.last = now;
 
     const dt = Math.min(elapsed / 1000, 0.1);
+    // F8 (9 Dec 2026, the owner: the picture stopped for good, the buttons still working): a throw in the steps used
+    // to skip the frame's drawing every frame after; now the steps and the drawing fail apart, and the frame goes on.
     if (this.stepping) {
       this.acc += dt * this.timeScale;
       let steps = 0;
-      while (this.acc >= this.fixed && steps < 5) {
-        this.update(this.fixed);
-        this.acc -= this.fixed;
-        steps++;
+      try {
+        while (this.acc >= this.fixed && steps < 5) {
+          this.acc -= this.fixed;
+          steps++;
+          this.update(this.fixed);
+        }
+      } catch (e) {
+        this.fault("update", e);
       }
       if (steps === 5) this.acc = 0;
     }
-    this.render(dt);
+    try {
+      this.render(dt);
+    } catch (e) {
+      this.fault("render", e);
+    }
+    this.lastFrame = performance.now();
   };
+
+  /** When the last frame ran (the watchdog's clock). */
+  lastFrame = 0;
+  /** Faults caught, per side. */
+  readonly faults = { update: 0, render: 0 };
+  private fault(k: "update" | "render", e: unknown): void {
+    const n = ++this.faults[k];
+    if (n <= 5 || n % 300 === 0) console.error(`[loop] ${k} failed (${n}×)`, e);
+  }
 }
