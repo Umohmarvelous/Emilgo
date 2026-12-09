@@ -26,13 +26,28 @@ DECLARE
   v_key     TEXT;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
+  -- Hardened (9 Dec 2026): the caller names the amount, so cap it at the fixed
+  -- commission, and only a passenger on that driver's trip may trigger it
+  -- (otherwise anyone could drain a driver's pool with made-up trip ids).
+  IF p_amount > 100 THEN p_amount := 100; END IF;
+  IF auth.uid() IS NULL THEN RETURN 0; END IF;
 
   -- Resolve the driver's user id (accept a UUID or a driver_id code).
   SELECT u.id INTO v_uid
     FROM public.users u
    WHERE u.id::text = p_driver_id OR u.driver_id = p_driver_id
    LIMIT 1;
-  IF v_uid IS NULL THEN RETURN 0; END IF;
+  IF v_uid IS NULL OR v_uid = auth.uid() THEN RETURN 0; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.trips t
+      JOIN public.passengers p ON p.trip_id = t.id
+     WHERE t.driver_id = v_uid
+       AND p.user_id = auth.uid()
+       AND (t.id::text = p_trip_id OR t.trip_code = p_trip_id)
+  ) THEN
+    RETURN 0;
+  END IF;
 
   v_key := v_uid::text || ':commission:' || p_trip_id;
 
@@ -51,6 +66,7 @@ BEGIN
 
   RETURN p_amount;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
 
+REVOKE ALL ON FUNCTION public.charge_driver_commission(TEXT, TEXT, NUMERIC) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.charge_driver_commission(TEXT, TEXT, NUMERIC) TO authenticated;

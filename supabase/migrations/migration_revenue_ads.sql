@@ -15,19 +15,16 @@ CREATE TABLE IF NOT EXISTS public.ad_engagements (
 ALTER TABLE public.ad_engagements ENABLE ROW LEVEL SECURITY;
 
 -- Allow users to insert their own engagements
-CREATE POLICY "Users can insert their own ad engagements"
-ON public.ad_engagements
-FOR INSERT
-WITH CHECK (auth.uid() = user_id);
+DO $$ BEGIN
+  CREATE POLICY "Users can insert their own ad engagements" ON public.ad_engagements FOR INSERT WITH CHECK (auth.uid() = user_id);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Allow users to read their own engagements
-CREATE POLICY "Users can view their own ad engagements"
-ON public.ad_engagements
-FOR SELECT
-USING (auth.uid() = user_id);
+DO $$ BEGIN
+  CREATE POLICY "Users can view their own ad engagements" ON public.ad_engagements FOR SELECT USING (auth.uid() = user_id);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Allow users to update their own engagements (e.g. accumulating watch time)
-CREATE POLICY "Users can update their own ad engagements"
-ON public.ad_engagements
-FOR UPDATE
-USING (auth.uid() = user_id);
+DO $$ BEGIN
+  CREATE POLICY "Users can update their own ad engagements" ON public.ad_engagements FOR UPDATE USING (auth.uid() = user_id);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
