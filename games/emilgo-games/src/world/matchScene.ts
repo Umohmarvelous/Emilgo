@@ -188,8 +188,9 @@ export class MatchScene {
             this.o.sound?.skyHit(near(e.x, e.z, 150));
           } else this.o.crowd.kill(c.index, c, c.x - Math.sin(c.heading), c.z - Math.cos(c.heading));
           this.beams.delete(e.id);
-          // v10: once fallen, to dust.
-          this.snaps.set(c.index, FALL_TIME + 0.55);
+          // v10: once fallen, to dust. F11 (9 Dec 2026, the owner: "when he falls to the ground he suddenly disappear too
+          // quick even before finishing the death pose"): the fall plays out and the body lies a while first.
+          this.snaps.set(c.index, FALL_TIME + 3.2);
           // The backpack drops as a loot bag (or empty, stays behind): it's off the back.
           this.o.crowd.setPack(c.index, false);
           if (c === me) {

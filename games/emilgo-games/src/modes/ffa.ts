@@ -939,8 +939,15 @@ export class FfaMode implements GameMode {
         const c = m.get(e.id);
         if (c) h.sound.voice.eliminated(c === me ? "you" : m.sameSquad(c, me) ? "mate" : "enemy");
         // v11 (row 16): you out, the world drops away; the last two left (you one), a heartbeat under a horn.
-        if (c === me) h.sound.cine("down");
-        else if (me.status === "alive" && m.phase === "play" && m.contestants.filter((k) => k.status === "alive").length === 2) h.sound.cine("last-two");
+        if (c === me) {
+          h.sound.cine("down");
+          // F11: your fall, offline, in slow motion with a jolt (online the server's clock can't wait).
+          h.rig.kick(0.6);
+          if (!this.online && !this.slowUntil) {
+            h.setTimeScale?.(0.4);
+            this.slowUntil = performance.now() + 1300;
+          }
+        } else if (me.status === "alive" && m.phase === "play" && m.contestants.filter((k) => k.status === "alive").length === 2) h.sound.cine("last-two");
         break;
       }
       case "flag":
