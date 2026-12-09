@@ -28,11 +28,14 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
+  RepeatWrapping,
   SRGBColorSpace,
+  Texture,
   Vector3,
 } from "three";
 
 import { Birds } from "../maps/birds";
+import { texAlbedo } from "../assets/library";
 import { WIND_DIR, WIND_GLSL, WIND_U } from "../maps/open/grass";
 import { BLADE_TOP, bladeClump, type BladeKind } from "./bladeGrass";
 
@@ -137,6 +140,21 @@ export class LobbyLife {
         .replace("#include <common>", "#include <common>\nvarying vec2 vDisc;")
         .replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(4.5, 9.0, length(vDisc));");
     };
+    // F23 (9 Dec 2026, the owner: "Change the grass ground of the lobby with the realistic one we currently have in the
+    // game"): the match's own ground photo (the Africa world's dry earth), tiled, once it has come; the drawn one until.
+    void texAlbedo("dryEarth", tier >= 2 ? 1024 : 512).then((im) => {
+      if (!im) return;
+      const tx = new Texture(im);
+      tx.colorSpace = SRGBColorSpace;
+      tx.wrapS = tx.wrapT = RepeatWrapping;
+      tx.repeat.set(3, 3);
+      tx.anisotropy = 8;
+      tx.needsUpdate = true;
+      gmat.map?.dispose();
+      gmat.map = tx;
+      gmat.color.setRGB(0.92, 0.9, 0.86);
+      gmat.needsUpdate = true;
+    });
     this.ground = new Mesh(new CircleGeometry(9, 48).rotateX(-Math.PI / 2), gmat);
     this.ground.position.y = -0.01;
     this.ground.renderOrder = -1;
@@ -145,13 +163,14 @@ export class LobbyLife {
     // The grass (8 Dec 2026, the owner: "change the grasses in the lobby to a more realistic grasses the ones used in
     // the game"): the match's real blade clumps (bladeGrass.ts, as africaGrass.ts strews them), savanna-mixed with
     // some lush ones, swaying in the same wind, round you; a clear lane between you and the camera.
-    const n = tier <= 0 ? 220 : tier === 1 ? 480 : 820;
+    // F23 (9 Dec 2026): the ground is the match's now; the grass is its scattered tufts, as out on the map, not a lawn.
+    const n = tier <= 0 ? 50 : tier === 1 ? 90 : 140;
     const r = this.rnd;
-    const kinds: [BladeKind, number][] = [["mix", 0.62], ["lush", 0.28], ["dry", 0.1]];
+    const kinds: [BladeKind, number][] = [["mix", 0.45], ["lush", 0.1], ["dry", 0.45]];
     const places: { k: number; x: number; z: number; s: number; a: number }[] = [];
     while (places.length < n) {
       const a = r() * Math.PI * 2;
-      const d = 0.5 + Math.pow(r(), 0.75) * 7.6;
+      const d = 1.6 + Math.pow(r(), 0.6) * 6.5;
       const x = Math.sin(a) * d;
       const z = Math.cos(a) * d - 0.8;
       // (nothing in front of him: a clear lane to the camera, and short clumps round his feet)
