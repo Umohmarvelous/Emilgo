@@ -88,7 +88,7 @@ export interface Settings {
   suitV5: boolean;
   /** v5: the gun fires by itself while the crosshair is on an enemy. Off: only FIRE fires. */
   autoFire: boolean;
-  /** v10 (row 4): CODM-style aim assist (slowdown on a target, tracking while aiming or firing, a steadier kick). */
+  /** v10 (row 4): the reference-style aim assist (slowdown on a target, tracking while aiming or firing, a steadier kick). */
   aimAssist: boolean;
   /** v10: the spiders drawn as round beetles (no legs). */
   arachnophobia: boolean;

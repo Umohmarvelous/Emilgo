@@ -7,7 +7,7 @@
 //             dropped again far off: the world's build pays nothing
 //   the look  v9.2 (the owner: "a random realistic color ... sizes (not all of them will have the same height),
 //             and some will be clustered ... placed close to each other randomly ... not neatly arranged ... they
-//             will move randomly and in different directions like codm ... more poly ... small and hard to notice
+//             will move randomly and in different directions like prohud ... more poly ... small and hard to notice
 //             the low-poly look"): blades grow in little tillers (2–4 from one root, fanning out), scattered
 //             through each patch; realistic greens from fresh to olive to straw, per blade and per patch; patches
 //             strewn at random (no grid), a third of them in clumps; every blade sways on its own (its own

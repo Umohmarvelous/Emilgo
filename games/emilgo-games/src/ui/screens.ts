@@ -34,7 +34,7 @@ import { awardTitle, awardsBody, emblem } from "./awards";
 import { KIT, KIT_BY_ID, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type KitItem, type KitSlot } from "../shop/kit";
 import "./customize.css";
 import "./hud.css";
-import "./hud-codm.css";
+import "./hud-pro.css";
 import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
@@ -398,7 +398,7 @@ export class Screens {
   }
 
   /**
-   * 1 Dec 2026: a rank reward, presented CODM-style: the rarity's light bursts behind the operator (who already wears
+   * 1 Dec 2026: a rank reward, presented the reference-style: the rarity's light bursts behind the operator (who already wears
    * it on the stage behind), the item's name rises, the rank that earned it under. Equip wears it now; Later keeps it.
    */
   reward(items: readonly KitItem[], onEquip: (id: string) => void, onDone: () => void): void {
@@ -585,9 +585,9 @@ export class Screens {
 
         <div class="cops-right">
           <span class="cops-cur"><i class="dot"></i>${settings.cp} CP</span>
-          <span class="cops-money" data-act="money" type="button" aria-label="${esc(t("Your Lagos Life money"))}">
-              ₦<b data-money>${s.money === null ? "—" : naira(s.money)}</b>
-          </span>
+          ${s.money === null ? "" : `<span class="cops-money" data-act="money" type="button" aria-label="${esc(t("Your Lagos Life money"))}">
+              ₦<b data-money>${naira(s.money)}</b>
+          </span>`}
           ${util}
         </div>
       </div>
@@ -713,15 +713,15 @@ export class Screens {
   avatarPick = "";
 
   /** Pick an avatar: the drawn ones, or a picture from your phone. */
-  avatarSheet(pick: string, platform: string | null = null, back = "back"): void {
+  avatarSheet(pick: string, platform: string | null = null, back = "back", upload = true): void {
     // v6: your platform's picture (Lagos Life's) first, when there is one: it's the default.
     const own = platform ? `<button class="tile av-tile ${pick === "" ? "on" : ""}" data-act="avatar-pick" data-id="" aria-label="${esc(t("Your Lagos Life picture"))}"><img alt="" src="${platform.replace(/"/g, "")}"></button>` : "";
     const tiles = own + AVATARS.map((a) => `<button class="tile av-tile ${pick === a.id ? "on" : ""}" data-act="avatar-pick" data-id="${a.id}" aria-label="${esc(t("Avatar"))}">${a.svg}</button>`).join("");
     this.sheet(
       "avatar",
       "Avatar",
-      `<div class="grid av-grid">${tiles}</div>
-       <label class="md av-up" style="margin:12px auto 0">${icon("user", "", 18)}<span class="grow"><b>${esc(t("Use a picture from your phone"))}</b><small>${esc(t("It stays on this phone. Other players don't see it."))}</small></span><input type="file" accept="image/*" data-avatar-file hidden></label>`,
+      `<div class="grid av-grid">${tiles}</div>${upload ? `
+       <label class="md av-up" style="margin:12px auto 0">${icon("user", "", 18)}<span class="grow"><b>${esc(t("Use a picture from your phone"))}</b><small>${esc(t("It stays on this phone. Other players don't see it."))}</small></span><input type="file" accept="image/*" data-avatar-file hidden></label>` : ""}`,
       { back },
     );
   }
@@ -1606,7 +1606,7 @@ export class Screens {
             ? `<span style="display:flex;gap:6px"><button class="btn secondary" style="height:30px" data-act="reset-no">Cancel</button><button class="btn primary" style="height:30px" data-act="reset-yes">Reset</button></span>`
             : `<button class="btn secondary" style="height:30px" data-act="reset">Reset</button>`
         }</div>
-        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior (stylised, his own rig and moves; supplied by the owner) and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Characters (CC BY 4.0, Sketchfab): “Futuristic soldier (lowpoly)” and “Viking (lowpoly)” by SlagPerch 3D. Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden (spear), Companion_Cube (shield). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Egg sacs: “Monster eggs” by xrooshka; the Mythic pistol: “Drakefire Pistol” by Teliri; the Mythic rifle: “Sci Fi Assault rifle laser blaster” by Artem Goyko; the upload terminal: “Sci-fi Terminal” by Tronin Dmitry; treasure chests: “Old wooden chest” by Yury Misiyuk (CC BY 4.0, Sketchfab). Everything else: LOOTLINE.</small></span></div>`;
+        <div class="row-set"><span class="lbl"><b>Credits</b><small>Operators: the African Warrior, from “African Warrior (Stylized)” by minglanders1 (CC BY 4.0, Sketchfab; re-rigged and recoloured), and ÀṢẸ, from “Jungle Beaded Warrior” by kmkrtchyan70 (CC BY 4.0). Characters (CC BY 4.0, Sketchfab): “Futuristic soldier (lowpoly)” and “Viking (lowpoly)” by SlagPerch 3D; the mannequin, from “Stichless Mannequin” by arvelmay (re-coloured). Kit (CC BY 4.0, Sketchfab): continuumreed (afro), OCBacon (cornrows), shimtimultimedia (Nubian wig), harsh4756 (wrap), vslite (mask), amirfiala1 (Tutankhamun mask), McMessenger_ (shotel), jellystuff (axe), Badboy17Aiden and Pieter Ferreira (spears), Companion_Cube (shield), rubenve (“Chevalier Sword”). Moves: Quaternius (Universal Animation Library, CC0). Dances: the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217. Voice efforts: cicifyre (CC0). Huts (CC BY 4.0, Sketchfab): “Hut with Thatched Pointed Roof” by rhcreations, “Thatched Hut” by stealth86. Egg sacs: “Monster eggs” by xrooshka; the Mythic pistol: “Drakefire Pistol” by Teliri; the Mythic rifle: “Sci Fi Assault rifle laser blaster” by Artem Goyko; the upload terminal: “Sci-fi Terminal” by Tronin Dmitry; treasure chests: “Old wooden chest” by Yury Misiyuk (CC BY 4.0, Sketchfab). Nature (CC BY 4.0, Sketchfab): acacias by Aziz.Sisi.Akafomo, SCADL &amp; Co, Hora Timer and evolveduk; “African Baobab Med” by Valery.Li; “Plant Series – Palm Tree” by Spazio Silvestre; “Pine tree” by Andriy Shekh; grasses by ROY and Pratham.Bhatnagar; “Archway Rock Formation” by NE14ABJ; huts by Nucity and Sereib. Creatures: “Voided Spider” by RedVoid_. Music, voices and sounds: CC0 from OpenGameArt (cynicmusic, Juhani Junkala, Emma_MA, Centurion_of_war, Cethiel, rubberduck) and Kenney; textures and skies: Poly Haven and ambientCG (CC0). Everything else: LOOTLINE.</small></span></div>`;
     }
     this.sheet("settings", "Settings", body, { tabs, side: "wide", back: from === "pause" ? "pause-menu" : "back" });
   }
@@ -1756,12 +1756,12 @@ export class Screens {
    * marks, the ready button, text chat (the chat button), and the 2 s loading
    * once everyone is ready.
    */
-  /** B18: the room panel open (CODM's: open by default), and which tab. */
+  /** B18: the room panel open (the reference's: open by default), and which tab. */
   private rpOpen = true;
   private rpTab: "room" | "mine" = "room";
 
   /**
-   * B18 (the owner: "10–15 controls ... a collapsible panel on the right like CODM, expanded by default ... the
+   * B18 (the owner: "10–15 controls ... a collapsible panel on the right like the reference, expanded by default ... the
    * leader's settings for everyone, each player's own just for them"): the private room's panel. The Room tab is
    * the leader's (everyone sees it; only the leader's arrows work); Just You is yours alone (your settings).
    */

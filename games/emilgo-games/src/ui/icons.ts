@@ -166,7 +166,7 @@ export function iconEl(name: string, cls = "", size = 24): SVGElement {
   return t.content.firstElementChild as SVGElement;
 }
 
-// ── v10 (row 8): the HUD's filled icons (the owner's pick U2: CODM's style, drawn as our own; never Activision's
+// ── v10 (row 8): the HUD's filled icons (the owner's pick U2: the reference's style, drawn as our own; never Activision's
 // art). White-to-grey filled silhouettes on a 48-unit grid (the Glyph Shield gold, the portal its own colours),
 // from the picture book's mock.
 const HUD: Record<string, string> = {

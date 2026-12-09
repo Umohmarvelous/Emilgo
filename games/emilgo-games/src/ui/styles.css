@@ -646,7 +646,7 @@ input { font: inherit; color: inherit; }
 .sq-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + var(--gap)); display: flex; gap: 8px; padding: 6px; align-items: center; }
 .sq-status { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 76px); padding: 6px 12px; font-size: 12px; white-space: nowrap; }
 
-/* B18 (7 Dec 2026): the private room's panel, CODM's: on the right, open by default, folds to a tab. */
+/* B18 (7 Dec 2026): the private room's panel, the reference's: on the right, open by default, folds to a tab. */
 .rp { position: absolute; right: calc(var(--safe-r) + 8px); top: calc(var(--safe-t) + 64px); bottom: calc(var(--safe-b) + 70px); width: min(248px, 46vw); display: flex; align-items: flex-start; transform: translateX(calc(100% - 22px)); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); z-index: 5; pointer-events: none; }
 .rp.open { transform: none; }
 .rp > * { pointer-events: auto; }
@@ -1986,7 +1986,7 @@ background: var(--white); color: var(--black); opacity: 1; }
 .kit-tile.on { box-shadow: 0 0 0 2px var(--rc), 0 0 18px color-mix(in srgb, var(--rc) 50%, transparent); }
 .kit-tile.locked .t, .kit-tile.locked .s { opacity: 0.75; }
 .kit-lock { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; font: 600 11px var(--body); opacity: 0.8; }
-/* 1 Dec 2026: ÀṢẸ's evolution (five levels) and cores (four orisha colours), CODM-style strips */
+/* 1 Dec 2026: ÀṢẸ's evolution (five levels) and cores (four orisha colours), the reference-style strips */
 .kit-h { margin: 16px 0 8px; font: 800 13px var(--head); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold, #f5a623); }
 .evo-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .evo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 8px; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(255, 61, 61, 0.14), rgba(255, 255, 255, 0.02)); color: inherit; text-align: center; }
@@ -2002,7 +2002,7 @@ background: var(--white); color: var(--black); opacity: 1; }
 .core small { display: flex; gap: 3px; align-items: center; font: 600 9px var(--body); opacity: 0.7; }
 .core.on { border-color: var(--cc); box-shadow: 0 0 0 1px var(--cc), 0 0 14px color-mix(in srgb, var(--cc) 55%, transparent); }
 .core.locked { opacity: 0.6; }
-/* The rank reward reveal (CODM-style): the rarity's light bursts, rays turn, the name rises. */
+/* The rank reward reveal (the reference-style): the rarity's light bursts, rays turn, the name rises. */
 .reward { position: fixed; inset: 0; z-index: 61; display: grid; align-items: end; justify-items: center; padding-bottom: 6vh; color: #fff; text-align: center; background: radial-gradient(circle at 50% 45%, transparent 18%, rgba(0, 0, 0, 0.55) 48%, rgba(0, 0, 0, 0.92)); animation: cer-in 0.35s ease-out; pointer-events: auto; }
 .reward.out { opacity: 0; transition: opacity 0.35s; }
 .rw-burst { position: absolute; left: 50%; top: 45%; width: 70vmin; height: 70vmin; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--rc) 70%, transparent), transparent 62%); mix-blend-mode: screen; animation: rw-burst 0.9s ease-out both; pointer-events: none; }
@@ -3367,7 +3367,7 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 .jc-badge.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
 @media (prefers-reduced-motion: reduce) { .jc-badge { transition: opacity 0.15s; } }
 
-/* v10 (row 5): the world's edge: a CODM-style red ribbon (hazard stripes, the countdown, a code line) and a red glow
+/* v10 (row 5): the world's edge: a the reference-style red ribbon (hazard stripes, the countdown, a code line) and a red glow
    round the screen. Original art (no game's assets). */
 .playhud .pribbon { position: absolute; left: 50%; top: calc(var(--safe-t) + 64px); transform: translateX(-50%); display: flex; align-items: stretch; width: min(560px, 86vw); z-index: 6; pointer-events: none; }
 .playhud .pribbon.in { animation: pribbon-drop 0.5s cubic-bezier(0.2, 0.9, 0.2, 1); }
@@ -3382,7 +3382,7 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 @keyframes pedge-pulse { from { opacity: 0.55; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .playhud .pribbon.in, .playhud .pedge { animation: none; } }
 
-/* ── v10 (row 8): the owner's pick U2 (CODM's layout): the item bar along the bottom centre (Glyph Shield, quick heal,
+/* ── v10 (row 8): the owner's pick U2 (the reference's layout): the item bar along the bottom centre (Glyph Shield, quick heal,
    quick boost, backpack); jump and crouch round FIRE; sprint above the move stick. Placed by input/layout.ts
    (placeClusters, round where FIRE really is; a player's own arrangement still wins). The rules above for these
    controls stay as they were; these come last and take over. ── */
@@ -3497,7 +3497,7 @@ body .c-weapon.ctl.down, body .c-weapon.ctl:active { background: linear-gradient
 .ll-hold > :not(.screens):not(.toast):not(.netstatus) { visibility: hidden !important; }
 
 /* 7 Dec 2026: the item bar (glyph shield, portal, the quick slots, the backpack) always shows, side by side like
-   CODM's skill row: an empty tile is dimmed, not gone; the two at the ends lean in (layout.ts raises them). */
+   the reference's skill row: an empty tile is dimmed, not gone; the two at the ends lean in (layout.ts raises them). */
 [data-ctl].ctl { transform: translate(-50%, -50%) rotate(var(--rot, 0deg)) scale(var(--cs, 1)) !important; }
 [data-ctl].ctl.down, [data-ctl].ctl:active { transform: translate(-50%, -50%) rotate(var(--rot, 0deg)) scale(calc(var(--cs, 1) * 0.93)) !important; }
 body [data-ctl="ward"].ctl { --rot: 12deg; }

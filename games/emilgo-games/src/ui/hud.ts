@@ -94,8 +94,8 @@ export class Hud {
 
     const tr = el("div", "tr");
     this.map = new Minimap(this.root);
-    // 8 Dec 2026 (D15, the owner: "place some control icon at the corners and side of the minimap just like codm"):
-    // pause, settings, the scoreboard and the view go down the minimap's left side (hud-codm.css).
+    // 8 Dec 2026 (D15, the owner: "place some control icon at the corners and side of the minimap just like prohud"):
+    // pause, settings, the scoreboard and the view go down the minimap's left side (hud-prohud.css).
     tr.append(row, this.map.root);
 
     this.count.setAttribute("aria-live", "assertive");

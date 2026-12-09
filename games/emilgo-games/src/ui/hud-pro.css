@@ -1,26 +1,26 @@
-/* 8 Dec 2026, the owner's CODM pass on the match screen (D12–D15). Loaded last (screens.ts, after hud.css): these
+/* 8 Dec 2026, the owner's the reference pass on the match screen (D12–D15). Loaded last (screens.ts, after hud.css): these
    rules take over from the older ones for the same parts.
 
-   D12  the profile corner as CODM's: a round emblem with the clock under it; two score lines (your kills blue, who's
+   D12  the profile corner as the reference's: a round emblem with the clock under it; two score lines (your kills blue, who's
         still in red, each with a bar) and the zone's line; no name, rank or armour text.
    D13  the item bar's two end tiles are trapeziums (the left one slanted on its left side, the right one mirrored),
         upright, not turned.
    D14  every control a little see-through.
    D15  the minimap square with a soft see-through edge, pause · settings · scoreboard · view down its left side;
-        every control one colour (grey on dark), as CODM's. */
+        every control one colour (grey on dark), as the reference's. */
 
 /* ── D12 ── */
-.fk-pro.codm { width: auto !important; padding: 0 !important; gap: 8px !important; align-items: center !important; background: none !important;
+.fk-pro.prohud { width: auto !important; padding: 0 !important; gap: 8px !important; align-items: center !important; background: none !important;
   border: 0 !important; clip-path: none !important; box-shadow: none !important; overflow: visible !important; }
-.fk-pro.codm::before, .fk-pro.codm::after, .fk-pro.codm .fk-pro-scan, .fk-pro.codm .fk-pro-main, .fk-pro.codm .fk-pro-gem { display: none !important; }
+.fk-pro.prohud::before, .fk-pro.prohud::after, .fk-pro.prohud .fk-pro-scan, .fk-pro.prohud .fk-pro-main, .fk-pro.prohud .fk-pro-gem { display: none !important; }
 .fk-emb { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.fk-pro.codm .fk-pro-frame { width: 52px; height: 52px; padding: 2px; border-radius: 50%; clip-path: none;
+.fk-pro.prohud .fk-pro-frame { width: 52px; height: 52px; padding: 2px; border-radius: 50%; clip-path: none;
   background: conic-gradient(from 210deg, #f4f4f0, #8d8d88 30%, #f4f4f0 50%, #6d6d68 80%, #f4f4f0);
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.5); }
-.fk-pro.codm .fk-pro-av { border-radius: 50%; }
+.fk-pro.prohud .fk-pro-av { border-radius: 50%; }
 .fk-emb-t { min-width: 48px; padding: 1px 7px; text-align: center; background: rgba(0, 0, 0, 0.6); border-radius: 3px; }
 .fk-emb-t .fk-pro-t { font-size: 12.5px; color: #ffffff; text-shadow: none; }
-.fk-pro.codm.urgent .fk-emb-t .fk-pro-t { color: #ff6b4a; }
+.fk-pro.prohud.urgent .fk-emb-t .fk-pro-t { color: #ff6b4a; }
 .fk-sc { display: flex; flex-direction: column; gap: 4px; min-width: 118px; }
 .fk-sc-row { display: flex; align-items: center; gap: 6px; }
 .fk-sc-n { width: 24px; text-align: right; font: 800 17px/1 var(--num, sans-serif); font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.6); }

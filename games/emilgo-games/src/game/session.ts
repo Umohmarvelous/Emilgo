@@ -2093,7 +2093,7 @@ export class Game {
         break;
       case "avatar":
         this.avatarFromProfile = this.screens.name === "profile";
-        this.screens.avatarSheet(this.settings.avatar, this.host.player.avatar, this.avatarFromProfile ? "profile" : "back");
+        this.screens.avatarSheet(this.settings.avatar, this.host.player.avatar, this.avatarFromProfile ? "profile" : "back", this.host.kind !== "lagoslife");
         this.frame("left-panel");
         this.watchAvatarFile();
         break;
@@ -2460,7 +2460,9 @@ export class Game {
         break;
       case "copy-code": {
         const code = this.room?.code;
-        if (code) {
+        // Lagos Life's frame grants no clipboard (Vatar docs, Security): show the code instead.
+        if (code && this.host.kind === "lagoslife") this.screens.toast(`Code: ${code}`, 6000);
+        else if (code) {
           navigator.clipboard?.writeText(code).then(
             () => this.screens.toast(`Code ${code} copied`),
             () => this.screens.toast(`Code: ${code}`),

@@ -35,7 +35,7 @@ const STABLE_CHECK_MS = 1500;
 /**
  * D10 (8 Dec 2026, the owner: "keep on reloading automatically while they are still in the game ... if it continues
  * to remain like that send them a message if they want to go back to the game, keep sending this message after
- * refreshing for a while just like CODM"): in a match, still cut off after PROMPT_FIRST_MS, a card asks; Keep waiting
+ * refreshing for a while just like the reference"): in a match, still cut off after PROMPT_FIRST_MS, a card asks; Keep waiting
  * puts it away for PROMPT_AGAIN_MS (the game goes on trying all the while); Leave match quits. Never closed for you.
  */
 const PROMPT_FIRST_MS = 25 * 1000;

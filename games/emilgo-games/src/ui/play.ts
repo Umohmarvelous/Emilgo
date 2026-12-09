@@ -140,7 +140,7 @@ export class PlayHud {
   readonly quickBtns = [el("button", "pquick ibtn glass ibar"), el("button", "pquick ibtn glass ibar")] as const;
   private readonly quickCount = [el("b", "ct"), el("b", "ct")] as const;
   private readonly quickSlot = [-1, -1];
-  /** v10 (row 5): the CODM-style warning ribbon at the world's edge, and the red glow round the screen. */
+  /** v10 (row 5): the the reference-style warning ribbon at the world's edge, and the red glow round the screen. */
   private readonly ribbon = el("div", "pribbon");
   private readonly ribbonCode = el("span", "pcode");
   private readonly ribbonCount = el("em");

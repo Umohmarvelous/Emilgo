@@ -28,10 +28,11 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-// The same as public/_headers on the Cloudflare site, less the Lagos Life
-// frame list: this copy is the game on its own, not framed by anyone.
+// The same as public/_headers on the Cloudflare site, frame list included:
+// Vatar's worlds may frame this copy too (Vatar docs, Quick start 02).
 const SECURITY = {
-  "Content-Security-Policy": "frame-ancestors 'none'",
+  "Content-Security-Policy":
+    "frame-ancestors https://vatarverse.com https://www.vatarverse.com https://lagoslife.app https://www.lagoslife.app https://naijalife.app https://www.naijalife.app https://lagoslife.eliysites.com",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",

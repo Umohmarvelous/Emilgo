@@ -98,8 +98,8 @@ export class FieldKit {
     for (let k = 0; k < 10; k++) this.arc.append(el("i"));
     const frame = el("div", "fk-pro-frame");
     frame.append(this.av, el("i", "fk-pro-gem"));
-    // 8 Dec 2026 (D12, the owner: "the profile section ... should look like the CODM style ... copy the design but not
-    // exactly, removing the YOU, rookie I and more irrelevant information"): CODM's corner. The emblem (your
+    // 8 Dec 2026 (D12, the owner: "the profile section ... should look like the the reference style ... copy the design but not
+    // exactly, removing the YOU, rookie I and more irrelevant information"): the reference's corner. The emblem (your
     // picture in a round badge) with the clock under it; beside it two score lines (your kills in blue, who's still
     // in in red, each with its bar) and the zone's line under them. The name, rank and armour aren't drawn here (the
     // armour is round the crosshair and over the health bar).
@@ -116,7 +116,7 @@ export class FieldKit {
       return r;
     };
     sc.append(row("mine", this.scK, this.scKBar), row("them", this.scA, this.scABar), this.line);
-    this.watch.classList.add("codm");
+    this.watch.classList.add("prohud");
     this.watch.append(emb, sc, main, el("i", "fk-pro-scan"));
     this.rig.append(this.tag, this.plates);
     this.root.append(this.heatEl, this.hurtEl, this.flashEl, this.watch);
