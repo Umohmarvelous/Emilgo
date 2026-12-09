@@ -287,11 +287,17 @@ export class CameraRig {
 
   /** A shot's kick: the view jumps up (and a little sideways); about half of it comes back. */
   recoil(up: number, side: number): void {
+    // F6 (9 Dec 2026, the owner: "when I am shooting my camera keep going up away from the target … I need shots
+    // locked on target, very steady"): the kick comes all the way back (half of it stayed: a held trigger climbed
+    // into the sky), the sideways twitch comes back too, and firing counts as using the view (no auto-centring mid-burst).
     this.pitch = Math.max(PITCH_MIN, this.pitch - up);
     this.viewPitch = Math.max(PITCH_MIN, this.viewPitch - up * 0.6);
     this.yaw += side;
-    this.recoilBack += up * 0.5;
+    this.recoilBack += up;
+    this.recoilSide += side;
+    this.idle = 0;
   }
+  private recoilSide = 0;
 
   kick(amount: number): void {
     if (this.shakeEnabled) this.shake = Math.min(1.2, this.shake + amount);
@@ -304,9 +310,14 @@ export class CameraRig {
     // Down the sights, and the recoil coming back.
     this.adsK += (this.adsWant - this.adsK) * (1 - Math.exp(-dt * 14));
     if (this.recoilBack > 1e-4) {
-      const r = this.recoilBack * (1 - Math.exp(-dt * 9));
+      const r = this.recoilBack * (1 - Math.exp(-dt * 14));
       this.recoilBack -= r;
       this.pitch = Math.min(PITCH_MAX, this.pitch + r);
+    }
+    if (Math.abs(this.recoilSide) > 1e-5) {
+      const r = this.recoilSide * (1 - Math.exp(-dt * 14));
+      this.recoilSide -= r;
+      this.yaw -= r;
     }
     // The touchpad follows within a frame or two; the stick and keys keep the calm 0.15.
     const k = 1 - Math.pow(1 - (this.time - this.padAt < 0.3 ? 0.6 : SMOOTH), dt * 60);

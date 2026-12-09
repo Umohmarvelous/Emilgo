@@ -54,7 +54,9 @@ import { WorldSound } from "../audio/world";
 import { emittersOf, Scenery } from "../world/scenery";
 import { GunsView } from "../world/gunsView";
 import { SpidersView } from "../world/spidersView";
-import { SURGE, type SpidersModule } from "../game/modules/spiders";
+import { SPIDERS, SURGE, spiderAt, type SpidersModule } from "../game/modules/spiders";
+
+const _sp = { x: 0, z: 0 };
 import { HitFlash } from "../world/hitFlash";
 import { PALETTE, TeamMarks, type TeamBody } from "../world/teamMarks";
 import { KillCam, type KillCamFrame } from "../world/killCam";
@@ -695,6 +697,14 @@ export class FfaMode implements GameMode {
         if (gd && (gd.hidden(m, t.index) || gd.shownSquad(m, t.index) === m.squads[me.index])) continue;
         list.push({ id: t.index, x: t.x, y: t.h + t.y + 1.25, z: t.z });
       }
+    // F5/F6 (9 Dec 2026): the creatures too (the Terminal Run's mannequins): the aim settles and stays on them.
+    const sm = m.module<SpidersModule>("spiders");
+    if (this.assist.enabled && sm)
+      for (const s of sm.live) {
+        spiderAt(s, m.elapsed, _sp);
+        const q = m.contestants[s.tg];
+        list.push({ id: 10000 + s.index, x: _sp.x, y: (q?.h ?? me.h) + SPIDERS.kind[s.kind].y, z: _sp.z });
+      }
     const o = h.camera.position;
     const space = m.world.space;
     const engaged = c.trigger || c.autoTrigger || h.rig.ads > 0.5;
@@ -741,6 +751,26 @@ export class FfaMode implements GameMode {
       if (space.ray(o.x, o.y, o.z, dx, dy, dz, along) < along - 0.4) continue;
       return (this.autoWas = true);
     }
+    // F5 (9 Dec 2026, the owner: "Let us make guns to shoot automatically"): the creatures too.
+    const sm = m.module<SpidersModule>("spiders");
+    if (sm)
+      for (const s of sm.live) {
+        spiderAt(s, m.elapsed, _sp);
+        const K = SPIDERS.kind[s.kind];
+        const cy = (m.contestants[s.tg]?.h ?? me.h) + K.y;
+        const px = _sp.x - o.x;
+        const py = cy - o.y;
+        const pz = _sp.z - o.z;
+        const along = px * dx + py * dy + pz * dz;
+        if (along < 1 || along > reach) continue;
+        const ex = px - dx * along;
+        const ey = py - dy * along;
+        const ez = pz - dz * along;
+        const r = K.r * 1.15;
+        if (ex * ex + ey * ey + ez * ez > r * r) continue;
+        if (space.ray(o.x, o.y, o.z, dx, dy, dz, along) < along - 0.4) continue;
+        return (this.autoWas = true);
+      }
     return (this.autoWas = false);
   }
 
