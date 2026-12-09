@@ -17,6 +17,7 @@ import {
   type Camera,
   Color,
   DynamicDrawUsage,
+  Euler,
   Group,
   InstancedMesh,
   Matrix4,
@@ -25,6 +26,7 @@ import {
   type Object3D,
   Quaternion,
   SphereGeometry,
+  TetrahedronGeometry,
   Vector3,
 } from "three";
 import type { Sound } from "../audio/sound";
@@ -84,8 +86,14 @@ interface Mann {
   x: number;
   z: number;
   h: number;
+  /** F22: the knock-back as it dies (m/s along the shot), spent over the first moments. */
+  kx?: number;
+  kz?: number;
 }
 const PUFFS = 64;
+/** F22: plaster shards in flight at once. */
+const SHARDS = 140;
+interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; spin: number; age: number; life: number; size: number; floor: number }
 
 interface Body {
   index: number;
@@ -106,6 +114,7 @@ interface Body {
 
 const _p = { x: 0, z: 0 };
 const _q = new Quaternion();
+const _e = new Euler();
 const _m = new Matrix4();
 const _v = new Vector3();
 const _s = new Vector3();
@@ -194,6 +203,12 @@ export class SpidersView {
     this.threads = new LineSegments(tg, new LineBasicMaterial({ color: new Color(0.9, 0.88, 0.8), transparent: true, opacity: 0.45, depthWrite: false }));
     this.threads.frustumCulled = false;
     this.group.add(this.beetles, this.puffs, this.sacs, this.threads);
+    // F22: the mannequins' plaster shards.
+    this.shards = new InstancedMesh(new TetrahedronGeometry(0.5, 0), new MeshLambertMaterial({ color: new Color(0.93, 0.92, 0.89) }), SHARDS);
+    this.shards.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.shards.count = 0;
+    this.shards.frustumCulled = false;
+    this.group.add(this.shards);
     void africaMesh("eggs", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
       if (!m || this.dead) return;
       const ims = m.parts.map((p) => {
@@ -344,7 +359,15 @@ export class SpidersView {
           if (mb && e.by) {
             mb.diedAt = this.clock;
             const by = m.get(e.by);
-            mb.human.kill(by ? Math.atan2(mb.x - by.x, mb.z - by.z) : mb.yaw + Math.PI, "crumple");
+            const dir = by ? Math.atan2(mb.x - by.x, mb.z - by.z) : mb.yaw + Math.PI;
+            mb.human.kill(dir, "crumple");
+            // F22 (9 Dec 2026, the owner: "more vfx to killing the mannequin … more satisfying"): as the shooters do
+            // it, the body is knocked back along the shot, it bursts into plaster chips that bounce and settle, a
+            // puff of dust, and a hard crack.
+            mb.kx = Math.sin(dir) * 3.2;
+            mb.kz = Math.cos(dir) * 3.2;
+            this.shatter(mb.x, mb.h, mb.z, dir);
+            this.o.sound.shatter(this.near(cam, mb.x, mb.z));
           } else if (mb) this.freeMann(mb);
           continue;
         }
@@ -444,6 +467,12 @@ export class SpidersView {
         continue;
       }
       const sink = Math.max(0, age - MANN_LIE) / MANN_SINK;
+      // F22: the knock-back, dying away in about a third of a second.
+      if (q.kx !== undefined && q.kz !== undefined && age < 0.35) {
+        const k = 1 - age / 0.35;
+        q.x += q.kx * k * dt;
+        q.z += q.kz * k * dt;
+      }
       q.human.mesh.position.set(q.x, q.h - sink * sink * 1.2, q.z);
       q.human.update(dt, 0);
     }
@@ -606,7 +635,54 @@ export class SpidersView {
     this.puffs.count = np;
     this.puffs.instanceMatrix.needsUpdate = np > 0;
     (this.puffs.material as MeshBasicMaterial).opacity = 0.5;
+    // F22: the shards: thrown, falling, bouncing once or twice, then shrinking away.
+    let ns = 0;
+    for (let k = this.shard.length - 1; k >= 0; k--) {
+      const p = this.shard[k];
+      p.age += dt;
+      if (p.age >= p.life) {
+        this.shard.splice(k, 1);
+        continue;
+      }
+      p.vy -= 14 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < p.floor) {
+        p.y = p.floor;
+        p.vy = Math.abs(p.vy) * 0.3;
+        p.vx *= 0.55;
+        p.vz *= 0.55;
+        p.spin *= 0.5;
+      }
+      p.rx += p.spin * dt;
+      p.ry += p.spin * 0.7 * dt;
+      const u = p.age / p.life;
+      const sc = p.size * (u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1);
+      _q.setFromEuler(_e.set(p.rx, p.ry, 0));
+      this.shards.setMatrixAt(ns++, _m.compose(_v.set(p.x, p.y, p.z), _q, _s.setScalar(sc)));
+    }
+    this.shards.count = ns;
+    this.shards.instanceMatrix.needsUpdate = ns > 0;
   }
+
+  /** F22: a mannequin bursting: plaster chips thrown mostly along the shot (`dir`), and a puff of dust. */
+  private shatter(x: number, h: number, z: number, dir: number): void {
+    const n = this.o.tier <= 1 ? 12 : 22;
+    for (let k = 0; k < n; k++) {
+      if (this.shard.length >= SHARDS) this.shard.shift();
+      const a = dir + (Math.random() - 0.5) * 2.4;
+      const sp = 2 + Math.random() * 4.5;
+      this.shard.push({ x: x + (Math.random() - 0.5) * 0.4, y: h + 0.5 + Math.random() * 1.2, z: z + (Math.random() - 0.5) * 0.4, vx: Math.sin(a) * sp, vy: 2 + Math.random() * 4, vz: Math.cos(a) * sp, rx: Math.random() * 6, ry: Math.random() * 6, spin: 6 + Math.random() * 14, age: 0, life: 1.4 + Math.random() * 1.2, size: 0.11 + Math.random() * 0.14, floor: h + 0.05 });
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      if (this.puff.length >= PUFFS) this.puff.shift();
+      this.puff.push({ x, y: h + 0.9, z, vx: Math.cos(a) * 1.8, vy: 0.3 + (k % 3) * 0.3, vz: Math.sin(a) * 1.8, age: 0, life: 0.6 + (k % 4) * 0.1, size: 0.7 });
+    }
+  }
+  private readonly shard: Shard[] = [];
+  private readonly shards: InstancedMesh;
 
   dispose(): void {
     this.dead = true;
@@ -626,5 +702,7 @@ export class SpidersView {
     this.threads.geometry.dispose();
     (this.threads.material as LineBasicMaterial).dispose();
     (this.puffs.material as MeshBasicMaterial).dispose();
+    this.shards.geometry.dispose();
+    (this.shards.material as MeshLambertMaterial).dispose();
   }
 }

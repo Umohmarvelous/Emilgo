@@ -899,6 +899,20 @@ export class Sound {
    * CC0, tools/audio/sfx.mjs), nothing layered over it. The synthesised effort stands in until the library has
    * loaded.
    */
+  /** F22: a mannequin shattering: a hard plaster crack, chips scattering after it. */
+  shatter(near: number): void {
+    if (near <= 0.02) return;
+    const k = 1 + Math.floor(Math.random() * 3);
+    if (this.sample(`impact-concrete-${k}`, 0.5 * near, 1.35 + Math.random() * 0.15)) {
+      this.sample(`casing-${1 + Math.floor(Math.random() * 3)}`, 0.22 * near, 0.7, { delay: 0.07 });
+      this.sample(`casing-${1 + Math.floor(Math.random() * 3)}`, 0.16 * near, 0.62, { delay: 0.16 });
+      return;
+    }
+    const t = this.now;
+    this.noise(t, 0.08, { gain: 0.12 * near, freq: 2600, type: "bandpass" });
+    this.tone(180, t, 0.1, { type: "triangle", gain: 0.05 * near, to: 90 });
+  }
+
   jump(): void {
     // F20 (9 Dec 2026, the owner: "Replace the current jump sound with realistic sound"): no voice; what a real jump
     // sounds like: both boots pushing off the ground (two recorded steps a few ms apart, low and heavy), the gear and

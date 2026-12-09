@@ -1149,7 +1149,7 @@ export class FfaMode implements GameMode {
           h.sound.hitMarker(false, true);
           h.haptic("select");
           // (in the swarm, the count on the wave says it; the feed would flood)
-          if (!m.module<SpidersModule>("spiders")?.swarm) h.hud.pushFeed(t("Spider down: it dropped something"), "safe");
+          if (!m.module<SpidersModule>("spiders")?.swarm && !m.module("run")) h.hud.pushFeed(t("Spider down: it dropped something"), "safe");
         }
         break;
       case "swarm":
