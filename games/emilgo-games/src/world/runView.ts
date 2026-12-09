@@ -21,6 +21,7 @@ import {
   DoubleSide,
   Group,
   IcosahedronGeometry,
+  OctahedronGeometry,
   LineBasicMaterial,
   LineSegments,
   Mesh,
@@ -110,9 +111,9 @@ export class RunView {
   private gone = false;
   private hotSaid = false;
   private beat = 0;
-  private readonly orbGeo = new IcosahedronGeometry(0.32, 2);
-  private readonly haloGeo = new IcosahedronGeometry(0.62, 2);
-  private readonly colGeo = new CylinderGeometry(0.16, 0.16, 7, 10, 1, true).translate(0, 3.5, 0);
+  private readonly orbGeo = new OctahedronGeometry(0.34, 0).scale(1, 1.5, 1);
+  /** F12: where the arrows stand (still, on the ground), and which way they point. */
+  private arrowAt = { x: 0, z: 0, yaw: 0, set: false };
 
   constructor(private readonly o: RunViewOpts) {
     // The plinth (the model stands on it once it's come).
@@ -293,10 +294,10 @@ export class RunView {
   private orb(kind: number): Group {
     const g = new Group();
     const col = ROUNDS[kind]?.color ?? 0xffffff;
-    const core = new Mesh(this.orbGeo, new MeshBasicMaterial({ color: col }));
-    const halo = new Mesh(this.haloGeo, new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.25, blending: AdditiveBlending, depthWrite: false }));
-    const col2 = new Mesh(this.colGeo, new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }));
-    g.add(core, halo, col2);
+    // F15 (9 Dec 2026, the owner: "like the rest of the items (spinning and floating on air without any glow around
+    // them)"): a solid lit crystal in its colour, no halo, no light column.
+    const core = new Mesh(this.orbGeo, new MeshLambertMaterial({ color: col, flatShading: true }));
+    g.add(core);
     this.group.add(g);
     return g;
   }
@@ -321,16 +322,33 @@ export class RunView {
     const left = rm.left(me);
     const yaw = Math.atan2(T.x - me.x, T.z - me.z);
     const show = me.status === "alive" && m.phase === "play" && left > RUN.reach + 2;
+    // F12 (9 Dec 2026, the owner: "keep the arrows directing the player to stay in one place and not move with the
+    // player"): they stand still on the ground ahead; walked past (or left far behind), they're laid again ahead.
+    const A = this.arrowAt;
+    {
+      const ax = A.x - me.x;
+      const az = A.z - me.z;
+      const ad = Math.hypot(ax, az);
+      const ahead = ax * Math.sin(yaw) + az * Math.cos(yaw);
+      if (!A.set || ad > 30 || ahead < 1.5) {
+        A.set = true;
+        A.yaw = yaw;
+        const d = Math.min(12, Math.max(4, left - RUN.reach - 2));
+        A.x = me.x + Math.sin(yaw) * d;
+        A.z = me.z + Math.cos(yaw) * d;
+      }
+    }
     for (let k = 0; k < 3; k++) {
       const a = this.arrows[k];
-      const u = (this.time * 0.9 + k / 3) % 1;
-      const d = 2.4 + u * 3.2;
-      const x = me.x + Math.sin(yaw) * d;
-      const z = me.z + Math.cos(yaw) * d;
+      const d = (k - 1) * 1.7;
+      const x = A.x + Math.sin(A.yaw) * d;
+      const z = A.z + Math.cos(A.yaw) * d;
       a.position.set(x, m.world.space.floorAt(x, z, me.h + 1.5).h + 0.12, z);
-      a.rotation.y = yaw + Math.PI;
+      a.rotation.y = A.yaw + Math.PI;
       a.visible = show;
-      (a.material as MeshBasicMaterial).opacity = show ? Math.sin(u * Math.PI) * (0.55 + 0.35 * rm.heat(me)) : 0;
+      // A pulse runs along them towards the terminal (the arrows themselves stay put).
+      const u = (this.time * 1.2 - k / 3 + 3) % 1;
+      (a.material as MeshBasicMaterial).opacity = show ? (0.35 + 0.65 * Math.max(0, Math.sin(u * Math.PI))) * (0.6 + 0.3 * rm.heat(me)) : 0;
     }
     // The orbs.
     for (const ob of rm.orbs) {
