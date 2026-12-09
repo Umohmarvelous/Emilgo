@@ -27,6 +27,7 @@ import type { MatchEvent, RuleModule } from "../core/module";
 import type { Rng } from "../../core/rng";
 import { GUN_KINDS } from "../../config";
 import { nearOpen } from "./flags";
+import type { ItemsModule } from "./items";
 import type { GunsModule } from "./guns";
 import type { SpidersModule } from "./spiders";
 
@@ -50,6 +51,8 @@ export const RUN = {
   ambushN: 2,
   ambushR: 17,
   /** F26 (9 Dec 2026, the owner: "they should be everywhere"): all the way, `roamN` more every `roam` s, `roamR` m round you. */
+  /** F4: Strength Boosters laid along the way. */
+  surges: 4,
   roam: 6,
   roamN: 2,
   roamR: 28,
@@ -239,6 +242,16 @@ export class RunModule implements RuleModule {
         const g = 1 + Math.floor(this.rng.next() * (GUN_KINDS.length - 1));
         const rarity = Math.min(5, Math.floor((s / this.span) * 4 + this.rng.next() * 2));
         if (p) guns.layGun(m, g, rarity, p.x, p.z, p.h);
+      }
+    }
+    // F4 (9 Dec 2026): Strength Boosters, the way out of a pile of mannequins, on the way (carried, used from the pack).
+    const items = m.module<ItemsModule>("items");
+    if (items) {
+      for (let k = 0; k < RUN.surges; k++) {
+        const s = this.span * (0.1 + (0.8 * (k + 0.5)) / RUN.surges) + (this.rng.next() - 0.5) * 20;
+        const side = (this.rng.next() < 0.5 ? -1 : 1) * (2 + this.rng.next() * 5);
+        const p = onGround(S.x + ux * s - uz * side, S.z + uz * s + ux * side);
+        if (p) items.add(m, "strength-booster", p.x, p.z, p.h, null);
       }
     }
     // Everyone (Play Solo: you) out at the start, facing the way.

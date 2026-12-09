@@ -116,6 +116,8 @@ export interface Spider {
   /** F3: this leg is a leap (the view arcs it), and when the last began (seconds of play). */
   leap: number;
   leapAt: number;
+  /** F4: flung by a surge: lying still till then (seconds of play). */
+  still: number;
 }
 
 export interface Nest {
@@ -175,6 +177,14 @@ const MANN_TOP = 5.2;
  * landing `land` m from you, then clings (short legs of `cling` s that keep it on you), again `every` s after. Each one
  * on you (within `on` m) slows you ×`slow` (to `floor` at most): a pile of them leaves little room to run.
  */
+/**
+ * F4 (9 Dec 2026, the owner: the Strength Booster "will forcefully push every mannequin close to the operator far
+ * away giving my operator enough room to escape … killing the ones that were closer"): used from the backpack, at the
+ * rise's peak (`at` s in) every creature within `r` m is flung: inside `kill` m it dies, the rest fly `throw` m out
+ * from you (more the nearer), arcing `arc` m high over `s` s, and lie stunned `still` s before they come again.
+ */
+export const SURGE = { at: 1.05, r: 16, kill: 5, throw: 26, s: 0.75, arc: 2.6, still: 2.2 } as const;
+
 export const LEAP = { r: 4.2, min: 1.3, s: 0.42, land: 0.45, every: 2.4, cling: 0.22, on: 1.25, slow: 0.82, floor: 0.4, arc: 1.1 } as const;
 
 export const SWARM = { first: 12, every: 26, rest: 5, base: 3, per: 2, top: 16, most: 44, perTarget: 18, frenzy: 8, spread: 14 } as const;
@@ -382,8 +392,23 @@ export class SpidersModule implements RuleModule {
     const scan = this.scan;
     scan.length = 0;
     for (const s of this.live) scan.push(s);
+    // F4: surges due.
+    for (let k = this.surges.length - 1; k >= 0; k--) {
+      const u = this.surges[k];
+      if (t < u.at) continue;
+      this.surges.splice(k, 1);
+      const c = m.contestants[u.c];
+      if (c?.status === "alive") this.surge(m, c);
+    }
+    for (let k = this.dying.length - 1; k >= 0; k--) {
+      const q = this.dying[k];
+      if (t < q.at) continue;
+      this.dying.splice(k, 1);
+      if (q.s.alive) this.hurt(m, q.s, q.s.hp + 1, m.contestants[q.by]);
+    }
     for (const s of scan) {
       if (!s.alive) continue;
+      if (t < s.still) continue;
       const c = m.contestants[s.tg];
       spiderAt(s, t, _p);
       const d = Math.hypot(c.x - _p.x, c.z - _p.z);
@@ -453,7 +478,7 @@ export class SpidersModule implements RuleModule {
   }
 
   private add(index: number, kind: SpiderKind, tg: number, x: number, z: number, t: number, speed: number): Spider {
-    const s: Spider = { index, kind, tg, x0: x, z0: z, t0: t, x1: x, z1: z, t1: t, px: x, pz: z, pt: t, speed, alive: true, hp: SPIDERS.kind[kind].hp, bitAt: -Infinity, hurtAt: t, goneAt: -1, leap: 0, leapAt: -Infinity };
+    const s: Spider = { index, kind, tg, x0: x, z0: z, t0: t, x1: x, z1: z, t1: t, px: x, pz: z, pt: t, speed, alive: true, hp: SPIDERS.kind[kind].hp, bitAt: -Infinity, hurtAt: t, goneAt: -1, leap: 0, leapAt: -Infinity, still: -Infinity };
     this.list[index] = s;
     this.live.push(s);
     return s;
@@ -486,6 +511,50 @@ export class SpidersModule implements RuleModule {
     s.t1 = r3(t + dur);
     m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
   }
+
+  private readonly surges: { c: number; at: number }[] = [];
+
+  /** F4: the surge round c: the nearest die, the rest fly far out and lie still a while. */
+  private surge(m: Match, c: Contestant): void {
+    const t = m.elapsed;
+    const space = m.world.space;
+    for (const s of [...this.live]) {
+      spiderAt(s, t, _p);
+      let dx = _p.x - c.x;
+      let dz = _p.z - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d > SURGE.r) continue;
+      if (d < 1e-3) {
+        dx = Math.cos(s.index);
+        dz = Math.sin(s.index);
+      } else {
+        dx /= d;
+        dz /= d;
+      }
+      let go = SURGE.throw * (1 - (0.55 * d) / SURGE.r);
+      // Not through walls: stop short of one.
+      const f = space.floorAt(_p.x, _p.z, c.h + 1);
+      const wall = space.ray(_p.x, f.h + 0.5, _p.z, dx, 0, dz, go);
+      if (wall < go) go = Math.max(0, wall - 0.6);
+      const kill = d < SURGE.kill;
+      s.px = s.x0;
+      s.pz = s.z0;
+      s.pt = s.t0;
+      s.x0 = r2(_p.x);
+      s.z0 = r2(_p.z);
+      s.t0 = r3(t);
+      s.x1 = r2(_p.x + dx * go);
+      s.z1 = r2(_p.z + dz * go);
+      s.t1 = r3(t + SURGE.s);
+      s.leap = 2;
+      s.leapAt = t;
+      s.still = t + SURGE.s + SURGE.still;
+      m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: m.contestants[s.tg]?.id ?? c.id, j: 2 });
+      // The nearest die as they land (the view lets them fly first).
+      if (kill) this.dying.push({ s, at: t + SURGE.s * 0.9, by: c.index });
+    }
+  }
+  private readonly dying: { s: Spider; at: number; by: number }[] = [];
 
   /** F3: every mannequin on you slows you (the leap's pile). */
   pre(m: Match): void {
@@ -656,6 +725,11 @@ export class SpidersModule implements RuleModule {
   }
 
   onEvent(m: Match, e: MatchEvent): void {
+    if (e.type === "use" && e.kind === "strength-booster") {
+      const c = m.get(e.id);
+      if (c) this.surges.push({ c: c.index, at: m.elapsed + SURGE.at });
+      return;
+    }
     // Its quarry out: every one on them burrows away.
     if (e.type !== "eliminated") return;
     const c = m.get(e.id);
@@ -687,6 +761,7 @@ export class SpidersModule implements RuleModule {
         s.t1 = e.t;
         s.leap = e.j ?? 0;
         if (s.leap) s.leapAt = e.t0;
+        s.still = s.leap === 2 ? e.t + SURGE.still : -Infinity;
         if (c) s.tg = c.index;
         break;
       }

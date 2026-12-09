@@ -441,6 +441,12 @@ export class ItemsModule implements RuleModule {
         m.setEffect(c, "heal", fx.s, fx.hp / fx.s);
         break;
       }
+      case "power":
+        // F4 (9 Dec 2026): the Strength Booster is carried now, used from the backpack: the rise, the surge (spiders.ts
+        // hears the "use"), the power. Not while one's on, held or seated.
+        if (m.effect(c, fx.power) > 0 || m.seated(c) || c.stun > 0) return;
+        powerOn(m, c, fx);
+        break;
       case "gadget":
         // The §10 items: gadgets.ts does it when it hears the "use" (if it can be done now).
         if (!m.module<GadgetsModule>("gadgets")?.can(m, c, kind)) return;

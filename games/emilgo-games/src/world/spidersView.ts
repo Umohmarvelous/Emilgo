@@ -33,7 +33,7 @@ import { warmUp } from "../graphics/warm";
 import { AFRICA_MODELS } from "../content/africaModels";
 import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
-import { LEAP, SPIDERS, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
+import { LEAP, SPIDERS, SURGE, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
 import { Human, lodLevels, type Tier } from "./human";
 import { KITS } from "./human/gear";
 import { onOperatorsReady } from "./human/op";
@@ -471,15 +471,20 @@ export class SpidersView {
       let h = m.world.space.floorAt(_p.x, _p.z, (c?.h ?? 0) + 2).h;
       // F3: a leap arcs through the air, legs tucked (the jump pose).
       let air = 0;
+      let tilt = 0;
+      const flung = s.leap === 2;
       if (s.leap && t >= s.t0 && t < s.t1) {
         const u = (t - s.t0) / Math.max(0.05, s.t1 - s.t0);
-        h += 4 * LEAP.arc * u * (1 - u);
+        h += 4 * (flung ? SURGE.arc : LEAP.arc) * u * (1 - u);
         air = 1;
+        // F4: thrown by a surge: flung back, heels over head.
+        if (flung) tilt = -Math.sin(u * Math.PI) * 1.3;
       }
+      const stunned = flung && t >= s.t1 && t < s.still;
       const dx = s.x1 - s.x0;
       const dz = s.z1 - s.z0;
       const moving = Math.hypot(dx, dz) > 0.05 && t < s.t1;
-      const face = moving ? Math.atan2(dx, dz) : c ? Math.atan2(c.x - _p.x, c.z - _p.z) : q.yaw;
+      const face = moving && !flung ? Math.atan2(dx, dz) : c ? Math.atan2(c.x - _p.x, c.z - _p.z) : q.yaw;
       let dy = face - q.yaw;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       q.yaw += dy * Math.min(1, dt * 10);
@@ -490,9 +495,11 @@ export class SpidersView {
       hm.visible = true;
       hm.position.set(_p.x, h, _p.z);
       hm.rotation.y = q.yaw;
+      hm.rotation.order = "YXZ";
+      hm.rotation.x = tilt;
       hm.scale.setScalar(DEFAULT_LOOK.height * MANN_SCALE);
       q.human.setDetail(d < 16 ? mid : far);
-      q.human.update(dt, moving ? Math.min(s.speed, 6) : 0, 0, air);
+      q.human.update(dt, moving && !flung ? Math.min(s.speed, 6) : 0, stunned ? 1 : 0, air);
     }
   }
 

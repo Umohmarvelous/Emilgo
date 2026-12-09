@@ -54,7 +54,7 @@ import { WorldSound } from "../audio/world";
 import { emittersOf, Scenery } from "../world/scenery";
 import { GunsView } from "../world/gunsView";
 import { SpidersView } from "../world/spidersView";
-import type { SpidersModule } from "../game/modules/spiders";
+import { SURGE, type SpidersModule } from "../game/modules/spiders";
 import { HitFlash } from "../world/hitFlash";
 import { PALETTE, TeamMarks, type TeamBody } from "../world/teamMarks";
 import { KillCam, type KillCamFrame } from "../world/killCam";
@@ -309,6 +309,8 @@ export class FfaMode implements GameMode {
   private introDone = false;
   private introEl: HTMLElement | null = null;
   private slowUntil = 0;
+  /** F4: when the surge lands (performance.now ms), 0 none. */
+  private surgeAt = 0;
   private spectate = -1;
   /** The spectators' Airfall vote panel (§10.6), and which vote it shows (−1: hidden). */
   private readonly voteEl = el("div", "airvote glass");
@@ -994,6 +996,8 @@ export class FfaMode implements GameMode {
         if ((e.kind === "strength-booster" || e.kind === "speed-booster") && e.id === me.id) {
           const str = e.kind === "strength-booster";
           h.sound.powerUp(str ? 1 : 2);
+          // F4: the surge lands at the rise's peak (spiders.ts SURGE.at): the cinematic beat there (cinema()).
+          if (str) this.surgeAt = performance.now() + SURGE.at * 1000;
           h.hud.pushFeed(str ? t("STRENGTH: guns +35%, blows +50%, 25 s") : t("SPEED: much faster, sprint twice as long, 20 s"), "safe");
         }
         // v5: growth and the Map Print, said.
@@ -1358,6 +1362,19 @@ export class FfaMode implements GameMode {
   /** E8: the drop-in and the finish (see introYaw). */
   private cinema(dt: number, m: Match): void {
     const h = this.host;
+    // F4 (9 Dec 2026, "make this highly cinematic"): the surge's moment: a white-gold flash, the camera kicked hard,
+    // a boom, and (offline) a beat of slow motion while they fly.
+    if (this.surgeAt > 0 && performance.now() >= this.surgeAt) {
+      this.surgeAt = 0;
+      h.hud.flash("#ffd36a");
+      h.rig.kick(1.4);
+      h.sound.cine("braam");
+      h.sound.explosion(1);
+      if (!this.online) {
+        h.setTimeScale?.(0.35);
+        this.slowUntil = performance.now() + 1100;
+      }
+    }
     if (m.phase === "countdown" && !this.introDone && !h.settings.firstPerson) {
       const u = Math.min(1, m.phaseTime / Math.max(0.5, m.phaseDuration));
       if (Number.isNaN(this.introYaw)) {
