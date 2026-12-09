@@ -164,7 +164,21 @@ export class Controls {
   private finisher = false;
   /** Guns (v4): the trigger held (FIRE buttons, the left mouse button), aiming down the sights, the reload and swap counters. */
   get trigger(): boolean {
-    return this.fireTouch > 0 || this.fireMouse || this.firePad || this.autoTrigger;
+    return this.fireTouch > 0 || this.fireMouse || this.firePad || this.fireKey || this.autoTrigger;
+  }
+  /** F10: the fire key held. */
+  private fireKey = false;
+  /** F10: the player's keys (input/keymap.ts keyCanon): pressed key → the default key of its action. */
+  private canonKeys = new Map<string, string>();
+  setKeys(canon: Map<string, string>): void {
+    this.canonKeys = canon;
+    this.keys.clear();
+  }
+  /** F10: Settings waiting for a key to bind (the next key pressed goes here, nothing else). */
+  captureKey: ((k: string) => void) | null = null;
+  private canon(e: KeyboardEvent): string {
+    const raw = e.key.toLowerCase();
+    return this.canonKeys.get(raw) ?? raw;
   }
   /** v8 (A16): a gamepad's right trigger held, its aim trigger, its buttons last frame, and when it was last read. */
   private firePad = false;
@@ -1233,14 +1247,33 @@ export class Controls {
 
   private keyDown = (e: KeyboardEvent): void => {
     this.touched();
+    if (this.captureKey) {
+      e.preventDefault();
+      const cb = this.captureKey;
+      this.captureKey = null;
+      cb(e.key.toLowerCase());
+      return;
+    }
     // Typing a room code is typing, not playing.
     if ((e.target as HTMLElement | null)?.closest?.("input, textarea")) return;
-    const k = e.key.toLowerCase();
-    if (k === "escape" || k === "p") {
+    const raw = e.key.toLowerCase();
+    if (raw === "escape" || raw === "p") {
       this.onPauseKey?.();
       return;
     }
+    const k = this.canon(e);
+    if (!k) return;
     if (!this.enabled) return;
+    // F10: fire (held) and aim (a toggle: Caps Lock reports no release on every keyboard) on the keyboard.
+    if (this.guns && k === "enter") {
+      e.preventDefault();
+      this.fireKey = true;
+      return;
+    }
+    if (this.guns && k === "capslock") {
+      if (!e.repeat) this.setAds(!this.ads);
+      return;
+    }
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
     if (e.repeat) return;
     if (this.layout === "ffa" && this.ffaKey(e, k, true)) {
@@ -1280,8 +1313,9 @@ export class Controls {
   };
 
   private keyUp = (e: KeyboardEvent): void => {
-    const k = e.key.toLowerCase();
+    const k = this.canon(e);
     this.keys.delete(k);
+    if (k === "enter") this.fireKey = false;
     if (!this.enabled) return;
     if (this.layout === "ffa") this.ffaKey(e, k, false);
     if (k === "tab") this.onScoreboard?.(false);

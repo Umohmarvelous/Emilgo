@@ -100,6 +100,8 @@ export interface Settings {
   stickTurn: boolean;
   /** F13 (9 Dec 2026): how fast the move stick turns the view, fraction of the most (2.6 rad/s). */
   stickSens: number;
+  /** F10 (9 Dec 2026): the player's own keys, action → key (input/keymap.ts); none: the defaults. */
+  keys: Record<string, string>;
   /** Camera sensitivity, fraction of the maximum (180°/s). */
   sensH: number;
   sensV: number;
@@ -246,6 +248,7 @@ export function defaults(host: Host): Settings {
     stickTurn: true,
     // F13 (the owner: "reduce the sensitivity … by default"): half the old turn.
     stickSens: 0.5,
+    keys: {},
     // Reduced sensitivity: 0.3 of the maximum (SPEC-V2 §4.2).
     sensH: 0.3,
     sensV: 0.3,
@@ -385,6 +388,7 @@ export function loadSettings(host: Host): Settings {
     if (!["toggle", "hold", "auto"].includes(out.sprintMode)) out.sprintMode = base.sprintMode;
     out.stickOpacity = clamp(out.stickOpacity, 0.3, 1);
     out.sensH = clamp(out.sensH, 0.05, 1);
+    out.keys = out.keys && typeof out.keys === "object" && !Array.isArray(out.keys) ? Object.fromEntries(Object.entries(out.keys).filter(([a, k]) => typeof a === "string" && typeof k === "string" && k.length > 0 && k.length < 20)) : {};
     out.stickSens = clamp(typeof out.stickSens === "number" ? out.stickSens : 0.5, 0.1, 1);
     out.sensV = clamp(out.sensV, 0.05, 1);
     out.sens = clamp(out.sens, 0.5, 2);

@@ -21,6 +21,7 @@
 // the pre-match screen → drop in → play → results. "How to play" opens the
 // cards (v8 B3: Ball Haunt, its walkout, countdown and tutorial are gone).
 
+import { bindKey, KEY_ACTIONS, KEY_RESERVED, keyCanon } from "../input/keymap";
 import { PerfHud } from "../ui/perfHud";
 import { avatarInner, shrinkPicture } from "../ui/avatars";
 import { ACESFilmicToneMapping, BackSide, Mesh, PCFSoftShadowMap, PMREMGenerator, ShaderMaterial, SphereGeometry, type Texture, PerspectiveCamera, Scene, Vector2, WebGLRenderer } from "three";
@@ -2730,6 +2731,28 @@ export class Game {
         this.showSettings();
         break;
       }
+      case "bind-key": {
+        // F10: the next key pressed is this action's.
+        const id = d.id ?? "";
+        if (!KEY_ACTIONS.some((a) => a.id === id)) break;
+        (node as HTMLElement).textContent = t("Press a key…");
+        this.controls.captureKey = (k) => {
+          if (k !== "escape" && !KEY_RESERVED.has(k)) {
+            this.settings.keys = bindKey(this.settings.keys, id, k);
+            this.applySettings();
+            saveSettings(this.host, this.settings);
+          } else if (k !== "escape") this.screens.toast(t("That key is kept for the game"));
+          if (this.screens.name === "settings") this.showSettings();
+        };
+        break;
+      }
+      case "keys-reset": {
+        this.settings.keys = {};
+        this.applySettings();
+        saveSettings(this.host, this.settings);
+        this.showSettings();
+        break;
+      }
       case "toggle": {
         const key = d.key as keyof Settings;
         const on = (node as HTMLInputElement).checked;
@@ -3524,6 +3547,7 @@ export class Game {
     this.controls.mouseMode = s.mouseLook;
     this.controls.stickTurn = s.stickTurn;
     this.controls.thumbTurn = 2.6 * s.stickSens;
+    this.controls.setKeys(keyCanon(s.keys));
     this.controls.setStyle(s.stickSize, s.stickOpacity, s.sprintMode);
     this.hud.map.setSize(s.mapSize);
     this.hud.setFeedOn(s.killFeed);

@@ -10,6 +10,7 @@
 import { AVATARS, avatarInner } from "./avatars";
 import { FLOW, NET, SQUAD_COLORS } from "../config";
 import { CONTROLS, unusedReason } from "../input/actions";
+import { KEY_ACTIONS, keyName, keyOf } from "../input/keymap";
 import { CHEST_CP } from "../game/chest";
 import type { ChallengeDef } from "../game/progress";
 import { CATEGORIES, MAPS, SKY_LABEL, thumbSvg, type MapCategory } from "../maps/registry";
@@ -1578,6 +1579,10 @@ export class Screens {
         ${sw("autoCam", "Camera drifts back behind you", "Off: the camera stays where you leave it")}
         <div class="row-set"><span class="lbl"><b>Camera distance</b><small>How far behind your operator the camera sits. Auto: further back in Play Solo, so you see all round you; over the shoulder online</small></span>${seg("camDist", s.camDist, [["auto", "Auto"], ["close", "Close"], ["standard", "Mid"], ["far", "Far"], ["wide", "Wide"]])}</div>
         ${sw("firstPerson", "Start in first person", "Switch any time with the eye button")}
+        <div class="label" style="margin:14px 0 6px">Keyboard</div>
+        <p class="note" style="margin:0 0 6px">Tap an action, then press the key you want for it. A key already used swaps over. Esc pauses; 1–0 are the backpack.</p>
+        <ul class="list key-list">${KEY_ACTIONS.map((a) => `<li class="li"><span class="grow"><b>${esc(a.label)}</b></span><button class="mini key-bind${keyOf(s.keys, a.id) !== a.key ? " moved" : ""}" data-act="bind-key" data-id="${a.id}">${esc(keyName(keyOf(s.keys, a.id)))}</button></li>`).join("")}</ul>
+        <div class="row-set"><span class="lbl"><b>Keys back to default</b></span><span class="seg"><button data-act="keys-reset">Reset</button></span></div>
         <div class="label" style="margin:14px 0 6px">All controls</div>
         <ul class="list ctl-list">${CONTROLS.map((c) => {
           const used = c.id !== "voice";
