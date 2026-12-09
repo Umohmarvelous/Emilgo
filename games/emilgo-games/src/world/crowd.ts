@@ -425,7 +425,12 @@ export class Crowd {
       }
 
       // First person: no head in front of the lens.
-      if (i === this.featured) h.hideHead(this.hideMyHead);
+      if (i === this.featured) {
+        h.hideHead(this.hideMyHead);
+        // F9: in first person your body isn't drawn at all (the spear on your back, the headdress, the shoulders came
+        // into the lens): the view model's arms hold your gun instead.
+        h.mesh.visible = !this.hideMyHead && !this.hidden[i];
+      }
 
       // The fallen stay where they fell until the match ends (SPEC-V2 §2.6 step 10).
       const a = h.anim;

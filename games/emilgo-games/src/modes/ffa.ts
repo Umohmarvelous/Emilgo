@@ -1128,6 +1128,7 @@ export class FfaMode implements GameMode {
           const ads = h.rig.ads;
           // (v10: tracking a target, the kick is steadier: less sideways, a little less climb.)
           const st = this.steady;
+          if (this.gunsView) this.gunsView.fp.kick = 1;
           h.rig.recoil(K.recoil * (1 - 0.35 * ads) * (1 - (1 - STEADY_UP) * st), (Math.random() - 0.5) * K.recoil * 0.5 * (1 - (1 - STEADY_SIDE) * st));
           h.rig.kick(K.pellets > 1 ? 0.25 : 0.06);
         }
@@ -2146,6 +2147,14 @@ export class FfaMode implements GameMode {
     if (live && (c.ads || c.trigger || m.elapsed - g.aimedAt[i] < 0.8)) me.heading = h.rig.aimYaw + Math.PI;
     h.rig.adsZoom = K.zoom;
     this.gunsView!.myPitch = h.rig.aimPitch;
+    // F9: first person's view model.
+    {
+      const fp = this.gunsView!.fp;
+      fp.on = h.rig.firstPerson && !kc;
+      fp.ads = h.rig.ads;
+      fp.move += (Math.min(1, Math.hypot(me.vx, me.vz) / 6) - fp.move) * Math.min(1, dt * 8);
+      fp.sprint += ((live && me.sprinting && !c.ads ? 1 : 0) - fp.sprint) * Math.min(1, dt * 7);
+    }
     this.gunsView!.myAiming = live && (c.ads || c.trigger);
     if (kc?.fires.length) this.gunsView!.events(kc.fires, m, h.camera.position);
     this.gunsView!.update(kc ? dt * kc.k : dt, m, h.camera, kc ? { people: kc.people, gunUp: kc.gunUp } : undefined);

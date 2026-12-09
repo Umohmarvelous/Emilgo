@@ -39,7 +39,7 @@ export function newHold(kind: GunKind, torch = false): Hold {
 export const TORCH_LENS: [number, number, number] = [0, 0, 0.17];
 
 /** The wrists' targets on each gun (gun space). */
-const GRIPS: Record<GunKind, { r: [number, number, number]; l: [number, number, number] }> = {
+export const GRIPS: Record<GunKind, { r: [number, number, number]; l: [number, number, number] }> = {
   rifle: { r: [-0.012, -0.075, 0.265], l: [0.02, -0.02, 0.56] },
   smg: { r: [-0.01, -0.07, 0.2], l: [0.02, -0.01, 0.42] },
   shotgun: { r: [-0.012, -0.07, 0.25], l: [0.02, -0.02, 0.58] },
