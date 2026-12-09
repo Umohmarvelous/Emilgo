@@ -1,0 +1,21 @@
+# LOOTLINE on the free Oracle server: the front door. Caddy gets the HTTPS certificates by itself.
+# ORACLE_HOST is <ip-with-dashes>.sslip.io until emilgo.app exists (sslip.io answers any name with the IP in it):
+#   https://dir.<ORACLE_HOST>   the room directory (phones ask it where to play)
+#   wss://n1.<ORACLE_HOST>      game node A
+#   wss://n2.<ORACLE_HOST>      game node B
+# Redis, profiles and commerce have no door: only the nodes reach them, on Docker's own network.
+{
+	admin off
+}
+
+dir.{$ORACLE_HOST} {
+	reverse_proxy 127.0.0.1:8800
+}
+
+n1.{$ORACLE_HOST} {
+	reverse_proxy 127.0.0.1:8801
+}
+
+n2.{$ORACLE_HOST} {
+	reverse_proxy 127.0.0.1:8802
+}

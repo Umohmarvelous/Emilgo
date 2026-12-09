@@ -1,0 +1,62 @@
+# LOOTLINE on the free Oracle server (Always Free Arm, 2 cores / 12 GB): the services split from
+# docker-compose.yml (--profile split) plus Caddy for HTTPS. scripts/oracle-deploy.sh runs it:
+#   docker compose -f docker-compose.yml -f server/oracle/docker-compose.oracle.yml --profile split up -d
+# ORACLE_HOST comes from the .env next to docker-compose.yml on the server (not server/.env, which holds the keys).
+
+x-oracle-env: &oracleenv
+  DATA_DIR: /data
+  TRUST_PROXY: "1"
+
+services:
+  profiles:
+    environment:
+      <<: *oracleenv
+      PORT: "8810"
+
+  commerce:
+    environment:
+      <<: *oracleenv
+      PORT: "8820"
+
+  directory:
+    environment:
+      <<: *oracleenv
+      PORT: "8800"
+
+  node-a:
+    environment:
+      <<: *oracleenv
+      REDIS_URL: redis://redis:6379
+      PROFILE_URL: http://profiles:8810
+      COMMERCE_URL: http://commerce:8820
+      DIRECTORY: http://directory:8800
+      NODE_URL: wss://n1.${ORACLE_HOST:?set ORACLE_HOST in .env}
+      SHARD: A
+      NODE_CAP: "1500"
+      WARM_WORLDS: "0"
+
+  node-b:
+    environment:
+      <<: *oracleenv
+      REDIS_URL: redis://redis:6379
+      PROFILE_URL: http://profiles:8810
+      COMMERCE_URL: http://commerce:8820
+      DIRECTORY: http://directory:8800
+      NODE_URL: wss://n2.${ORACLE_HOST:?set ORACLE_HOST in .env}
+      SHARD: B
+      NODE_CAP: "1500"
+      WARM_WORLDS: "0"
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    network_mode: host
+    environment:
+      ORACLE_HOST: ${ORACLE_HOST:?set ORACLE_HOST in .env}
+    volumes:
+      - ./server/oracle/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    restart: unless-stopped
+    profiles: ["split"]
+
+volumes:
+  caddy-data:
