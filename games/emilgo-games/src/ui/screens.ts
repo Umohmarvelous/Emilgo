@@ -36,6 +36,7 @@ import { KIT, KIT_BY_ID, KIT_DEFAULT, KIT_SLOTS, RARITY_COLOUR, rankName, type K
 import "./customize.css";
 import "./hud.css";
 import "./hud-pro.css";
+import "./lobby-action.css";
 import { ASHE_PRODUCT, MYTHIC_CORES, MYTHIC_STAGES } from "../shop/mythic";
 import { boardBody, cardBody, inboxBody, profileBody, threadBody, type ProfileView } from "./profile";
 import { esc, fmtTime, ordinal } from "./dom";
@@ -607,7 +608,7 @@ export class Screens {
 
         
         <div class="cops-orders">
-          <span class="lbl">${esc(t("Daily orders"))} <em>${ordersDone}/${orders.length || 5}</em></span>
+          <span class="lbl">${esc(t("Daily orders"))} <em>${ordersDone}/${Math.min(5, s.daily.length) || 5}</em></span>
           ${orders || ""}
         </div>
       </div>
