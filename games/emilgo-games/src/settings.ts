@@ -98,6 +98,8 @@ export interface Settings {
   mouseLook: "lock" | "stick";
   /** v11: the move stick's sideways push (or A/D) turns the camera too, on every device (controls.ts stickTurn). */
   stickTurn: boolean;
+  /** F13 (9 Dec 2026): how fast the move stick turns the view, fraction of the most (2.6 rad/s). */
+  stickSens: number;
   /** Camera sensitivity, fraction of the maximum (180°/s). */
   sensH: number;
   sensV: number;
@@ -242,6 +244,8 @@ export function defaults(host: Host): Settings {
     moveStick: "fixed",
     mouseLook: "lock",
     stickTurn: true,
+    // F13 (the owner: "reduce the sensitivity … by default"): half the old turn.
+    stickSens: 0.5,
     // Reduced sensitivity: 0.3 of the maximum (SPEC-V2 §4.2).
     sensH: 0.3,
     sensV: 0.3,
@@ -381,6 +385,7 @@ export function loadSettings(host: Host): Settings {
     if (!["toggle", "hold", "auto"].includes(out.sprintMode)) out.sprintMode = base.sprintMode;
     out.stickOpacity = clamp(out.stickOpacity, 0.3, 1);
     out.sensH = clamp(out.sensH, 0.05, 1);
+    out.stickSens = clamp(typeof out.stickSens === "number" ? out.stickSens : 0.5, 0.1, 1);
     out.sensV = clamp(out.sensV, 0.05, 1);
     out.sens = clamp(out.sens, 0.5, 2);
     out.master = clamp(out.master, 0, 1);

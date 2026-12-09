@@ -304,7 +304,7 @@ export interface LobbyState {
 
 type Action = (name: string, el: HTMLElement, ev: Event) => void;
 
-type RangeKey = "sensH" | "sensV" | "stickOpacity" | "sens" | "master" | "musicVol" | "sfxVol" | "adsVol" | "lookAccel";
+type RangeKey = "stickSens" | "sensH" | "sensV" | "stickOpacity" | "sens" | "master" | "musicVol" | "sfxVol" | "adsVol" | "lookAccel";
 
 export interface StoreState {
   tab: "boosts" | "cosmetics" | "operator";
@@ -1518,7 +1518,7 @@ export class Screens {
         <span class="switch"><input type="checkbox" data-act="toggle" data-key="${key}" ${s[key] ? "checked" : ""} /><i></i></span></label>`;
     const seg = (key: string, cur: string, opts: [string, string][]) =>
       `<span class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? "on" : ""}" data-act="set" data-key="${key}" data-val="${v}">${l}</button>`).join("")}</span>`;
-    const RANGE: Record<RangeKey, [number, number]> = { sensH: [5, 100], sensV: [5, 100], stickOpacity: [30, 100], sens: [50, 200], master: [0, 100], musicVol: [0, 100], sfxVol: [0, 100], adsVol: [0, 100], lookAccel: [0, 300] };
+    const RANGE: Record<RangeKey, [number, number]> = { stickSens: [10, 100], sensH: [5, 100], sensV: [5, 100], stickOpacity: [30, 100], sens: [50, 200], master: [0, 100], musicVol: [0, 100], sfxVol: [0, 100], adsVol: [0, 100], lookAccel: [0, 300] };
     const range = (key: RangeKey, label: string, sub: string, off = false) =>
       `<div class="row-set${off ? " off" : ""}"><span class="lbl"><b>${label}</b><small>${sub}</small></span><input class="slider" type="range" min="${RANGE[key][0]}" max="${RANGE[key][1]}" step="1" value="${Math.round(s[key] * 100)}" data-act="range" data-key="${key}" aria-label="${label}" ${off ? "disabled" : ""} /><span class="num pct" data-pct="${key}">${Math.round(s[key] * 100)}%</span></div>`;
     const tabs = [
@@ -1573,6 +1573,7 @@ export class Screens {
         <div class="row-set"><span class="lbl"><b>Arrange the buttons</b><small>Drag every button where you want it and resize it. Saved for landscape and portrait apart</small></span><span class="seg"><button data-act="arrange-ctl">Arrange</button><button data-act="arrange-reset">Reset</button></span></div>
         <div class="row-set"><span class="lbl"><b>Sprint</b><small>Toggle: tap on, tap off. Hold: sprint while held. Auto: a full push sprints</small></span>${seg("sprintMode", s.sprintMode, [["toggle", "Toggle"], ["hold", "Hold"], ["auto", "Auto"]])}</div>
         <div class="row-set"><span class="lbl"><b>Mouse</b><small>Computer: click to take the mouse (Esc gives it back), or drag as a stick</small></span>${seg("mouseLook", s.mouseLook, [["lock", "Mouse look"], ["stick", "Joystick"]])}</div>
+        ${range("stickSens", "Stick turn sensitivity", "How fast the move stick turns the view. Lower is calmer", !s.stickTurn)}
         ${sw("stickTurn", "Camera follows the stick", "Pushing the move stick (or A / D) sideways turns the view with you, so you stay in sight. Phones, tablets and computers, either way up")}
         ${sw("autoCam", "Camera drifts back behind you", "Off: the camera stays where you leave it")}
         <div class="row-set"><span class="lbl"><b>Camera distance</b><small>How far behind your operator the camera sits. Auto: further back in Play Solo, so you see all round you; over the shoulder online</small></span>${seg("camDist", s.camDist, [["auto", "Auto"], ["close", "Close"], ["standard", "Mid"], ["far", "Far"], ["wide", "Wide"]])}</div>

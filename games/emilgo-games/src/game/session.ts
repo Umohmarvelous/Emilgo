@@ -2779,8 +2779,8 @@ export class Game {
         break;
       }
       case "range": {
-        const LIMITS: Record<string, [number, number]> = { sensH: [0.05, 1], sensV: [0.05, 1], stickOpacity: [0.3, 1], sens: [0.5, 2], master: [0, 1], musicVol: [0, 1], sfxVol: [0, 1], adsVol: [0, 1], lookAccel: [0, 3] };
-        const key = d.key as "sensH" | "sensV" | "stickOpacity" | "sens" | "master" | "musicVol" | "sfxVol" | "adsVol" | "lookAccel" | "lookDead";
+        const LIMITS: Record<string, [number, number]> = { stickSens: [0.1, 1], sensH: [0.05, 1], sensV: [0.05, 1], stickOpacity: [0.3, 1], sens: [0.5, 2], master: [0, 1], musicVol: [0, 1], sfxVol: [0, 1], adsVol: [0, 1], lookAccel: [0, 3] };
+        const key = d.key as "stickSens" | "sensH" | "sensV" | "stickOpacity" | "sens" | "master" | "musicVol" | "sfxVol" | "adsVol" | "lookAccel" | "lookDead";
         if (key === "lookDead") {
           // The dead zone is whole px (0–12), not a percentage.
           this.settings.lookDead = Math.max(0, Math.min(12, Math.round(Number((node as HTMLInputElement).value))));
@@ -3523,6 +3523,7 @@ export class Game {
     this.controls.setPad(s.sens, s.sensH / 0.3, (s.sensV / 0.3) * 0.8, s.lookAccel, s.lookDead, s.lookDot, s.fireAim);
     this.controls.mouseMode = s.mouseLook;
     this.controls.stickTurn = s.stickTurn;
+    this.controls.thumbTurn = 2.6 * s.stickSens;
     this.controls.setStyle(s.stickSize, s.stickOpacity, s.sprintMode);
     this.hud.map.setSize(s.mapSize);
     this.hud.setFeedOn(s.killFeed);
