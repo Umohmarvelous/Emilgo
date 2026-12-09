@@ -1872,18 +1872,20 @@ background: var(--white); color: var(--black); opacity: 1; }
   background: radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--pf) 65%, #fff) 0%, color-mix(in srgb, var(--pf) 40%, transparent) 38%, transparent 75%);
   mix-blend-mode: screen; animation: pflash 0.6s ease-out forwards; }
 @keyframes pflash { 0% { opacity: 0.95; } 100% { opacity: 0; } }
-/* 3.10: the awards. The emblem: a hexagon in its step's metal, the award's icon in it; diamond shimmers. */
-.emb { --es: 40px; position: relative; flex: none; display: inline-grid; place-items: center; width: var(--es); height: calc(var(--es) * 1.1); overflow: hidden;
-  clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%); background: linear-gradient(155deg, var(--e1), var(--e2) 70%); color: var(--e3); }
-.emb::before { content: ""; position: absolute; inset: 9%; clip-path: inherit; background: linear-gradient(155deg, var(--e2), var(--e1)); opacity: 0.55; }
-.emb .ico { position: relative; stroke-width: 2.3; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.35));  }
-.emb.t1 { --e1: #f3b886; --e2: #8a5324; --e3: #3a1e08; }
-.emb.t2 { --e1: #f7f9fb; --e2: #7f8b97; --e3: #26303a; }
-.emb.t3 { --e1: #ffe795; --e2: #b67f10; --e3: #4a3000; }
-.emb.t4 { --e1: #e4fdff; --e2: #2f9fd6; --e3: #08324a; }
-.emb.t4::after { content: ""; position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.85) 50%, transparent 60%); animation: embShine 2.6s ease-in-out infinite; }
-@keyframes embShine { 0% { transform: translateX(-60%); } 60%, 100% { transform: translateX(60%); } }
-.emb.off { --e1: #3a3e44; --e2: #1b1d21; --e3: #6c717a; }
+/* 3.10 / C11: the awards. The emblem: an SVG crest (awards.ts) in its step's metal, the award's icon on it; diamond shimmers. */
+.emb { --es: 40px; position: relative; flex: none; display: inline-grid; place-items: center; width: var(--es); height: calc(var(--es) * 1.1); color: var(--e3); }
+.emb-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
+.emb .ico { position: relative; top: 1%; stroke-width: 2.4; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.45)); }
+.emb.t1 { --e3: #2e1606; }
+.emb.t2 { --e3: #1c242c; }
+.emb.t3 { --e3: #3a2400; }
+.emb.t3 .emb-art { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 5px rgba(255, 200, 60, 0.45)); }
+.emb.t4 { --e3: #062236; }
+.emb.t4 .emb-art { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 7px rgba(95, 210, 255, 0.7)); }
+.emb.t4::after { content: ""; position: absolute; inset: 12% 18% 20%; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.85) 50%, transparent 60%) 0 0 / 300% 100%; animation: embShine 2.6s ease-in-out infinite; pointer-events: none; }
+@keyframes embShine { 0% { background-position: 100% 0; } 60%, 100% { background-position: 0 0; } }
+.emb.off { --e3: #8a909a; }
+.emb.off .emb-art { filter: grayscale(1) brightness(0.8); }
 .emb.pop { animation: embPop 0.7s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
 @keyframes embPop { 0% { transform: scale(0.2) rotate(-25deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
 /* The Awards sheet. */
