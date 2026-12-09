@@ -22,3 +22,5 @@
 /* F18: the booster's chip, above the rounds' chip. */
 .boost-chip { bottom: 172px; }
 @media (orientation: portrait) { .boost-chip { bottom: 244px; } }
+.dry-chip { bottom: 216px; }
+@media (orientation: portrait) { .dry-chip { bottom: 288px; } }

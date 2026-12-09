@@ -815,12 +815,22 @@ export class GunsModule implements RuleModule {
       for (const pi of this.nearR(this.pickupGrid, c.x, c.z, 1.1)) {
         const p = this.pickups[pi];
         if (p.taken || Math.abs(p.h - c.h) > 1.5) continue;
-        if (p.kind === "gun" && this.gun[c.index][slotFor(p.gun)] >= 0) continue;
+        // F16 (9 Dec 2026, the owner: "If my ammo in my gun is finished how do I get new ammo? … seamlessly easy for
+        // players to switch guns"): holding an empty gun (nothing in the magazine or spare), walking over a gun with
+        // rounds in it swaps it straight in (the empty one drops); otherwise a gun is taken by walking only into an
+        // empty slot.
+        if (p.kind === "gun" && this.gun[c.index][slotFor(p.gun)] >= 0 && !(this.dry(c.index) && (this.run || slotFor(p.gun) === this.slot[c.index]) && (p.mag !== 0 || p.res !== 0))) continue;
         if (Math.hypot(p.x - c.x, p.z - c.z) > 1.1) continue;
         if (p.kind === "plate" && this.armour[c.index] >= GUNS.armour.max) continue;
         this.take(m, c, p);
       }
     }
+  }
+
+  /** F16: the gun in c's hands has nothing left (magazine and spare). */
+  dry(i: number): boolean {
+    const s = this.slot[i];
+    return this.gun[i][s] >= 0 && this.mag[i][s] <= 0 && this.res[i][s] <= 0;
   }
 
   /** The indices in the buckets within r of (x, z) (usually one: a walk-over pickup is a step away). */

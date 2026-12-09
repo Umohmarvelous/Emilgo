@@ -427,6 +427,11 @@ export class FfaMode implements GameMode {
     (this.boostChip.lastChild as HTMLElement).className = "run-bar";
     (this.boostChip.lastChild as HTMLElement).append(this.boostBar);
     h.ui.append(this.boostChip);
+    this.dryChip.className = "run-rounds dry-chip";
+    this.dryChip.hidden = true;
+    this.dryChip.style.setProperty("--rc", "#ff4a3a");
+    this.dryChip.append(this.dryName);
+    h.ui.append(this.dryChip);
     this.water = new WaterFx(h.crowd, h.sound);
     h.scene.add(this.water.group);
     this.power.onShock = (who, kind) => {
@@ -1596,6 +1601,7 @@ export class FfaMode implements GameMode {
     this.safe("growth", () => this.growth.update(dt, m, cam, me.index, h.rig.firstPerson));
     this.safe("power", () => this.power.update(dt, m, cam, me.index, h.rig.firstPerson));
     this.safe("boost", () => this.boostFrame(m, me));
+    this.safe("dry", () => this.dryFrame(m, me));
     this.safe("water", () => this.water.update(dt, m, cam, me.index));
     this.safe("prints", () => this.printFrame(m, me));
     const runPin = this.safe("run", () => this.runView?.update(dt, m, h.camera, this.marks).pin) ?? null;
@@ -1694,6 +1700,28 @@ export class FfaMode implements GameMode {
       h.draw(this.dimLook);
     } else h.draw(base);
   }
+
+  /**
+   * F16: your gun empty (magazine and spare): a chip says so and how far the nearest ammo or loaded gun is, and the
+   * map marks it. Walking over that gun swaps it in (guns.ts pre); over ammo, it refills.
+   */
+  private dryFrame(m: Match, me: Contestant): void {
+    const g = m.module<GunsModule>("guns");
+    const dry = !!g && me.status === "alive" && m.phase === "play" && g.dry(me.index);
+    this.dryChip.hidden = !dry;
+    if (!dry) return;
+    let best: { x: number; z: number; d: number; gun: boolean } | null = null;
+    for (const p of g!.pickups) {
+      if (p.taken || (p.kind !== "ammo" && p.kind !== "gun") || (p.kind === "gun" && p.mag === 0 && p.res === 0)) continue;
+      const d = Math.hypot(p.x - me.x, p.z - me.z);
+      if (!best || d < best.d) best = { x: p.x, z: p.z, d, gun: p.kind === "gun" };
+    }
+    const txt = best ? `${t("Out of ammo")} · ${t(best.gun ? "gun" : "ammo")} ${Math.round(best.d)} m` : t("Out of ammo: find a gun or ammo");
+    if (this.dryName.textContent !== txt) this.dryName.textContent = txt;
+    if (best) this.marks.push({ x: best.x, z: best.z, kind: "loot" });
+  }
+  private readonly dryChip = document.createElement("div");
+  private readonly dryName = document.createElement("b");
 
   /** F18: the booster's chip (Strength 25 s, Speed 20 s). */
   private boostFrame(m: Match, me: Contestant): void {
@@ -2381,6 +2409,7 @@ export class FfaMode implements GameMode {
   dispose(): void {
     const h = this.host;
     this.boostChip.remove();
+    this.dryChip.remove();
     this.hideIntro();
     h.rig.arm = 1;
     h.setTimeScale?.(1);
