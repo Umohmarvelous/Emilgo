@@ -91,6 +91,8 @@ button:disabled{opacity:.5;cursor:default}
     <label for="email">Email</label><input id="email" type="email" autocomplete="email">
     <label for="pass">Password (8 or more characters)</label><input id="pass" type="password" autocomplete="current-password">
     <div class="row" style="margin-top:12px"><button class="go" id="signin">Sign in</button><button id="signup">Create an account</button></div>
+    <p class="dim" style="margin:14px 0 6px">Or with an account you already have:</p>
+    <div class="row"><button id="withGoogle">Continue with Google</button><button id="withApple">Continue with Apple</button></div>
   </section>
 
   <section id="app" class="hide">
@@ -166,6 +168,25 @@ button:disabled{opacity:.5;cursor:default}
   function fresh() {
     if (!S || S.expires_at - 60 > Date.now() / 1000) return Promise.resolve();
     return api("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: S.refresh_token }, anon: true }).then(keep, function () { keep(null); });
+  }
+
+  // F24 (9 Dec 2026): sign in with another account (the Supabase project's own OAuth: the provider must be switched
+  // on in its dashboard). Back here, the session arrives in the address's #fragment.
+  function oauth(provider) {
+    var back = location.origin + location.pathname;
+    location.href = C.sb.url + "/auth/v1/authorize?provider=" + provider + "&redirect_to=" + encodeURIComponent(back);
+  }
+  function fromHash() {
+    if (!location.hash || location.hash.indexOf("access_token=") < 0) {
+      var err = new URLSearchParams(location.hash.slice(1)).get("error_description");
+      if (err) say(err.indexOf("provider is not enabled") >= 0 ? "That sign-in isn't switched on yet. Use your email for now." : err, "err");
+      return;
+    }
+    var h = new URLSearchParams(location.hash.slice(1));
+    var email = "";
+    try { email = JSON.parse(atob(h.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || ""; } catch (e) {}
+    keep({ access_token: h.get("access_token"), refresh_token: h.get("refresh_token"), expires_in: Number(h.get("expires_in")) || 3600, user: { email: email } });
+    history.replaceState(null, "", location.pathname + location.search);
   }
 
   function signIn(up) {
@@ -311,6 +332,9 @@ button:disabled{opacity:.5;cursor:default}
   if (!C.on) return show("closed", true);
   if (!C.sb) return show("nostack", true);
   try { S = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { S = null; }
+  fromHash();
+  $("withGoogle").onclick = function () { oauth("google"); };
+  $("withApple").onclick = function () { oauth("apple"); };
   $("signin").onclick = function () { signIn(false); };
   $("signup").onclick = function () { signIn(true); };
   $("signout").onclick = function () { keep(null); start(); };
