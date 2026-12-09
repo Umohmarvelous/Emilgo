@@ -66,8 +66,8 @@ export const SPIDERS = {
     spider: { hp: 45, speed: [3.4, 5.6], y: 0.3, r: 0.42, bite: 4 },
     runner: { hp: 25, speed: [6.2, 7.6], y: 0.18, r: 0.32, bite: 3 },
     brood: { hp: 120, speed: [2.2, 3.0], y: 0.45, r: 0.7, bite: 7 },
-    // F7/F26 (9 Dec 2026): bigger (the view draws them ×MANN_SCALE), and slower than a running operator.
-    mann: { hp: 70, speed: [3.0, 4.2], y: 1.2, r: 0.7, bite: 5 },
+    // F26 (9 Dec 2026): slower than a running operator. (F7's bigger body undone at the owner's word: their old size.)
+    mann: { hp: 70, speed: [3.0, 4.2], y: 1.05, r: 0.6, bite: 5 },
   } as const,
   bite: { r: 1.35, every: 1.3, anyEvery: 0.8 },
   /** Unhurt this long: it lays another beside it. */
@@ -174,8 +174,10 @@ const MANN_TOP = 5.2;
 /**
  * F3 (9 Dec 2026, the owner: "Mannequin are not supposed to just stand when they get too close … I want them to jump
  * on me just like in voodoo"): within `r` m (and beyond `min`) a run mannequin leaps at you: `s` s through the air,
- * landing `land` m from you, then clings (short legs of `cling` s that keep it on you), again `every` s after. Each one
- * on you (within `on` m) slows you ×`slow` (to `floor` at most): a pile of them leaves little room to run.
+ * landing `land` m from you, then clings (short legs of `cling` s that keep it on you; a running operator slowly pulls
+ * away), again `every` s after. 9 Dec 2026 (the owner: "do not slow my operator down … only when they gather me and
+ * are too many"): only past `many` on you (within `on` m) does it slow you, ×`slow` for each one more, never below
+ * `floor`: you can always still run.
  */
 /**
  * F4 (9 Dec 2026, the owner: the Strength Booster "will forcefully push every mannequin close to the operator far
@@ -185,7 +187,7 @@ const MANN_TOP = 5.2;
  */
 export const SURGE = { at: 1.05, r: 16, kill: 5, throw: 26, s: 0.75, arc: 2.6, still: 2.2 } as const;
 
-export const LEAP = { r: 4.2, min: 1.3, s: 0.42, land: 0.45, every: 2.4, cling: 0.22, on: 1.25, slow: 0.82, floor: 0.4, arc: 1.1 } as const;
+export const LEAP = { r: 4.2, min: 1.3, s: 0.42, land: 0.45, every: 2.4, cling: 0.22, on: 1.25, many: 4, slow: 0.94, floor: 0.75, arc: 1.1 } as const;
 
 export const SWARM = { first: 12, every: 26, rest: 5, base: 3, per: 2, top: 16, most: 44, perTarget: 18, frenzy: 8, spread: 14 } as const;
 
@@ -570,7 +572,7 @@ export class SpidersModule implements RuleModule {
       spiderAt(s, t, _p);
       if (Math.hypot(c.x - _p.x, c.z - _p.z) <= LEAP.on) on[s.tg]++;
     }
-    for (let i = 0; i < on.length; i++) if (on[i] > 0) m.slow(m.contestants[i], Math.max(LEAP.floor, Math.pow(LEAP.slow, on[i])));
+    for (let i = 0; i < on.length; i++) if (on[i] > LEAP.many) m.slow(m.contestants[i], Math.max(LEAP.floor, Math.pow(LEAP.slow, on[i] - LEAP.many)));
   }
   private readonly onCount: number[] = [];
 
@@ -616,7 +618,7 @@ export class SpidersModule implements RuleModule {
       // F3: on you: straight to its place round you, at your pace if it has to.
       const [x, z] = this.ringSpot(s, c, _p.x, _p.z, LEAP.cling);
       const span = Math.hypot(x - _p.x, z - _p.z);
-      const most = Math.max(s.speed, Math.hypot(c.vx, c.vz) * 1.05) * LEAP.cling;
+      const most = Math.max(s.speed, Math.hypot(c.vx, c.vz) * 0.9) * LEAP.cling;
       const k = span > most ? most / span : 1;
       s.px = s.x0;
       s.pz = s.z0;

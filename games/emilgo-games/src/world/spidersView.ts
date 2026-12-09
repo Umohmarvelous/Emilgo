@@ -67,8 +67,8 @@ const WIDTH: Record<SpiderKind, number> = { spider: 1.4, runner: 1.1, brood: 2.2
  * MANN_SEE m; killed, one lies MANN_LIE s and sinks away over MANN_SINK s.
  */
 const MANN_POOL = 18;
-/** F7 (9 Dec 2026, the owner: "Mannequin attacking me are small, add a little more"): drawn this much bigger. */
-const MANN_SCALE = 1.15;
+/** Their size (F7 made them 1.15×; the owner, 9 Dec: "restore their old size"). */
+const MANN_SCALE = 1;
 const MANN_SEE = 75;
 const MANN_LIE = 2.6;
 const MANN_SINK = 1.1;
