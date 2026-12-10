@@ -182,10 +182,8 @@ export interface AnimState {
   curlBias: number;
   /** Standing still, both legs alike (no weight on one leg): 10 Dec 2026, the female warrior's lap even. */
   even: boolean;
-  /** The relaxed stance's arms further out (radians; a body with wide hips or a kilt) and its wrists' lift (radians,
-   * a scanned hand that rests bent at the wrist straightened). */
+  /** The relaxed stance's arms further out (radians; a body with wide hips or a kilt). */
   relaxOut: number;
-  relaxWrist: number;
   /** Seconds of talking left (the mouth moves). */
   talk: number;
   /** Fixed expression (dev sheets): lids 0 open … 1 shut, jaw open (radians), where the eyes look. */
@@ -287,7 +285,6 @@ export function newAnimState(seed: number): AnimState {
     curlBias: 0,
     even: false,
     relaxOut: 0,
-    relaxWrist: 0,
     talk: 0,
     face: null,
     sit: 0,
@@ -566,7 +563,7 @@ export function computePose(a: AnimState, out: Pose): void {
   // ── Lobby pose over idle ──
   if (a.pose && a.amp < 0.3 && (!mocap || clipWeight(a) < 0.999)) {
     _base.clear();
-    posePose(a.pose, t, a.seed, _base, a.relaxOut, a.relaxWrist);
+    posePose(a.pose, t, a.seed, _base, a.relaxOut);
     const w = (1 - a.amp / 0.3) * (mocap ? 1 - clipWeight(a) : 1);
     out.blendUpper(_base, w);
     // Poses with a cocked hip move the legs too.
@@ -1139,20 +1136,15 @@ const HIT_M = mirror(HIT);
 function curl(out: Pose, L: "L" | "R", k: number, bias = 0): void {
   const s = L === "L" ? -1 : 1;
   const base = Math.max(-0.1, 0.25 + k * 1.15 - bias);
-  // (10 Dec 2026, the owner: "the fingers ... are not how a realistic human fingers look like": a hand at rest bends
-  // most at the middle knuckle, less at the base and the tip, and each finger a little more than the one before it,
-  // the index straightest; closing to a fist, the base knuckles catch up.)
-  const m1 = 0.55 + 0.35 * Math.min(1, k);
-  const m3 = 0.5 + 0.1 * Math.min(1, k);
   for (const [n, f] of [
-    ["index", 0.8 + k * 0.2],
-    ["middle", 0.95 + k * 0.05],
-    ["ring", 1.08],
-    ["pinky", 1.2 - k * 0.1],
+    ["index", 0.92 + k * 0.08],
+    ["middle", 1],
+    ["ring", 1.05],
+    ["pinky", 1.1],
   ] as const) {
-    out.set(`${n}1${L}` as BoneName, 0, 0, s * base * f * m1);
-    out.set(`${n}2${L}` as BoneName, 0, 0, s * base * f * 1.05);
-    out.set(`${n}3${L}` as BoneName, 0, 0, s * base * f * m3);
+    out.set(`${n}1${L}` as BoneName, 0, 0, s * base * f * 0.85);
+    out.set(`${n}2${L}` as BoneName, 0, 0, s * base * f * 0.9);
+    out.set(`${n}3${L}` as BoneName, 0, 0, s * base * f * 0.6);
   }
   out.set(`thumb1${L}` as BoneName, (-0.2 - k * 0.3) * (1 - bias), 0, s * 0.2 * k);
   out.set(`thumb2${L}` as BoneName, (-0.1 - k * 0.4) * (1 - bias * 0.5), 0, s * 0.3 * k);
@@ -1186,22 +1178,20 @@ function evenLegs(out: Pose, w: number): void {
 const RELAX_IN = 0.1;
 const RELAX_CLAV = -0.08;
 /** Lobby stances. */
-function posePose(id: PoseId, t: number, seed: number, out: Pose, out0 = 0, wrist = 0): void {
+function posePose(id: PoseId, t: number, seed: number, out: Pose, out0 = 0): void {
   const b = Math.sin(t * 2 + seed) * 0.02;
   switch (id) {
     case "relaxed":
       // (10 Dec 2026, the owner: "the idle pose is taking my operator's shoulders up": the arms hang at the sides, in
       // from the skeleton's A-pose rest, the shoulders let down a touch)
       // (10 Dec 2026, the owner: "fix the hands tucked into the body": the arms out from the hips, a hand's width
-      // clear, the elbows soft, the wrists straight in line with the forearm, palms to the thighs)
+      // clear, the elbows soft; the hands and fingers as they were rigged before 10 Dec, the owner's pick)
       out.set("upperArmL", -0.04, 0, RELAX_IN + out0);
       out.set("upperArmR", -0.04, 0, -RELAX_IN - out0);
       out.set("clavL", 0, 0, RELAX_CLAV);
       out.set("clavR", 0, 0, -RELAX_CLAV);
       out.set("foreArmL", -0.14);
       out.set("foreArmR", -0.14);
-      out.set("handL", wrist, 0, 0.06 * (1 - wrist / 0.32));
-      out.set("handR", wrist, 0, -0.06 * (1 - wrist / 0.32));
       out.set("head", 0.02 + b, Math.sin(t * 0.3) * 0.25);
       out.curlL = out.curlR = 0.3;
       return;

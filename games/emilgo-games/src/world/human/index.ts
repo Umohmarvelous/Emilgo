@@ -587,13 +587,10 @@ export class Human {
         this.ctl = this.native.ctl;
         this.anim.mocap = true;
         setClipSet(this.anim, null);
-        // (10 Dec 2026, the owner: "fix the fingers … in idle pose they tend to fold": the game's skeleton under him
-        // rests with the scanned hands' knuckles already bent ~36°, and the game's curl went on top: a claw. The
-        // curl starts from that rest instead; her old skeleton's hands rest open.)
-        this.anim.curlBias = this.look.body === "f" ? 0 : 0.4;
+        // (10 Dec 2026, the owner: the hands, wrists and fingers as they were before the new female model)
+        this.anim.curlBias = 0;
         this.anim.even = this.look.body === "f";
         this.anim.relaxOut = this.look.body === "f" ? 0.14 : 0.06;
-        this.anim.relaxWrist = 0.32;
         if (this.shadow) this.castShadows(true);
         this.armourLv = 0;
         if (this.armour) this.armour.visible = false;
@@ -625,10 +622,9 @@ export class Human {
       } else if (this.baseMat) this.mesh.material = this.baseMat;
       this.anim.mocap = wantOp || !!this.zkind;
       setClipSet(this.anim, null);
-      this.anim.curlBias = wantOp ? (this.look.body === "f" ? 0 : 0.4) : this.scanned ? 0.35 : 0;
+      this.anim.curlBias = wantOp ? 0 : this.scanned ? 0.35 : 0;
       this.anim.even = wantOp && this.look.body === "f";
       this.anim.relaxOut = wantOp ? (this.look.body === "f" ? 0.14 : 0.06) : 0;
-      this.anim.relaxWrist = wantOp ? 0.32 : 0;
       if (this.shadow) this.castShadows(true);
       // v6 max (3.8): armour and the suit's effects belong to the operator's body: on (or off) with it.
       this.armourLv = wantOp ? this.growthLv : 0;
