@@ -180,6 +180,12 @@ export interface AnimState {
   narrow: boolean;
   /** Curl already in the hand's rest shape (scanned hands hang relaxed): taken off every curl. */
   curlBias: number;
+  /** Standing still, both legs alike (no weight on one leg): 10 Dec 2026, the female warrior's lap even. */
+  even: boolean;
+  /** The relaxed stance's arms further out (radians; a body with wide hips or a kilt) and its wrists' lift (radians,
+   * a scanned hand that rests bent at the wrist straightened). */
+  relaxOut: number;
+  relaxWrist: number;
   /** Seconds of talking left (the mouth moves). */
   talk: number;
   /** Fixed expression (dev sheets): lids 0 open … 1 shut, jaw open (radians), where the eyes look. */
@@ -279,6 +285,9 @@ export function newAnimState(seed: number): AnimState {
     lookPitch: 0,
     narrow: false,
     curlBias: 0,
+    even: false,
+    relaxOut: 0,
+    relaxWrist: 0,
     talk: 0,
     face: null,
     sit: 0,
@@ -352,6 +361,13 @@ export function computePose(a: AnimState, out: Pose): void {
   // v4 rework: operators and zombies stand on the mocap clips; everyone else (and a prone crawl) on the gait curves.
   // (v6 max: swimming is posed here, not from the clips.)
   const mocap = a.mocap && a.swim < 0.5 && mocapPose(a, out);
+  // (10 Dec 2026, the owner: "fix the female warrior's lap, it looks big at one end, it should be even": the idle
+  // clip stands her with one foot back and the hips turned, one thigh pushed out at the camera. Standing still she
+  // stands square instead: each leg the average of the two, mirrored, the hips facing ahead.)
+  if (mocap && a.even) {
+    const w = (1 - Math.min(1, a.mSpeed / 0.6)) * (1 - crouch) * (a.mAir ? 0 : 1);
+    if (w > 0.01) evenLegs(out, w);
+  }
   if (!mocap) {
   // ── Legs and body: locomotion with stance ──
   const amp = a.amp * (1 - a.air);
@@ -392,10 +408,20 @@ export function computePose(a: AnimState, out: Pose): void {
   // out, the weight on the right leg (the left knee eased), chest up, arms
   // hanging a little away from the body.
   const still = (1 - Math.min(1, a.amp * 2.5)) * (1 - crouch) * (1 - a.air) * (1 - a.slide);
-  kneeL += still * 0.13;
-  thighL -= still * 0.07;
-  footL -= still * 0.06;
-  thighR += still * 0.02;
+  if (a.even) {
+    // (the weight on both legs: knees soft alike, so the hips and thighs sit level)
+    kneeL += still * 0.05;
+    kneeR += still * 0.05;
+    thighL -= still * 0.025;
+    thighR -= still * 0.025;
+    footL -= still * 0.025;
+    footR -= still * 0.025;
+  } else {
+    kneeL += still * 0.13;
+    thighL -= still * 0.07;
+    footL -= still * 0.06;
+    thighR += still * 0.02;
+  }
 
   // Crouch: drop the hips and fold the legs so the feet stay put (deep, like COD's).
   const legLen = 0.84;
@@ -415,8 +441,8 @@ export function computePose(a: AnimState, out: Pose): void {
   kneeL += a.air * 1.0;
   kneeR += a.air * 0.6;
 
-  const spread = 0.02 + 0.06 * still + 0.05 * crouch * (1 - prone);
-  const turnOut = 0.14 * still + 0.12 * crouch * (1 - prone);
+  const spread = 0.02 + (a.even ? 0.035 : 0.06) * still + 0.05 * crouch * (1 - prone);
+  const turnOut = (a.even ? 0.06 : 0.14) * still + 0.12 * crouch * (1 - prone);
   out.set("thighL", thighL, turnOut, spread);
   out.set("thighR", thighR, -turnOut, -spread);
   out.set("shinL", kneeL);
@@ -540,7 +566,7 @@ export function computePose(a: AnimState, out: Pose): void {
   // ── Lobby pose over idle ──
   if (a.pose && a.amp < 0.3 && (!mocap || clipWeight(a) < 0.999)) {
     _base.clear();
-    posePose(a.pose, t, a.seed, _base);
+    posePose(a.pose, t, a.seed, _base, a.relaxOut, a.relaxWrist);
     const w = (1 - a.amp / 0.3) * (mocap ? 1 - clipWeight(a) : 1);
     out.blendUpper(_base, w);
     // Poses with a cocked hip move the legs too.
@@ -1113,36 +1139,69 @@ const HIT_M = mirror(HIT);
 function curl(out: Pose, L: "L" | "R", k: number, bias = 0): void {
   const s = L === "L" ? -1 : 1;
   const base = Math.max(-0.1, 0.25 + k * 1.15 - bias);
+  // (10 Dec 2026, the owner: "the fingers ... are not how a realistic human fingers look like": a hand at rest bends
+  // most at the middle knuckle, less at the base and the tip, and each finger a little more than the one before it,
+  // the index straightest; closing to a fist, the base knuckles catch up.)
+  const m1 = 0.55 + 0.35 * Math.min(1, k);
+  const m3 = 0.5 + 0.1 * Math.min(1, k);
   for (const [n, f] of [
-    ["index", 0.92 + k * 0.08],
-    ["middle", 1],
-    ["ring", 1.05],
-    ["pinky", 1.1],
+    ["index", 0.8 + k * 0.2],
+    ["middle", 0.95 + k * 0.05],
+    ["ring", 1.08],
+    ["pinky", 1.2 - k * 0.1],
   ] as const) {
-    out.set(`${n}1${L}` as BoneName, 0, 0, s * base * f * 0.85);
-    out.set(`${n}2${L}` as BoneName, 0, 0, s * base * f * 0.9);
-    out.set(`${n}3${L}` as BoneName, 0, 0, s * base * f * 0.6);
+    out.set(`${n}1${L}` as BoneName, 0, 0, s * base * f * m1);
+    out.set(`${n}2${L}` as BoneName, 0, 0, s * base * f * 1.05);
+    out.set(`${n}3${L}` as BoneName, 0, 0, s * base * f * m3);
   }
   out.set(`thumb1${L}` as BoneName, (-0.2 - k * 0.3) * (1 - bias), 0, s * 0.2 * k);
   out.set(`thumb2${L}` as BoneName, (-0.1 - k * 0.4) * (1 - bias * 0.5), 0, s * 0.3 * k);
 }
 
+/** Both legs alike (left the mirror of right), the hips square: by w. */
+function evenLegs(out: Pose, w: number): void {
+  for (const n of ["thigh", "shin", "foot", "toe"] as const) {
+    const L = BONE_INDEX[`${n}L` as BoneName] * 3;
+    const R = BONE_INDEX[`${n}R` as BoneName] * 3;
+    const r = out.rot;
+    // (the knees soft, not sat into a squat or bowed out: the clip's bends halved, the shins only bending)
+    const soft = n === "toe" ? 1 : 0.5;
+    const x = ((r[L] + r[R]) / 2) * soft;
+    const y = n === "shin" ? 0 : ((r[L + 1] - r[R + 1]) / 2) * (n === "thigh" ? 0.5 : 1);
+    const z = n === "shin" ? 0 : ((r[L + 2] - r[R + 2]) / 2) * (n === "thigh" ? 0.6 : 1);
+    r[L] += (x - r[L]) * w;
+    r[L + 1] += (y - r[L + 1]) * w;
+    r[L + 2] += (z - r[L + 2]) * w;
+    r[R] += (x - r[R]) * w;
+    r[R + 1] += (-y - r[R + 1]) * w;
+    r[R + 2] += (-z - r[R + 2]) * w;
+  }
+  const H = BONE_INDEX.hips * 3;
+  out.rot[H + 1] *= 1 - w;
+  out.rot[H + 2] *= 1 - w;
+  out.hipsX *= 1 - w;
+}
+
 /** The relaxed stance: the upper arms' turn in toward the body, and the shoulders' drop (radians, about z). */
-const RELAX_IN = -0.09;
+const RELAX_IN = 0.1;
 const RELAX_CLAV = -0.08;
 /** Lobby stances. */
-function posePose(id: PoseId, t: number, seed: number, out: Pose): void {
+function posePose(id: PoseId, t: number, seed: number, out: Pose, out0 = 0, wrist = 0): void {
   const b = Math.sin(t * 2 + seed) * 0.02;
   switch (id) {
     case "relaxed":
       // (10 Dec 2026, the owner: "the idle pose is taking my operator's shoulders up": the arms hang at the sides, in
       // from the skeleton's A-pose rest, the shoulders let down a touch)
-      out.set("upperArmL", -0.06, 0, RELAX_IN);
-      out.set("upperArmR", -0.06, 0, -RELAX_IN);
+      // (10 Dec 2026, the owner: "fix the hands tucked into the body": the arms out from the hips, a hand's width
+      // clear, the elbows soft, the wrists straight in line with the forearm, palms to the thighs)
+      out.set("upperArmL", -0.04, 0, RELAX_IN + out0);
+      out.set("upperArmR", -0.04, 0, -RELAX_IN - out0);
       out.set("clavL", 0, 0, RELAX_CLAV);
       out.set("clavR", 0, 0, -RELAX_CLAV);
-      out.set("foreArmL", -0.2);
-      out.set("foreArmR", -0.2);
+      out.set("foreArmL", -0.14);
+      out.set("foreArmR", -0.14);
+      out.set("handL", wrist, 0, 0.06 * (1 - wrist / 0.32));
+      out.set("handR", wrist, 0, -0.06 * (1 - wrist / 0.32));
       out.set("head", 0.02 + b, Math.sin(t * 0.3) * 0.25);
       out.curlL = out.curlR = 0.3;
       return;

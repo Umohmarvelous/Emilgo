@@ -186,7 +186,8 @@ export const WARRIOR_SPEC: NativeSpec = {
   feet: mx(["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End"]),
   ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
   clips: { Idle: "Idle", Walking: "Walking", Running: "Running", Run_03: "Run_03", Dead: "Dead", Arise: "Arise" },
-  eyes: { l: [0.0275, 1.5838, 0.0985], r: [-0.0279, 1.5838, 0.0985], radius: 0.0136 },
+  // (his own painted eyes, found on his face: the scan's face sits a little off centre)
+  eyes: { l: [0.021, 1.5748, 0.0985], r: [-0.0335, 1.5772, 0.0962], radius: 0.011, lidsOnly: true, lidWide: 1.25, upper: 0.5, lower: 0.6 },
 };
 /** 9 Dec 2026: the female warrior (op/female_warrior.glb): Mixamo names, two fingers a hand (middle, thumb), her one
  *  clip "Running" for the run and the sprint; the rest of her poses are the game's (retargeted). */

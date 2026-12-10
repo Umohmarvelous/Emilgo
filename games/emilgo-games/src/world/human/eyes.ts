@@ -33,6 +33,14 @@ export interface EyeSpec {
   /** the lids' open position (radians above the eye's equator for the upper lid's edge; below for the lower) */
   upper?: number;
   lower?: number;
+  /**
+   * Lids only, no eyeball (10 Dec 2026, the owner: "the male warrioir's eyes you added is in the wrong position, it
+   * already has an eye you need to make it blink not add new eyes"): his own painted eyes stay; a lid of his skin
+   * sweeps down over each one to blink, and is out of sight while the eye is open.
+   */
+  lidsOnly?: boolean;
+  /** the lid's width (×, across the eye) for a painted eye wider than it is tall */
+  lidWide?: number;
 }
 
 let eyeTex: CanvasTexture | null = null;
@@ -156,13 +164,17 @@ export class OpEyes {
       const splay = (spec.splay ?? 0.08) * (side === "l" ? 1 : -1);
       const look = new Group();
       look.rotation.set(spec.pitch ?? 0.05, splay, 0);
-      const ballM = new Mesh(ball, eyeMat);
-      look.add(ballM);
       const up = new Mesh(upperGeo, this.lidMat);
-      const lo = new Mesh(lowerGeo, this.lidMat);
-      eye.add(look, up, lo);
+      if (spec.lidsOnly) {
+        up.scale.set(spec.lidWide ?? 1, 1, 1);
+        eye.add(up);
+      } else {
+        look.add(new Mesh(ball, eyeMat));
+        const lo = new Mesh(lowerGeo, this.lidMat);
+        eye.add(look, up, lo);
+        this.lowers.push(lo);
+      }
       this.uppers.push(up);
-      this.lowers.push(lo);
       this.group.add(eye);
     }
     for (const o of [this.group]) o.traverse((m) => ((m as Mesh).frustumCulled = false));
@@ -178,7 +190,11 @@ export class OpEyes {
     const upEdge = upOpen + (-(loOpen - 0.15) - 0.04 - upOpen) * this.shut;
     // (the dome's edge is 0.25 rad below its equator as built: turn it so the edge sits at upEdge)
     const upRot = -(upEdge + 0.25);
-    for (const u of this.uppers) u.rotation.x = upRot;
+    for (const u of this.uppers) {
+      u.rotation.x = upRot;
+      // (lids only: there while it closes, gone once the eye is open again)
+      if (this.spec.lidsOnly) u.visible = this.shut > 0.02;
+    }
     const loEdge = loOpen - 0.15 * this.shut;
     // (its edge built 0.25 rad above the equator: turned down to sit loEdge below it)
     for (const l of this.lowers) l.rotation.x = 0.25 + loEdge;

@@ -128,6 +128,8 @@ export const warriorStyle = { value: 3 };
 /** Dev: 1 paints where the shader finds his skin red (dev/humans.html&skinmask=1). */
 export const skinMaskDebug = { value: 0 };
 
+/** How much fuller the female warrior is drawn than her file (metres out along the skin's normals). */
+const FEMALE_INFLATE = 0.0075;
 function warriorNativeMaterial(srcMat: Material, tier: Tier, paintAs: boolean | "female" = true): { mat: Material; skinColor: Color } & PaintCtl {
   const paint = paintAs !== false;
   // (10 Dec 2026, the owner: "re-colour the female clothes and her body so that every custom effect will work on her
@@ -173,9 +175,17 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier, paintAs: boolean | 
     sh.uniforms.uSkinOn = skinOn;
     sh.uniforms.uSkinDbg = skinMaskDebug;
     sh.uniforms.uFem = fem;
+    sh.uniforms.uInflate = { value: paintAs === "female" ? FEMALE_INFLATE : 0 };
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float _skin; attribute float _mauve; varying float vSkin; varying float vMauve;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = _skin; vMauve = _mauve;");
+      .replace("#include <common>", "#include <common>\nuniform float uInflate;")
+      // (10 Dec 2026, the owner: "the female warrior entire body is thin … make her a little thick": her body pushed
+      // out along its normals a few millimetres in the file's own space (metres, standing in a T): the torso, arms and
+      // legs; the head, hands and feet left as they are)
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvSkin = _skin; vMauve = _mauve;\nif (uInflate > 0.0) transformed += normalize(normal) * uInflate * smoothstep(1.50, 1.40, position.y) * smoothstep(0.05, 0.16, position.y) * smoothstep(0.66, 0.58, abs(position.x));",
+      );
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
@@ -291,7 +301,7 @@ if (uMann > 0.5) {
       // (E1: the paint's lines are carved in his normal map too: flat on his skin)
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, 0.9 * max(gSkin, gMark)));");
   };
-  mat.customProgramCacheKey = () => `warriorNative4:${tier === 0 ? "L" : "S"}`;
+  mat.customProgramCacheKey = () => `warriorNative5:${tier === 0 ? "L" : "S"}:${paintAs === "female" ? "f" : "m"}`;
   return { mat, skinColor: skinCol.value, way, mann, hair, spear, tone };
 }
 
