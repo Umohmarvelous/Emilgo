@@ -52,6 +52,8 @@ const _v2 = new Vector3();
 const _v3 = new Vector3();
 const _m = new Matrix4();
 const _m2 = new Matrix4();
+/** In a lobby stance: seconds standing calm before his own Idle plays once through. */
+const CALM = 9;
 
 /** The game's pose this frame, in its mesh's space: each bone's turn from rest, and where the hips are. */
 export interface GamePose {
@@ -309,6 +311,8 @@ export class WarriorNativeRig {
   private readonly locoW: Record<Loco, number> = { Idle: 1, Walking: 0, Running: 0, Run_03: 0 };
   /** How much of each region the game's pose has (0 his clips … 1 the game's), eased. */
   private readonly gameW = [0, 0, 0];
+  /** The lobby's calm-then-Idle clock (s). */
+  private calmT = 0;
   private readonly bindMatrix: Matrix4;
 
   constructor(tmpl: NativeOpTemplate, mesh: SkinnedMesh, tier: Tier) {
@@ -554,7 +558,18 @@ export class WarriorNativeRig {
     // female warrior has only her run)
     let own = 0;
     for (const n of LOCO) if (this.actions.has(n)) own += t[n];
-    const noWalk = 1 - Math.min(1, own);
+    let noWalk = 1 - Math.min(1, own);
+    // (10 Dec 2026, the owner: "give the male warrior an idle pose for the lobby … he can stand normal for a while and
+    // then do those other pose like the alert pose": standing in a lobby stance (a.pose), CALM s in the game's calm
+    // stance, then his own Idle (its looking round) once through, and so on)
+    if (a.pose && !moving && this.actions.has("Idle")) {
+      const idleLen = Math.max(3, this.clips.Idle?.duration ?? 6);
+      this.calmT = (this.calmT + dt) % (CALM + idleLen);
+      const calm = this.calmT < CALM;
+      if (calm) noWalk = 1;
+      // (his Idle from its start each time it comes round)
+      if (!calm && this.calmT - dt < CALM) this.actions.get("Idle")!.time = 0;
+    } else this.calmT = 0;
     const whole = arising ? 0 : Math.max(a.clip || a.emote || a.action ? 1 : 0, a.sit, a.slide, a.swim, Math.max(0, a.stance - 1), noWalk);
     // (Shooter-style: the crouch is the game's knees taken 70% of the way and the back kept nearly upright, the
     // jump the game's tucked legs under his own arms and torso, not its arms flung wide.)

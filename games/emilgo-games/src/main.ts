@@ -7,9 +7,6 @@
 import "./ui/styles.css";
 
 import { loadFonts } from "./ui/fonts";
-import dropPic from "./ui/howto/basics-items.webp?url";
-import findPic from "./ui/howto/treasure-hunt.webp?url";
-import uploadPic from "./ui/howto/basics-zone.webp?url";
 
 import { Game } from "./game/session";
 import { installMultiTouchClicks } from "./input/multitouch";
@@ -36,7 +33,6 @@ const WELCOME_MIN_MS = 4200;
  * picture lit in turn), or taps on once the game is ready.
  */
 const FIRST_MIN_MS = 5000;
-const STEP_MS = 1300;
 const WELCOMED = "eg.welcomed";
 const bootStarted = performance.now();
 
@@ -49,20 +45,6 @@ function firstVisit(): boolean {
   }
 }
 const first = firstVisit();
-
-/** How it plays: the three pictures lit one after another (all three at once for a returning player). */
-function showHow(pics: boolean): void {
-  const items = [...document.querySelectorAll<HTMLElement>("#boot .how li")];
-  if (pics) {
-    const urls: Record<string, string> = { drop: dropPic, find: findPic, upload: uploadPic };
-    for (const p of document.querySelectorAll<HTMLElement>("#boot .how .pic")) p.style.backgroundImage = `url(${urls[p.dataset.pic ?? ""]})`;
-  }
-  if (!first) {
-    for (const li of items) li.classList.add("on");
-    return;
-  }
-  items.forEach((li, i) => setTimeout(() => li.classList.add("on"), 350 + i * STEP_MS));
-}
 
 function hideBoot(): void {
   const boot = document.getElementById("boot");
@@ -96,9 +78,7 @@ function showArt(): void {
   // the picture would arrive after the lobby and take bandwidth from it.
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   const slow = performance.now() > 2000 || !!conn?.saveData;
-  // v8 (re-check): the three how-to pictures are small (58 KB together): shown unless data saver is on (a slow start
-  // left three dark, empty boxes on the welcome screen).
-  showHow(!conn?.saveData);
+  // (10 Dec 2026, the owner: "remove the how to play in the welcome screen": the three pictures are gone)
   if (slow) return;
   // v4 Welcome A: this week's place, full-bleed (lobby B's background), named top right.
 
