@@ -26,12 +26,14 @@ import {
   ShaderMaterial,
   SphereGeometry,
   BoxGeometry,
+  BufferAttribute,
   ConeGeometry,
   Float32BufferAttribute,
   Vector3,
 } from "three";
 
 import type { ItemId } from "../content/items";
+import urlModels from "./items/models.bin?url";
 import type { Tier } from "../graphics/tiers";
 import { merge, part } from "./geo";
 import { canvasTexture, shaft } from "./tex";
@@ -230,6 +232,55 @@ function itemGeometry(l: Look): BufferGeometry {
   }
 }
 
+/**
+ * F14 (10 Dec 2026, the owner: "new realistic lightweight assets for all items"): the real models (tools/assets/items.ts:
+ * Sketchfab, CC BY, ~1,200 triangles each, their texture baked into the vertex colours), fetched once; until they come
+ * (or for a kind without one) the drawn shape above stands in.
+ */
+let models: Promise<Map<string, BufferGeometry>> | null = null;
+function loadModels(): Promise<Map<string, BufferGeometry>> {
+  models ??= fetch(urlModels)
+    .then((r) => r.arrayBuffer())
+    .then((buf) => {
+      const dv = new DataView(buf);
+      const hl = dv.getUint32(4, true);
+      const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))) as { id: string; n: number; idx: number; min: number[]; max: number[] }[];
+      const pad = (n: number) => n + ((4 - (n % 4)) % 4);
+      let o = 8 + hl;
+      const out = new Map<string, BufferGeometry>();
+      for (const h of head) {
+        const q = new Int16Array(buf, o, h.n * 3);
+        o += pad(q.byteLength);
+        const c = new Uint8Array(buf, o, h.n * 3);
+        o += pad(c.byteLength);
+        const ix = new Uint16Array(buf, o, h.idx);
+        o += pad(ix.byteLength);
+        const pos = new Float32Array(h.n * 3);
+        const col = new Float32Array(h.n * 3);
+        for (let i = 0; i < h.n * 3; i++) {
+          const k = i % 3;
+          pos[i] = h.min[k] + ((q[i] + 32768) / 65535) * (h.max[k] - h.min[k]);
+          // (baked from sRGB textures: into linear, as vertex colours are read; a little brighter: the texture's own
+          // painted shading is under the scene's)
+          col[i] = Math.min(1, Math.pow(c[i] / 255, 2.2) * 1.35);
+        }
+        const g = new BufferGeometry();
+        g.setAttribute("position", new BufferAttribute(pos, 3));
+        g.setAttribute("color", new BufferAttribute(col, 3));
+        g.setIndex(new BufferAttribute(Uint16Array.from(ix), 1));
+        g.computeVertexNormals();
+        g.computeBoundingBox();
+        out.set(h.id, g);
+      }
+      return out;
+    })
+    .catch((e) => {
+      console.warn("item models", e);
+      return new Map<string, BufferGeometry>();
+    });
+  return models;
+}
+
 function bagGeometry(): BufferGeometry {
   // The dead's loot: a big Ankara bundle with its knot.
   return merge([
@@ -368,6 +419,16 @@ export class ItemsView {
       this.kinds.set(l, m);
       this.group.add(m);
     }
+    // F14: the real models, swapped in when they come
+    void loadModels().then((ms) => {
+      for (const [id, g] of ms) {
+        const m = this.kinds.get(id as Look);
+        if (!m) continue;
+        m.geometry.dispose();
+        m.geometry = g;
+        this.foot.set(id as Look, -(g.boundingBox?.min.y ?? 0));
+      }
+    });
     this.bagMesh = instanced(bagGeometry(), solid, MAX_BAGS);
     this.crateMesh = instanced(crateGeometry(), solid, MAX_CRATES);
     const cloth = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
