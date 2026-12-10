@@ -107,7 +107,7 @@ function aimBone(bone: Bone, child: Bone, to: Vector3): void {
 }
 
 /** Reach a hand's wrist to `target` with the elbow bent toward `pole` (world). */
-function reach(h: Holder, side: "L" | "R", target: Vector3, pole: Vector3): void {
+export function reach(h: Holder, side: "L" | "R", target: Vector3, pole: Vector3): void {
   const ua = h.bone(side === "L" ? "upperArmL" : "upperArmR");
   const fa = h.bone(side === "L" ? "foreArmL" : "foreArmR");
   const hd = h.bone(side === "L" ? "handL" : "handR");
@@ -131,7 +131,7 @@ function reach(h: Holder, side: "L" | "R", target: Vector3, pole: Vector3): void
 }
 
 /** Turn a bone by a world-space rotation (its children follow). */
-function turnWorld(bone: Bone, q: Quaternion): void {
+export function turnWorld(bone: Bone, q: Quaternion): void {
   bone.updateWorldMatrix(true, false);
   bone.getWorldQuaternion(_qw);
   const nq = _q.copy(q).multiply(_qw);

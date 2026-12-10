@@ -279,6 +279,8 @@ export class WarriorNativeRig {
   readonly rootBone: Bone;
   /** Whose rig this is (op.ts WARRIOR_SPEC, MANNEQUIN_SPEC). */
   readonly spec: NativeSpec;
+  /** The template it was made from (F9 first person: the operator's own arms, fpArms.ts). */
+  readonly tmpl: NativeOpTemplate;
   private readonly bones: Bone[];
   private readonly order: number[];
   private readonly parentIdx: number[];
@@ -316,6 +318,7 @@ export class WarriorNativeRig {
   private readonly bindMatrix: Matrix4;
 
   constructor(tmpl: NativeOpTemplate, mesh: SkinnedMesh, tier: Tier) {
+    this.tmpl = tmpl;
     this.mesh = mesh;
     this.rest = tmpl.rest;
     this.triangles = tmpl.triangles;

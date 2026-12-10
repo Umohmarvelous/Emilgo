@@ -395,6 +395,10 @@ export class Human {
   private op = false;
   /** Native-rig operator (the default African Warrior, using its own Mixamo skeleton and animations). */
   private native: WarriorNativeRig | null = null;
+  /** The operator's own rig, when this body wears one (first person borrows its arms: fpArms.ts). */
+  get nativeRig(): WarriorNativeRig | null {
+    return this.native;
+  }
   private headHidden = false;
   private opMat: Material | null = null;
   private baseMat: Material | null = null;

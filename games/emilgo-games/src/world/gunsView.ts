@@ -19,7 +19,6 @@ import {
   type Material,
   Euler,
   Matrix4,
-  Mesh,
   MeshLambertMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
@@ -41,7 +40,8 @@ import type { Tier } from "../graphics/tiers";
 import type { Crowd } from "./crowd";
 import { merge, part } from "./geo";
 import { cdnOn, modelFor } from "../assets/cdn";
-import { GRIPS, newHold, type Hold } from "./human/hold";
+import { newHold, type Hold } from "./human/hold";
+import { FpArms } from "./human/fpArms";
 import type { Human } from "./human";
 import type { BoneName } from "./human/skeleton";
 import { BulletMarks } from "./bulletMarks";
@@ -59,12 +59,6 @@ const _e3 = new Euler();
 const _qv = new Quaternion();
 const _pv = new Vector3();
 const _sv = new Vector3();
-const _mi = new Matrix4();
-const _wa = new Vector3();
-const _wb = new Vector3();
-const _wd = new Vector3();
-const _wo = new Vector3();
-const _yUp = new Vector3(0, 1, 0);
 const MUZZLE: Record<GunKind, [number, number, number]> = {
   pistol: [0, 0.11, 0.21],
   rifle: [0, 0.06, 0.99],
@@ -377,7 +371,8 @@ export class GunsView {
    * fire, lowered and turned across at a sprint. `ads` 0…1 (the rig's), `move` 0…1, `kick` set to 1 by a shot.
    */
   fp = { on: false, ads: 0, move: 0, sprint: 0, kick: 0, skin: 0xa06a45 };
-  private fpArms: Group | null = null;
+  private fpArms: FpArms | null = null;
+  private fpMat: Material | null = null;
   private fpT = 0;
 
   constructor(private readonly o: GunsViewOpts) {
@@ -481,54 +476,24 @@ export class GunsView {
     return out.premultiply(camera.matrixWorld);
   }
 
-  /** F9: the two forearms and hands, on the gun's grips (gun world matrix `gm`). */
-  private fpHands(camera: Camera, kind: GunKind, gm: Matrix4): void {
-    if (!this.fpArms) {
-      const skin = new MeshLambertMaterial({ color: this.fp.skin });
-      const brass = new MeshStandardMaterial({ color: 0xc9902a, metalness: 0.8, roughness: 0.35 });
-      const arms = new Group();
-      for (let k = 0; k < 2; k++) {
-        const arm = new Group();
-        const fore = new Mesh(new CylinderGeometry(0.027, 0.038, 1, 10, 1).translate(0, 0.5, 0), skin);
-        const hand = new Mesh(new BoxGeometry(0.075, 0.035, 0.1), skin);
-        const bangle = new Mesh(new CylinderGeometry(0.037, 0.037, 0.03, 12, 1, true), brass);
-        arm.add(fore, hand, bangle);
-        arms.add(arm);
-      }
-      arms.matrixAutoUpdate = false;
-      for (const a of arms.children) for (const c of a.children) c.matrixAutoUpdate = true;
-      this.fpArms = arms;
-      this.group.add(arms);
+  /**
+   * F9: the forearms and hands on the gun's grips (gun world matrix `gm`). 10 Dec 2026 (the owner: "use my operator
+   * real hand"): the operator's own, cut from its mesh on a copy of its rig (fpArms.ts), in its own material.
+   */
+  private fpHands(camera: Camera, kind: GunKind, gm: Matrix4, h: Human): void {
+    const rig = h.nativeRig;
+    if (!rig) {
+      if (this.fpArms) this.fpArms.root.visible = false;
+      return;
     }
-    this.fpSkin();
-    const G = GRIPS[kind];
-    const inv = _mi.copy(camera.matrixWorld).invert();
-    // Each wrist in camera space, from the gun's grips; the elbow off screen, below and behind.
-    const side = [G.r, G.l];
-    for (let k = 0; k < 2; k++) {
-      const arm = this.fpArms.children[k] as Group;
-      const [fore, hand, bangle] = arm.children as Mesh[];
-      _wa.set(side[k][0], side[k][1], side[k][2]).applyMatrix4(gm).applyMatrix4(inv);
-      _wb.copy(_wa).add(k === 0 ? _wo.set(0.1, -0.22, 0.32) : _wo.set(-0.16, -0.2, 0.3));
-      _wd.subVectors(_wa, _wb);
-      const len = _wd.length();
-      _wd.normalize();
-      fore.position.copy(_wb);
-      fore.quaternion.setFromUnitVectors(_yUp, _wd);
-      fore.scale.set(1, len, 1);
-      bangle.position.copy(_wb).addScaledVector(_wd, len * 0.82);
-      bangle.quaternion.copy(fore.quaternion);
-      hand.position.copy(_wa).addScaledVector(_wd, 0.03);
-      hand.quaternion.copy(fore.quaternion);
+    if (!this.fpArms || this.fpArms.tmpl !== rig.tmpl || this.fpMat !== rig.material) {
+      this.fpArms?.dispose();
+      this.fpArms = new FpArms(rig.tmpl, rig.material);
+      this.fpMat = rig.material;
+      this.group.add(this.fpArms.root);
     }
-    this.fpArms.matrix.copy(camera.matrixWorld);
-    this.fpArms.matrixWorldNeedsUpdate = true;
-  }
-  /** The forearms and hands in the operator's skin tone (it can change between matches). */
-  private fpSkin(): void {
-    const mat = (this.fpArms!.children[0].children[0] as Mesh).material as MeshLambertMaterial;
-    if (mat.color.getHex() === this.fp.skin) return;
-    for (const a of this.fpArms!.children) for (const c of (a as Group).children.slice(0, 2)) ((c as Mesh).material as MeshLambertMaterial).color.setHex(this.fp.skin);
+    this.fpArms.root.visible = true;
+    this.fpArms.update(camera, kind, gm);
   }
 
   // ── Events ──
@@ -747,7 +712,7 @@ export class GunsView {
         const kind = GUN_KINDS[gi];
         this.viewModel(camera, kind, _m);
         put(gi, g.rarity[i][slot], _m);
-        this.fpHands(camera, kind, _m);
+        this.fpHands(camera, kind, _m, h);
         fpDrawn = true;
         const myth = g.rarity[i][slot] >= 5;
         const mz = kind === "pistol" && myth && this.mythic.length ? MYTHIC_MUZZLE : kind === "rifle" && myth && this.mythicR.length ? MYTHIC_RIFLE_MUZZLE : MUZZLE[kind];
@@ -809,7 +774,7 @@ export class GunsView {
       }
     }
 
-    if (this.fpArms) this.fpArms.visible = fpDrawn;
+    if (this.fpArms) this.fpArms.root.visible = fpDrawn && this.fpArms.root.visible;
 
     // Loot on the ground: guns turning (v9: no pillar of light); ammo and plates still.
     const view = VIEW[tier];
