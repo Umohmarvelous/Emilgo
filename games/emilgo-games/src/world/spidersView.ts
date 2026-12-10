@@ -37,6 +37,7 @@ import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import { LEAP, SPIDERS, SURGE, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
 import { isPhone } from "../graphics/tiers";
+import { Blood, POOL_MANN } from "./blood";
 import { Human, lodLevels, type Tier } from "./human";
 import { KITS } from "./human/gear";
 import { onOperatorsReady } from "./human/op";
@@ -49,6 +50,10 @@ export interface SpidersViewOpts {
   me: number;
   /** Settings: beetles instead of spiders. */
   arachnophobia: () => boolean;
+  /** 10 Dec 2026: Settings' Blood (the mannequins bleed; off: plaster chips and dust as before). */
+  blood?: () => boolean;
+  /** The ground's height at (x, z): where blood lands. */
+  floor?: (x: number, z: number) => number;
 }
 
 /**
@@ -95,7 +100,7 @@ interface Mann {
 const PUFFS = 64;
 /** F22: plaster shards in flight at once. */
 const SHARDS = 140;
-interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; spin: number; age: number; life: number; size: number; floor: number }
+interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; spin: number; age: number; life: number; size: number; floor: number; gore?: boolean }
 
 interface Body {
   index: number;
@@ -119,6 +124,8 @@ const _q = new Quaternion();
 const _e = new Euler();
 const _m = new Matrix4();
 const _v = new Vector3();
+const _d = new Vector3();
+const _c = new Color();
 const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
 
@@ -136,7 +143,11 @@ export class SpidersView {
   private readonly rigs = new Map<SpiderKind, AfricaRig | null>();
   private readonly beetles: InstancedMesh;
   private readonly puffs: InstancedMesh;
-  private readonly puff: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number }[] = [];
+  private readonly puff: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; red?: boolean }[] = [];
+  /** 10 Dec 2026 (the owner: "real blood coming out of a human, just like CODM"): the mannequins' blood: drops thrown
+   *  from the wound that land and stain the ground, and a pool spreading under each body (blood.ts). */
+  readonly gore = new Blood();
+  private pools = 0;
   private skin: typeof import("three/examples/jsm/utils/SkeletonUtils.js") | null = null;
   /** v10 (row 16): the nests' egg sacs (lobes of silk, one instanced draw) and their anchoring threads (one draw). */
   private readonly sacs: InstancedMesh;
@@ -211,6 +222,11 @@ export class SpidersView {
     this.shards.count = 0;
     this.shards.frustumCulled = false;
     this.group.add(this.shards);
+    this.shards.setColorAt(0, _c.setRGB(1, 1, 1));
+    this.puffs.setColorAt(0, _c.setRGB(1, 1, 1));
+    this.gore.floor = o.floor ?? null;
+    this.gore.setOn(true);
+    this.group.add(this.gore.group);
     void africaMesh("eggs", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
       if (!m || this.dead) return;
       const ims = m.parts.map((p) => {
@@ -535,6 +551,7 @@ export class SpidersView {
   }
 
   update(dt: number, m: Match, camera: Camera): void {
+    this.gore.update(dt);
     const sm = this.mod(m);
     this.drawSacs(dt, sm);
     const t = m.elapsed;
@@ -632,7 +649,8 @@ export class SpidersView {
       p.vx *= 0.92;
       p.vz *= 0.92;
       const u = p.age / p.life;
-      this.puffs.setMatrixAt(np++, _m.compose(_v.set(p.x, p.y, p.z), _q.identity(), _s.setScalar(p.size * (0.5 + u))));
+      this.puffs.setColorAt(np, p.red ? _c.setRGB(0.36, 0.02, 0.02) : _c.setRGB(1, 1, 1));
+      this.puffs.setMatrixAt(np++, _m.compose(_v.set(p.x, p.y, p.z), _q.identity(), _s.setScalar(p.size * (p.red ? 0.4 + 1.1 * u : 0.5 + u))));
     }
     this.puffs.count = np;
     this.puffs.instanceMatrix.needsUpdate = np > 0;
@@ -662,7 +680,8 @@ export class SpidersView {
       const u = p.age / p.life;
       const sc = p.size * (u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1);
       _q.setFromEuler(_e.set(p.rx, p.ry, 0));
-      this.shards.setMatrixAt(ns++, _m.compose(_v.set(p.x, p.y, p.z), _q, _s.setScalar(sc)));
+      this.shards.setColorAt(ns, p.gore ? _c.setRGB(0.3, 0.015, 0.02) : _c.setRGB(1, 1, 1));
+      this.shards.setMatrixAt(ns++, _m.compose(_v.set(p.x, p.y, p.z), _q, _s.setScalar(p.gore ? sc * 0.55 : sc)));
     }
     this.shards.count = ns;
     this.shards.instanceMatrix.needsUpdate = ns > 0;
@@ -670,17 +689,50 @@ export class SpidersView {
 
   /** F22: a mannequin bursting: plaster chips thrown mostly along the shot (`dir`), and a puff of dust. */
   private shatter(x: number, h: number, z: number, dir: number): void {
+    const gore = this.o.blood?.() ?? false;
+    if (gore) {
+      // The exit side: a heavy burst thrown on along the shot, a spray back at the shooter, a mist hanging a moment, and
+      // the pool spreading under where the body falls.
+      _v.set(x, h + 1.15, z);
+      _d.set(Math.sin(dir), 0, Math.cos(dir));
+      this.gore.burst(_v, _d, this.o.tier <= 1 ? 26 : 46);
+      _v.set(x, h + 0.75, z);
+      this.gore.burst(_v, _d, this.o.tier <= 1 ? 10 : 18);
+      this.gore.pool(POOL_MANN + (this.pools++ % 24), x + Math.sin(dir) * 0.9, z + Math.cos(dir) * 0.9);
+      for (let k = 0; k < 10; k++) {
+        if (this.puff.length >= PUFFS) this.puff.shift();
+        const a = dir + (Math.random() - 0.5) * 1.6;
+        const sp = 0.8 + Math.random() * 2.2;
+        this.puff.push({ x, y: h + 0.9 + Math.random() * 0.5, z, vx: Math.sin(a) * sp, vy: 0.2 + Math.random() * 0.5, vz: Math.cos(a) * sp, age: 0, life: 0.5 + Math.random() * 0.45, size: 0.35 + Math.random() * 0.25, red: true });
+      }
+    }
     const n = this.o.tier <= 1 ? 12 : 22;
     for (let k = 0; k < n; k++) {
       if (this.shard.length >= SHARDS) this.shard.shift();
       const a = dir + (Math.random() - 0.5) * 2.4;
       const sp = 2 + Math.random() * 4.5;
-      this.shard.push({ x: x + (Math.random() - 0.5) * 0.4, y: h + 0.5 + Math.random() * 1.2, z: z + (Math.random() - 0.5) * 0.4, vx: Math.sin(a) * sp, vy: 2 + Math.random() * 4, vz: Math.cos(a) * sp, rx: Math.random() * 6, ry: Math.random() * 6, spin: 6 + Math.random() * 14, age: 0, life: 1.4 + Math.random() * 1.2, size: 0.11 + Math.random() * 0.14, floor: h + 0.05 });
+      this.shard.push({ x: x + (Math.random() - 0.5) * 0.4, y: h + 0.5 + Math.random() * 1.2, z: z + (Math.random() - 0.5) * 0.4, vx: Math.sin(a) * sp, vy: 2 + Math.random() * 4, vz: Math.cos(a) * sp, rx: Math.random() * 6, ry: Math.random() * 6, spin: 6 + Math.random() * 14, age: 0, life: 1.4 + Math.random() * 1.2, size: 0.11 + Math.random() * 0.14, floor: h + 0.05, gore });
     }
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < (gore ? 0 : 8); k++) {
       const a = (k / 8) * Math.PI * 2;
       if (this.puff.length >= PUFFS) this.puff.shift();
       this.puff.push({ x, y: h + 0.9, z, vx: Math.cos(a) * 1.8, vy: 0.3 + (k % 3) * 0.3, vz: Math.sin(a) * 1.8, age: 0, life: 0.6 + (k % 4) * 0.1, size: 0.7 });
+    }
+  }
+  /**
+   * 10 Dec 2026: a round into a mannequin at (x, y, z), fired along (dx, dz): blood out of the wound, most on out the
+   * far side, some spat back, and a red mist. Nothing with Blood off.
+   */
+  bleed(x: number, y: number, z: number, dx: number, dz: number, heavy: boolean): void {
+    if (!(this.o.blood?.() ?? false)) return;
+    const l = Math.hypot(dx, dz) || 1;
+    _v.set(x, y, z);
+    _d.set(dx / l, 0, dz / l);
+    this.gore.burst(_v, _d, (this.o.tier <= 1 ? 5 : 9) + (heavy ? 8 : 0));
+    for (let k = 0; k < (heavy ? 4 : 2); k++) {
+      if (this.puff.length >= PUFFS) this.puff.shift();
+      const sp = 0.6 + Math.random() * 1.2;
+      this.puff.push({ x, y, z, vx: (dx / l) * sp + (Math.random() - 0.5) * 0.6, vy: 0.15 + Math.random() * 0.3, vz: (dz / l) * sp + (Math.random() - 0.5) * 0.6, age: 0, life: 0.35 + Math.random() * 0.25, size: 0.2 + Math.random() * 0.15, red: true });
     }
   }
   private readonly shard: Shard[] = [];
@@ -706,5 +758,6 @@ export class SpidersView {
     (this.puffs.material as MeshBasicMaterial).dispose();
     this.shards.geometry.dispose();
     (this.shards.material as MeshLambertMaterial).dispose();
+    this.gore.clear();
   }
 }

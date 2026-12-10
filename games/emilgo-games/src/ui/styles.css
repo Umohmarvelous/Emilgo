@@ -3520,3 +3520,38 @@ body .ibar.ctl.empty .ct, body .pquick.ctl.empty .ct { display: none; }
 .hud .tl .hbtns .ibtn.glass::before { inset: 0; background: linear-gradient(135deg, #ffb23a 0 5px, transparent 5.5px); }
 .hud .tl .hbtns .ibtn.glass svg { width: 14px; height: 14px; }
 .hud .tl .hbtns .ibtn.glass:active { background: radial-gradient(circle at 50% 42%, rgba(255, 178, 58, 0.42), rgba(32, 22, 8, 0.9) 72%); }
+
+/* 10 Dec 2026 (the owner: CODM-style kill feedback): the kill marker at the crosshair, the points bursting off the body,
+   and the tally beside the crosshair counting up as a chain goes on. */
+.jc-kmark { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; opacity: 0; pointer-events: none; transform: scale(1.9); filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.6)); }
+.jc-kmark svg { width: 100%; height: 100%; overflow: visible; }
+.jc-kmark .rg { fill: none; stroke: #ff3b2f; stroke-width: 3; stroke-dasharray: 170; stroke-dashoffset: 170; }
+.jc-kmark .sk { fill: #f4efe2; }
+.jc-kmark .x { fill: none; stroke: #ff3b2f; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 52; stroke-dashoffset: 52; opacity: 0.9; }
+.jc-kmark.head .sk { fill: #ffcf4a; }
+.jc-kmark.on { animation: jc-km 0.9s cubic-bezier(0.2, 1.4, 0.4, 1) forwards; }
+.jc-kmark.on .rg { animation: jc-draw 0.28s 0.04s ease-out forwards; }
+.jc-kmark.on .x { animation: jc-draw 0.18s 0.12s ease-out forwards; }
+.jc-kmark .jc-kn { position: absolute; right: -10px; bottom: -6px; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; background: #ff3b2f; color: #fff; font: 900 13px/20px var(--head, system-ui); text-align: center; box-shadow: 0 0 10px rgba(255, 59, 47, 0.8); }
+.jc-kmark .jc-kn:empty { display: none; }
+.jc-kmark.chain.on { animation-name: jc-km-chain; }
+@keyframes jc-km { 0% { opacity: 0; transform: scale(1.9); } 18% { opacity: 1; transform: scale(0.92); } 30% { transform: scale(1.04); } 40%, 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.9); } }
+@keyframes jc-km-chain { 0% { opacity: 0; transform: scale(2.3) rotate(-8deg); } 18% { opacity: 1; transform: scale(0.9) rotate(2deg); } 30% { transform: scale(1.08); } 40%, 72% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.9); } }
+@keyframes jc-draw { to { stroke-dashoffset: 0; } }
+
+.jc-xp { position: absolute; left: 0; top: 0; opacity: 0; transform: translate(-50%, -100%) scale(2.4); pointer-events: none; font: 900 24px var(--head, system-ui); letter-spacing: 0.02em; color: #ffd75e; background: linear-gradient(180deg, #fff6c8 0%, #ffd34a 45%, #ff9d1c 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 0 10px rgba(255, 170, 40, 0.75)); will-change: transform, opacity; }
+.jc-xp.head { font-size: 28px; }
+.jc-xp.big { font-size: 32px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 0 16px rgba(255, 90, 40, 0.9)); }
+.jc-xp.on { animation: jc-xp 1.15s cubic-bezier(0.2, 1.5, 0.35, 1) forwards; }
+@keyframes jc-xp { 0% { opacity: 0; transform: translate(-50%, -100%) scale(2.4); } 14% { opacity: 1; transform: translate(-50%, -100%) scale(0.86); } 26% { transform: translate(-50%, -100%) scale(1.1); } 36%, 70% { opacity: 1; transform: translate(-50%, -100%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -100%) scale(0.92); } }
+
+.jc-tally { position: absolute; left: calc(50% + 64px); top: calc(50% - 30px); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; opacity: 0; transform: translateX(-12px); transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
+.jc-tally.on { opacity: 1; transform: none; }
+.jc-tally .jc-tt { font: 900 26px/1 var(--head, system-ui); color: #fff; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 #000, 0 0 12px rgba(255, 200, 80, 0.55); }
+.jc-tally .jc-tt::before { content: "+"; color: #ffd34a; }
+.jc-tally.bump .jc-tt { animation: jc-bump 0.35s cubic-bezier(0.2, 1.8, 0.4, 1); }
+@keyframes jc-bump { 0% { transform: scale(1.45); color: #ffd34a; } 100% { transform: scale(1); } }
+.jc-tr { display: flex; gap: 8px; align-items: baseline; font: 800 11px var(--head, system-ui); letter-spacing: 0.14em; text-transform: uppercase; color: #ece6cf; text-shadow: 0 1px 0 #000; opacity: 0; transform: translateX(-10px); }
+.jc-tr i { font-style: normal; color: #ffd34a; letter-spacing: 0.04em; }
+.jc-tr.on { animation: jc-tr 0.3s ease-out forwards; }
+@keyframes jc-tr { to { opacity: 1; transform: none; } }

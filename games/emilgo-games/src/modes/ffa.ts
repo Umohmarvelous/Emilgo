@@ -173,6 +173,7 @@ const PING_SHOW = 8;
 /** How far off you can hear someone walking, metres. */
 const STEP_RANGE = 38;
 
+const _spAt = { x: 0, z: 0 };
 export class FfaMode implements GameMode {
   over = false;
   private src: Source;
@@ -454,13 +455,15 @@ export class FfaMode implements GameMode {
     h.scene.add(this.growth.group);
     if (this.treasure) h.scene.add(this.treasure.group);
     const guns = m.module<GunsModule>("guns");
-    this.gunsView = guns ? new GunsView({ crowd: h.crowd, sound: h.sound, tier: h.spec.tier, me: me.index, blood: h.settings.blood }) : null;
+    this.gunsView = guns ? new GunsView({ crowd: h.crowd, sound: h.sound, tier: h.spec.tier, me: me.index, blood: h.settings.blood, fleshy: () => !!m.module("run") && h.settings.blood }) : null;
     this.combat = guns ? new CombatHud() : null;
     // D11: the terminal run aims where the operator faces: no crosshair.
     if (this.combat && m.module("run")) this.combat.noSights(true);
     this.vitals = guns ? new Vitals() : null;
     if (this.gunsView) h.scene.add(this.gunsView.group);
-    this.spiders = m.module("spiders") ? new SpidersView({ sound: h.sound, tier: h.spec.tier, me: me.index, arachnophobia: () => h.settings.arachnophobia }) : null;
+    this.spiders = m.module("spiders")
+      ? new SpidersView({ sound: h.sound, tier: h.spec.tier, me: me.index, arachnophobia: () => h.settings.arachnophobia, blood: () => h.settings.blood, floor: (x, z) => m.world.space.floorAt(x, z, 400).h })
+      : null;
     if (this.spiders) h.scene.add(this.spiders.group);
     this.killCam = guns ? new KillCam(h.crowd) : null;
     this.kcUi = this.killCam ? new ReplayOverlay(h.ui) : null;
@@ -1106,6 +1109,12 @@ export class FfaMode implements GameMode {
         // The shooter's arms kick (the mocap's shot), anyone in view.
         const sh = m.get(e.id);
         if (sh) h.crowd.human(sh.index)?.shot();
+        // 10 Dec 2026: any round into a mannequin bleeds it (the shot's line: from the shooter).
+        if (HIT_KINDS[e.hit] === "spider" && sh) {
+          const sp = this.spiders?.nearest(e.x, e.y, e.z);
+          const sm = m.module<SpidersModule>("spiders");
+          if (sp && sm?.list[sp.index]?.kind === "mann") this.spiders!.bleed(e.x, e.y, e.z, e.x - sh.x, e.z - sh.z, (GUN_KINDS[e.g] ?? "pistol") !== "smg");
+        }
         // v10: your round in a spider: marked as a hit on anyone.
         if (e.id === me.id && HIT_KINDS[e.hit] === "spider") {
           this.combat?.hitMark(false, false);
@@ -1149,6 +1158,21 @@ export class FfaMode implements GameMode {
           this.combat?.hitMark(false, true);
           h.sound.hitMarker(false, true);
           h.haptic("select");
+          // 10 Dec 2026 (the owner: "make killing the mannequin very satisfying … cinematic like CODM"): the kill
+          // marker, the points off the body and the tally; a hit-stop on every kill, and solo, a beat of slow motion on
+          // a chain of three or more.
+          const sm = m.module<SpidersModule>("spiders");
+          const sd = sm?.list[e.s];
+          if (sd?.kind === "mann") {
+            spiderAt(sd, m.elapsed, _spAt);
+            const chain = this.juice.kill(m.elapsed, _spAt.x, m.world.space.floorAt(_spAt.x, _spAt.z, 400).h + 1.9, _spAt.z);
+            h.rig.kick(chain >= 3 ? 0.5 : 0.22);
+            if (!this.online) {
+              h.setTimeScale?.(chain >= 3 ? 0.3 : 0.12);
+              this.slowUntil = performance.now() + (chain >= 3 ? 650 : 70);
+            }
+            if (chain >= 3) h.sound.cine(chain >= 5 ? "streak" : "multi");
+          }
           // (in the swarm, the count on the wave says it; the feed would flood)
           if (!m.module<SpidersModule>("spiders")?.swarm && !m.module("run")) h.hud.pushFeed(t("Spider down: it dropped something"), "safe");
         }

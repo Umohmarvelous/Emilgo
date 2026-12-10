@@ -56,6 +56,8 @@ export interface Settings {
   haptics: boolean;
   /** Stylised blood on catches; off = grey dust. */
   blood: boolean;
+  /** 10 Dec 2026: the web game's blood switched on once (older saves had it off by default). */
+  bloodWeb: boolean;
   shake: boolean;
   /** Camera drifts back behind you after a moment (off by default: no snap-back). */
   autoCam: boolean;
@@ -225,7 +227,10 @@ export function defaults(host: Host): Settings {
     rotate: false,
     haptics: true,
     // Lagos Life is 18+ (Terms §2). EMILGO is not age-gated, so it starts clean.
-    blood: host.kind === "lagoslife",
+    // 10 Dec 2026 (the owner: "realistic blood coming out of the mannequin when I shoot them, just like CODM"): on on
+    // the web too; the EMILGO app (not age-gated) still starts without it.
+    blood: host.kind !== "emilgo",
+    bloodWeb: true,
     shake: true,
     autoCam: false,
     leftHanded: false,
@@ -355,6 +360,10 @@ export function loadSettings(host: Host): Settings {
     if (saved.mixV9 !== true) {
       out.musicVol = Math.min(Number(out.musicVol) || 0, base.musicVol);
       out.mixV9 = true;
+    }
+    if (saved.bloodWeb !== true) {
+      out.blood = base.blood || out.blood;
+      out.bloodWeb = true;
     }
     // One choice now: whatever an older save chose becomes the default.
     out.song = base.song;

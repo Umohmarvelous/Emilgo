@@ -8,6 +8,12 @@
 //   badges           a plate drops in at the top for a slick moment: HEADSHOT, DOUBLE / TRIPLE / MULTI KILL,
 //                    LONGSHOT, FIRST BLOOD, POINT BLANK, REVENGE, ARMOUR BREAK; queued, one at a time
 //
+//   kills (10 Dec 2026, the owner: "the numbers that add up when I kill these mannequins should have more appealing and
+//   cinematic effects like CODM"):
+//                    a kill marker at the crosshair (a skull in a ring that snaps in, a red slash, the streak's count),
+//                    "+100" bursting gold off the body and rising, and a tally beside the crosshair, the kill's points
+//                    line by line (KILL, HEADSHOT, STREAK) and their total counting up as a chain goes on
+//
 // Pools, transforms and opacity only: nothing is created per hit; a frame touches only what is live.
 
 import { el } from "./dom";
@@ -19,6 +25,14 @@ const NUM_LIFE = 0.85;
 const NUM_MERGE = 0.6;
 const ARC_LIFE = 1.4;
 const BADGE_HOLD = 1.5;
+const XPS = 5;
+const XP_LIFE = 1.15;
+/** A chain of kills: each within this long of the last (s) adds to the tally. */
+const CHAIN = 3.2;
+const TALLY_ROWS = 4;
+/** Points: a kill, a headshot on top, each kill more in a chain. */
+export const KILL_PTS = { kill: 100, head: 50, streak: 25 } as const;
+const SKULL = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle class="rg" cx="32" cy="32" r="27"/><path class="sk" d="M32 13c-10.5 0-18 7.4-18 17.2 0 6 2.8 10.2 6.8 12.6V49c0 1.6 1.3 2.9 2.9 2.9h2.2v-4.4h3v4.4h6.2v-4.4h3v4.4h2.2c1.6 0 2.9-1.3 2.9-2.9v-6.2c4-2.4 6.8-6.6 6.8-12.6C50 20.4 42.5 13 32 13zm-7.6 25.2a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm15.2 0a5 5 0 1 1 0-10 5 5 0 0 1 0 10zM32 44l-3-5h6z"/><path class="x" d="M14 14L50 50M50 14L14 50"/></svg>`;
 
 interface Num {
   el: HTMLElement;
@@ -74,6 +88,16 @@ export class Juice {
   private readonly badgeSub = el("small");
   private readonly queue: { id: BadgeId; sub: string }[] = [];
   private badgeUntil = 0;
+  private readonly xps: { el: HTMLElement; x: number; y: number; z: number; at: number; live: boolean }[] = [];
+  private readonly mark = el("div", "jc-kmark");
+  private readonly markN = el("b", "jc-kn");
+  private readonly tally = el("div", "jc-tally");
+  private readonly tallyTotal = el("b", "jc-tt");
+  private readonly tallyRows: HTMLElement[] = [];
+  private chainAt = -Infinity;
+  private chainN = 0;
+  private total = 0;
+  private shown = 0;
 
   constructor() {
     for (let k = 0; k < NUMS; k++) {
@@ -87,6 +111,21 @@ export class Juice {
       this.root.append(e);
       this.arcs.push({ el: e, who: "", x: 0, z: 0, at: 0, live: false });
     }
+    for (let k = 0; k < XPS; k++) {
+      const e = el("div", "jc-xp");
+      this.root.append(e);
+      this.xps.push({ el: e, x: 0, y: 0, z: 0, at: 0, live: false });
+    }
+    this.mark.innerHTML = SKULL;
+    this.mark.append(this.markN);
+    this.root.append(this.mark);
+    for (let k = 0; k < TALLY_ROWS; k++) {
+      const r = el("div", "jc-tr");
+      this.tallyRows.push(r);
+      this.tally.append(r);
+    }
+    this.tally.prepend(this.tallyTotal);
+    this.root.append(this.tally);
     const chev = el("span", "jc-chev");
     this.badge.append(chev, this.badgeLabel, this.badgeSub);
     this.root.append(this.badge);
@@ -116,6 +155,55 @@ export class Juice {
     n.el.textContent = String(Math.round(n.amt));
     n.el.className = `jc-num on ${n.kind}`;
     n.el.style.setProperty("--k", String(Math.min(1.6, 1 + n.amt / 160)));
+  }
+
+  /**
+   * You killed someone standing at (x, y, z): the kill marker, the points bursting off them, the tally. Returns the
+   * chain's count so far (1 a lone kill).
+   */
+  kill(now: number, x: number, y: number, z: number, head = false): number {
+    this.chainN = now - this.chainAt <= CHAIN ? this.chainN + 1 : 1;
+    this.chainAt = now;
+    if (this.chainN === 1) {
+      this.total = 0;
+      this.shown = 0;
+      for (const r of this.tallyRows) r.className = "jc-tr";
+    }
+    const rows: [string, number][] = [[t("Kill"), KILL_PTS.kill]];
+    if (head) rows.push([t("Headshot"), KILL_PTS.head]);
+    if (this.chainN >= 2) rows.push([`${t("Streak")} ×${this.chainN}`, KILL_PTS.streak * (this.chainN - 1)]);
+    const pts = rows.reduce((a, [, p]) => a + p, 0);
+    this.total += pts;
+    // the tally: the newest lines in at the top, the oldest out
+    for (const [label, p] of rows.reverse()) {
+      const r = this.tallyRows.pop()!;
+      r.innerHTML = `<span>${label}</span><i>+${p}</i>`;
+      r.className = "jc-tr";
+      void r.offsetWidth;
+      r.className = "jc-tr on";
+      this.tallyRows.unshift(r);
+      this.tally.insertBefore(r, this.tallyTotal.nextSibling);
+    }
+    this.tally.classList.remove("on", "bump");
+    void this.tally.offsetWidth;
+    this.tally.classList.add("on", "bump");
+    // the points off the body
+    const xp = this.xps.find((q) => !q.live) ?? this.xps.reduce((a, b) => (a.at < b.at ? a : b));
+    xp.x = x;
+    xp.y = y;
+    xp.z = z;
+    xp.at = now;
+    xp.live = true;
+    xp.el.textContent = `+${pts}`;
+    xp.el.className = `jc-xp${head ? " head" : ""}${this.chainN >= 3 ? " big" : ""}`;
+    void xp.el.offsetWidth;
+    xp.el.classList.add("on");
+    // the marker
+    this.markN.textContent = this.chainN >= 2 ? String(this.chainN) : "";
+    this.mark.className = `jc-kmark${head ? " head" : ""}${this.chainN >= 2 ? " chain" : ""}`;
+    void this.mark.offsetWidth;
+    this.mark.classList.add("on");
+    return this.chainN;
   }
 
   /** You were hit by `who` from (x, z). */
@@ -165,6 +253,29 @@ export class Juice {
       n.el.style.opacity = age > NUM_LIFE * 0.6 ? ((NUM_LIFE - age) / (NUM_LIFE * 0.4)).toFixed(2) : "1";
       n.el.style.transform = `translate(calc(${p.x.toFixed(1)}px + var(--dx, 0px) - 50%), ${(p.y - rise).toFixed(1)}px) scale(var(--k, 1))`;
     }
+    for (const q of this.xps) {
+      if (!q.live) continue;
+      const age = now - q.at;
+      if (age > XP_LIFE) {
+        q.live = false;
+        q.el.classList.remove("on");
+        continue;
+      }
+      const p = project(q.x, q.y, q.z);
+      if (!p) {
+        q.el.style.opacity = "0";
+        continue;
+      }
+      q.el.style.opacity = "";
+      q.el.style.left = `${p.x.toFixed(1)}px`;
+      q.el.style.top = `${(p.y - age * 38).toFixed(1)}px`;
+    }
+    // the tally counts up to its total, then goes once the chain is cold
+    if (this.shown < this.total) {
+      this.shown = Math.min(this.total, this.shown + Math.max(4, (this.total - this.shown) * 0.18));
+      this.tallyTotal.textContent = String(Math.round(this.shown));
+    }
+    if (this.tally.classList.contains("on") && now - this.chainAt > CHAIN) this.tally.classList.remove("on", "bump");
     const fwd = Math.atan2(-Math.sin(yaw), -Math.cos(yaw));
     for (const a of this.arcs) {
       if (!a.live) continue;
@@ -202,6 +313,14 @@ export class Juice {
     }
     this.queue.length = 0;
     this.badge.classList.remove("on");
+    for (const q of this.xps) {
+      q.live = false;
+      q.el.classList.remove("on");
+    }
+    this.tally.classList.remove("on", "bump");
+    this.mark.classList.remove("on");
+    this.chainN = 0;
+    this.chainAt = -Infinity;
   }
 
   dispose(): void {

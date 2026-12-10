@@ -317,6 +317,8 @@ export interface GunsViewOpts {
   tier: Tier;
   me: number;
   blood: boolean;
+  /** 10 Dec 2026: the creatures here are mannequins that bleed (no ichor puff on a hit). */
+  fleshy?: () => boolean;
 }
 
 export class GunsView {
@@ -561,8 +563,8 @@ export class GunsView {
               else this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.45, 0.42, 0.36);
             }
           } else if (hit === "spider") {
-            // v10: a spider: dark green-black ichor.
-            this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.05, 0.08, 0.03);
+            // v10: a spider: dark green-black ichor (a mannequin bleeds instead: spidersView.ts bleed).
+            if (!this.o.fleshy?.()) this.puff(e.x, e.y, e.z, 0.3, 0.45, 0.05, 0.08, 0.03);
             this.o.sound.impact(pv, "soil");
           } else if (hit === "car" || hit === "drum") {
             this.puff(e.x, e.y, e.z, 0.18, 0.18, 1.6, 1.1, 0.4);
