@@ -266,7 +266,9 @@ export class LobbyStage {
    * full daylight with the lamp off, or full night with the lamp on.
    */
   setLightMode(mode: "auto" | "light" | "dark"): void {
-    const p = mode === "dark" ? "night" : mode === "light" ? "day" : "golden";
+    // (10 Dec 2026, the owner: "let's make the lobby background night, it should be dark behind him": the lobby's own
+    // look is night now; Light mode still gives the day)
+    const p = mode === "light" ? "day" : "night";
     if (p === this.palette) return;
     this.palette = p;
     const L = this.lit;

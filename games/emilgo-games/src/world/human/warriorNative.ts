@@ -127,7 +127,12 @@ export const warriorStyle = { value: 3 };
 /** Dev: 1 paints where the shader finds his skin red (dev/humans.html&skinmask=1). */
 export const skinMaskDebug = { value: 0 };
 
-function warriorNativeMaterial(srcMat: Material, tier: Tier, paint = true): { mat: Material } & PaintCtl {
+function warriorNativeMaterial(srcMat: Material, tier: Tier, paintAs: boolean | "female" = true): { mat: Material } & PaintCtl {
+  const paint = paintAs !== false;
+  // (10 Dec 2026, the owner: "re-colour the female clothes and her body so that every custom effect will work on her
+  // just as on the male model": her body has no baked skin mask, so her skin, cloth and gold are told apart by colour
+  // alone: her texture's skin is a muted warm brown, her cloth green, her ornaments saturated gold)
+  const fem = { value: paintAs === "female" ? 1 : 0 };
   const map = (srcMat as MeshStandardMaterial).map ?? null;
   // (the file's own base colour too: the mannequin has no texture, only a colour)
   const color = (srcMat as MeshStandardMaterial).color?.clone() ?? new Color(1, 1, 1);
@@ -166,6 +171,7 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier, paint = true): { ma
     sh.uniforms.uSkin = skinCol;
     sh.uniforms.uSkinOn = skinOn;
     sh.uniforms.uSkinDbg = skinMaskDebug;
+    sh.uniforms.uFem = fem;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float _skin; attribute float _mauve; varying float vSkin; varying float vMauve;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = _skin; vMauve = _mauve;");
@@ -175,7 +181,7 @@ function warriorNativeMaterial(srcMat: Material, tier: Tier, paint = true): { ma
         `#include <common>
 varying float vSkin; varying float vMauve;
 uniform float uMann; uniform float uDyeOn; uniform vec3 uDyeRed; uniform vec3 uDyeGold;
-uniform vec3 uSkin; uniform float uSkinOn; uniform float uSkinDbg;
+uniform vec3 uSkin; uniform float uSkinOn; uniform float uSkinDbg; uniform float uFem;
 float gSkin; float gMark; float gLeather;`,
       )
       .replace(
@@ -195,6 +201,30 @@ if (uSkinOn > 0.5) {
     else hue = ((c.r - c.g) / (mx - mn) + 4.0) / 6.0;
   }
   float hs = hue > 0.5 ? hue - 1.0 : hue;
+  if (uFem > 0.5) {
+    // Her skin: the warm brown, not too grey (the hair, the eyes' whites) nor too saturated (the leather, the gold).
+    gSkin = smoothstep(-0.04, -0.01, hs) * (1.0 - smoothstep(0.075, 0.095, hs)) * smoothstep(0.2, 0.3, sat) * (1.0 - smoothstep(0.58, 0.66, sat))
+          * smoothstep(0.14, 0.22, mx) * (1.0 - smoothstep(0.86, 0.95, mx));
+    // Her cloth: the green and teal panels (dyed the colourway's cloth); her ornaments: the bright golds (its trim).
+    float green = smoothstep(0.15, 0.2, hue) * (1.0 - smoothstep(0.52, 0.58, hue)) * smoothstep(0.2, 0.32, sat) * smoothstep(0.1, 0.18, mx);
+    float gold = smoothstep(0.085, 0.1, hs) * (1.0 - smoothstep(0.16, 0.19, hs)) * smoothstep(0.55, 0.68, sat) * smoothstep(0.38, 0.5, mx);
+    // (and her leather wrap and top, the saturated browns, as cloth: most of what she wears)
+    float leather = smoothstep(0.035, 0.05, hs) * (1.0 - smoothstep(0.085, 0.1, hs)) * smoothstep(0.6, 0.7, sat) * smoothstep(0.1, 0.16, mx) * (1.0 - smoothstep(0.55, 0.68, mx));
+    green = max(green, leather * (1.0 - gSkin));
+    vec3 dyeC = uDyeRed * pow(clamp(mx / 0.5, 0.0, 1.6), 2.2);
+    vec3 dyeT = uDyeGold * pow(clamp(mx / 0.78, 0.0, 1.4), 2.2);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dyeC, uDyeOn * green);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dyeT, uDyeOn * gold * 0.85);
+#ifdef USE_MAP
+    vec3 cf = pow(max(texture2D(map, vMapUv, 2.5).rgb, vec3(0.0)), vec3(1.0 / 2.2));
+#else
+    vec3 cf = c;
+#endif
+    // (her painted light and shade kept: the face's features are in it)
+    float shadeF = clamp(pow(mix(max(cf.r, max(cf.g, cf.b)), mx, 0.6) / 0.5, 0.8), 0.45, 1.3);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uSkin * pow(shadeF, 2.2), gSkin);
+    if (uSkinDbg > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.0, 0.0), gSkin);
+  } else {
   // His skin: where it's baked as skin (vSkin, tools/operator/african.ts: his leather is painted a near colour), the
   // skin's paint (not the face paint's bright orange, the seams, the beads); its shaded mauve, as red as the headband's
   // paint, only where that's baked as skin too (vMauve).
@@ -248,6 +278,7 @@ if (uSkinOn > 0.5) {
   gLeather *= 1.0 - gMark;
   diffuseColor.rgb = mix(diffuseColor.rgb, brass, gLeather);
   if (uSkinDbg > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.0, 0.0), max(gSkin, gMark));
+  }
 }
 if (uMann > 0.5) {
   float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -259,7 +290,7 @@ if (uMann > 0.5) {
       // (E1: the paint's lines are carved in his normal map too: flat on his skin)
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, 0.9 * max(gSkin, gMark)));");
   };
-  mat.customProgramCacheKey = () => `warriorNative3:${tier === 0 ? "L" : "S"}`;
+  mat.customProgramCacheKey = () => `warriorNative4:${tier === 0 ? "L" : "S"}`;
   return { mat, way, mann, hair, spear, tone };
 }
 
@@ -293,6 +324,10 @@ export class WarriorNativeRig {
   private readonly follows: number[];
   /** Per native bone: its rest rotation in mesh space (from the bind). */
   private readonly restQ: Quaternion[];
+  /** Each bone's rest turn in its parent's space. */
+  private readonly restLocal: Quaternion[];
+  /** Per native bone the game has no joint for: the region of its nearest mapped ancestor (-1: none, or mapped). */
+  private readonly unmappedRegion: number[];
   /** Per native bone: the rest correction × rest rotation (the game's turn goes on the front of it), per game rest. */
   private readonly K: Quaternion[];
   private kFor: Record<BoneName, V3> | null = null;
@@ -380,9 +415,22 @@ export class WarriorNativeRig {
     this.restQ = this.boneInverses.map((ib) => new Quaternion().setFromRotationMatrix(_m.copy(ib).invert()));
     this.K = this.bones.map(() => new Quaternion());
     this.W = this.bones.map(() => new Quaternion());
+    // (10 Dec 2026, the owner: "the male's warrior chest is moving more than usual": a bone the game has no joint for,
+    // his Spine1 between the spine and the chest, kept playing his Idle's look-round under the game's still stance and
+    // twisted his chest. Such a bone now goes to its rest as far as the game's pose takes over its nearest mapped
+    // ancestor's region.)
+    this.restLocal = this.bones.map((_, i) => {
+      const p = this.parentIdx[i];
+      return p < 0 ? this.restQ[i].clone() : this.restQ[p].clone().invert().multiply(this.restQ[i]);
+    });
+    this.unmappedRegion = this.bones.map((_, i) => {
+      if (this.follows[i] >= 0) return -1;
+      for (let p = this.parentIdx[i]; p >= 0; p = this.parentIdx[p]) if (this.follows[p] >= 0) return REGION[BONES[this.follows[p]]] ?? 2;
+      return -1;
+    });
 
     mesh.geometry = sm.geometry;
-    const { mat, ...ctl } = warriorNativeMaterial(sm.material as Material, tier, tmpl.spec.paint !== false);
+    const { mat, ...ctl } = warriorNativeMaterial(sm.material as Material, tier, tmpl.spec.paint ?? true);
     this.material = mat;
     this.ctl = ctl;
     mesh.material = mat;
@@ -665,6 +713,9 @@ export class WarriorNativeRig {
           if (p >= 0) _q.premultiply(_qp.copy(this.W[p]).invert());
           b.quaternion.slerp(_q, w);
         }
+      } else if (this.unmappedRegion[i] >= 0) {
+        const w = this.gameW[this.unmappedRegion[i]];
+        if (w > 0.002) b.quaternion.slerp(this.restLocal[i], w);
       }
       if (p >= 0) this.W[i].copy(this.W[p]).multiply(b.quaternion);
       else this.W[i].copy(b.quaternion);

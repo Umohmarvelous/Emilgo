@@ -173,7 +173,7 @@ export interface NativeSpec {
   /** the file's clip for each part (a missing one: the game's pose instead) */
   clips: Partial<Record<"Idle" | "Walking" | "Running" | "Run_03" | "Dead" | "Arise", string>>;
   /** false: its own texture as painted (no skin tones, no colourway dye: a bought character, CHARS) */
-  paint?: boolean;
+  paint?: boolean | "female";
 }
 const mx = (n: string[]) => n.map((x) => `mixamorig${x}`);
 export const WARRIOR_SPEC: NativeSpec = {
@@ -195,7 +195,7 @@ export const FEMALE_SPEC: NativeSpec = {
   feet: mx(["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase"]),
   ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
   clips: { Running: "Running", Run_03: "Running" },
-  paint: false,
+  paint: "female",
 };
 export const MANNEQUIN_SPEC: NativeSpec = {
   map: UE_BONE_MAP,
