@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const OUT = process.env.OUT ?? "public/icons";
+const OUT = process.env.OUT ?? join(process.cwd(), "public/icons");
 mkdirSync(OUT, { recursive: true });
 
 // 10 Dec 2026 (the owner: "change a lot … not identical to the original image … maybe masking the shape to look like
