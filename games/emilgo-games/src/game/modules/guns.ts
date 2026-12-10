@@ -33,7 +33,7 @@ import type { MatchEvent, RuleModule } from "../core/module";
 import type { Rng } from "../../core/rng";
 import type { MeleeModule } from "./melee";
 import type { VehiclesModule } from "./vehicles";
-import { SPIDERS, spiderAt, type SpidersModule } from "./spiders";
+import { LEAP, MANN_HIT, SPIDERS, spiderAt, type SpidersModule } from "./spiders";
 
 export type PickupKind = "gun" | "ammo" | "plate" | "cash";
 
@@ -625,7 +625,16 @@ export class GunsModule implements RuleModule {
         spiderAt(st, m.elapsed - lag, _sp);
         const K = SPIDERS.kind[st.kind];
         const gy = m.world.space.floorAt(_sp.x, _sp.z, oy).h;
-        const ts = sphere(ox, oy, oz, dx, dy, dz, _sp.x, gy + K.y, _sp.z, K.r);
+        let ts = sphere(ox, oy, oz, dx, dy, dz, _sp.x, gy + K.y, _sp.z, K.r);
+        // (10 Dec 2026, the owner: "the mannequins are not dying": one ball at the waist let shots at the head and the
+        // legs through; a man-high mannequin is hit from shin to crown, a mid-leap one up in its arc)
+        if (st.kind === "mann") {
+          const air = st.leap && m.elapsed < st.t1 ? (() => { const u = Math.max(0, Math.min(1, (m.elapsed - st.t0) / Math.max(0.01, st.t1 - st.t0))); return 4 * LEAP.arc * u * (1 - u); })() : 0;
+          for (const [y, r] of MANN_HIT) {
+            const tk = sphere(ox, oy, oz, dx, dy, dz, _sp.x, gy + y + air, _sp.z, r);
+            if (tk >= 0 && (ts < 0 || tk < ts)) ts = tk;
+          }
+        }
         if (ts >= 0 && ts < best) {
           best = ts;
           kind = "spider";
