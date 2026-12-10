@@ -3,33 +3,31 @@
 // CC0 Universal Animation Library's clips and the mocap dances (tools/anim/operator.mjs, dances.mjs),
 // which play on any body on the game's skeleton (the zombies' scans too).
 //
-// Files (op/): jbw.bin (her body at the four detail levels, in the game's rest pose: her part per vertex
-// for her paint (jbwPaint.ts), her dynamics' chains (jbwDyn.ts)), jbw.lite.bin (levels 0–2, for the
-// EMILGO app's one file), op-clips.bin and op-dances.bin (per frame, each bone's local rotation and the
+// Files (op/): african_warrior.glb and female_warrior.glb (the two operators, each on its own rig: warriorNative.ts),
+// op-clips.bin and op-dances.bin (per frame, each game bone's local rotation and the
 // hips' offset). Loaded at boot beside the scans.
 
-import { type AnimationClip, AnimationMixer, BufferAttribute, BufferGeometry, type Group, Matrix4, Quaternion, type SkinnedMesh, Sphere, Vector3 } from "three";
+import { type AnimationClip, AnimationMixer, BufferAttribute, BufferGeometry, type Group, Matrix4, Quaternion, type SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import type { BuiltBody, Detail } from "./mesh";
-import { BONES, PROPORTIONS, type BoneName, type V3 } from "./skeleton";
+import { BONES, type BoneName, type V3 } from "./skeleton";
 import type { Body } from "./wardrobe";
 import type { DynData } from "./jbwDyn";
+import { PARENT } from "./skeleton";
 import urlClips from "./op/op-clips.bin?url";
 import urlDances from "./op/op-dances.bin?url";
 import urlWarrior from "./op/african_warrior.glb?url";
+import urlFemale from "./op/female_warrior.glb?url";
 
 /**
  * The operators' files:
  *   "m"  the African Warrior (op/african_warrior.glb): wired with his own original Mixamo skeleton,
  *        animations and poses directly (never mapped onto the game's BONES).
- *   "f"  ÀṢẸ, sold in the Store (tools/operator/jbw.ts: painted by part, jbwPaint.ts).
+ *   "f"  the female African warrior (op/female_warrior.glb, 9 Dec 2026: the owner's Meshy model, replacing ÀṢẸ):
+ *        on her own 34-joint Mixamo rig, her own Running clip; every other pose the game's, retargeted
+ *        (tools/operator/female.ts, FEMALE_SPEC).
  */
-const bodyUrl = (b: Body): Promise<string> =>
-  b === "f"
-    ? __HOST_BUILD__ === "emilgo" ? import("./op/jbw.lite.bin?url").then((f) => f.default) : import("./op/jbw.bin?url").then((f) => f.default)
-    : Promise.resolve(urlWarrior);
 
 /** Native operator template for "m" (African Warrior): original scene, skeleton, clips and rest positions. */
 export interface NativeOpTemplate {
@@ -106,34 +104,13 @@ export const NATIVE_BONE_MAP: Partial<Record<BoneName, string>> = {
 };
 
 let nativeOp: NativeOpTemplate | null = null;
+let femaleOp: NativeOpTemplate | null = null;
 
 
 /** Her dynamics (jbwDyn.ts) on the game's bones, and her paint's frame: positions ÷ scale = as sculpted. */
 export interface OpDyn extends DynData {
   scale: number;
   sockets: { name: string; bone: BoneName; at: [number, number, number] }[];
-}
-
-interface OpBody {
-  pos: Float32Array;
-  nor: Int8Array;
-  /** her part per vertex (labels) */
-  reg: Uint8Array;
-  ji: Uint8Array;
-  jw: Uint8Array;
-  levels: (Uint16Array | Uint32Array)[];
-  /** each vertex's chain links and their weights (jbwDyn.ts) */
-  di: Uint8Array;
-  dw: Uint8Array;
-  rest: Record<BoneName, V3>;
-  labels: string[];
-  dyn: OpDyn;
-  /** a textured body (the Black Spider): its UVs (u16 normalised), each vertex's colour (the far levels), and the
-   *  first level drawn with the texture */
-  uv: Uint16Array | null;
-  col: Uint8Array | null;
-  texLevels: number;
-  built: (BuiltBody | undefined)[];
 }
 
 export interface MocapClip {
@@ -151,7 +128,6 @@ export interface MocapClip {
   hips: Int16Array;
 }
 
-const bodies: Partial<Record<Body, OpBody>> = {};
 export const CLIPS: Record<string, MocapClip> = {};
 /** Game bone index for each packed bone. */
 let KEEP: number[] = [];
@@ -170,51 +146,6 @@ async function fetchBin(url: string): Promise<{ head: any; buf: ArrayBuffer; at:
 }
 
 const pad4 = (n: number) => n + ((4 - (n % 4)) % 4);
-
-function readBody(head: any, buf: ArrayBuffer, at: number): OpBody {
-  const N: number = head.n;
-  let o = at;
-  const P = new Int16Array(buf, o, N * 3);
-  o += pad4(P.byteLength);
-  const nor = new Int8Array(buf, o, N * 3);
-  o += pad4(nor.byteLength);
-  const reg = new Uint8Array(buf, o, N);
-  o += pad4(reg.byteLength);
-  const ji = new Uint8Array(buf, o, N * 4);
-  o += pad4(ji.byteLength);
-  const jw = new Uint8Array(buf, o, N * 4);
-  o += pad4(jw.byteLength);
-  // (two arrays the old suit used, unused by her: skipped)
-  o += pad4(N * 4);
-  o += pad4(N);
-  const levels: (Uint16Array | Uint32Array)[] = [];
-  for (const len of head.levels as number[]) {
-    const a = head.wide ? new Uint32Array(buf, o, len) : new Uint16Array(buf, o, len);
-    levels.push(a);
-    o += pad4(a.byteLength);
-  }
-  const pos = new Float32Array(N * 3);
-  const mn = head.mn as number[];
-  const mx = head.mx as number[];
-  for (let k = 0; k < N; k++) for (let c = 0; c < 3; c++) pos[k * 3 + c] = mn[c] + ((P[k * 3 + c] + 32768) / 65535) * (mx[c] - mn[c]);
-  const rest = {} as Record<BoneName, V3>;
-  for (const b of BONES) {
-    const v = head.rest[b] as [number, number, number] | undefined;
-    rest[b] = v ? { x: v[0], y: v[1], z: v[2] } : { x: 0, y: 0, z: 0 };
-  }
-  const di = new Uint8Array(buf, o, N * 4);
-  o += pad4(di.byteLength);
-  const dw = new Uint8Array(buf, o, N * 4);
-  o += pad4(dw.byteLength);
-  let uv: Uint16Array | null = null;
-  let col: Uint8Array | null = null;
-  if (head.uv) {
-    uv = new Uint16Array(buf, o, N * 2);
-    o += pad4(uv.byteLength);
-  }
-  if (head.col) col = new Uint8Array(buf, o, N * 3);
-  return { pos, nor, reg, ji, jw, levels, di, dw, rest, labels: head.labels, dyn: head.dyn, uv, col, texLevels: head.texLevels ?? 0, built: [] };
-}
 
 /** The game's bones → the owner's mannequin's (an Unreal-style skeleton: tools/operator/mannequin.ts). */
 export const UE_BONE_MAP: Partial<Record<BoneName, string>> = (() => {
@@ -253,6 +184,18 @@ export const WARRIOR_SPEC: NativeSpec = {
   feet: mx(["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End"]),
   ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
   clips: { Idle: "Idle", Walking: "Walking", Running: "Running", Run_03: "Run_03", Dead: "Dead", Arise: "Arise" },
+};
+/** 9 Dec 2026: the female warrior (op/female_warrior.glb): Mixamo names, two fingers a hand (middle, thumb), her one
+ *  clip "Running" for the run and the sprint; the rest of her poses are the game's (retargeted). */
+export const FEMALE_SPEC: NativeSpec = {
+  map: NATIVE_BONE_MAP,
+  root: "mixamorigHips",
+  hips: "mixamorigHips",
+  head: "mixamorigHead",
+  feet: mx(["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase"]),
+  ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
+  clips: { Running: "Running", Run_03: "Running" },
+  paint: false,
 };
 export const MANNEQUIN_SPEC: NativeSpec = {
   map: UE_BONE_MAP,
@@ -325,11 +268,17 @@ function buildNativeTemplate(scene: Group, animations: AnimationClip[], spec: Na
     rest[b] = p ? { ...p } : { x: 0, y: 0, z: 0 };
   }
   for (const fb of ["jaw", "eyeL", "eyeR", "lidL", "lidR"] as const) rest[fb] = { ...rest.head };
+  // (a game bone the rig has no joint for, a finger she lacks: at its parent's joint, never at the origin)
+  for (const b of BONES) {
+    const p = PARENT[b];
+    if (p && !(spec.map[b] && posByJoint.has(spec.map[b]!))) rest[b] = { ...rest[p] };
+  }
   // (by the part each plays: Idle, Walking, Running, Run_03, Dead, Arise)
   const clips: Record<string, AnimationClip> = {};
   for (const [part, name] of Object.entries(spec.clips)) {
     const a = animations.find((x) => x.name === name);
-    if (a) clips[part] = a;
+    // (one clip in two parts, her run as the sprint too: its own copy, so each part has its own action)
+    if (a) clips[part] = Object.values(clips).includes(a) ? a.clone() : a;
   }
   // A clip's speed: in place, the planted foot slides back a step per half cycle (two steps a cycle).
   const speedOf: Record<string, number> = { Idle: 0, Walking: 1.4, Running: 4.2, Run_03: 6.5 };
@@ -437,12 +386,16 @@ let loading: Promise<void> | null = null;
 /** The operators' files and the clips. Safe to call more than once. */
 export function loadOperators(): Promise<void> {
   loading ??= Promise.all([
-    bodyUrl("m").then((url) =>
-      import("three/examples/jsm/libs/meshopt_decoder.module.js").then(({ MeshoptDecoder }) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url)).then((gltf) => {
-        nativeOp = buildNativeTemplate(gltf.scene, gltf.animations, WARRIOR_SPEC);
-      }),
+    import("three/examples/jsm/libs/meshopt_decoder.module.js").then(({ MeshoptDecoder }) =>
+      Promise.all([
+        new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(urlWarrior).then((gltf) => {
+          nativeOp = buildNativeTemplate(gltf.scene, gltf.animations, WARRIOR_SPEC);
+        }),
+        new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(urlFemale).then((gltf) => {
+          femaleOp = buildNativeTemplate(gltf.scene, gltf.animations, FEMALE_SPEC);
+        }),
+      ]),
     ),
-    bodyUrl("f").then((url) => fetchBin(url).then(({ head, buf, at }) => void (bodies.f = readBody(head, buf, at)))),
     fetchBin(urlClips).then(({ head, buf, at }) => {
       KEEP = head.keep;
       KEEP.forEach((b, j) => (SLOT[b] = j));
@@ -497,39 +450,57 @@ export function operatorsReady(): boolean {
   return ready;
 }
 
-/** A body's dynamics and paint frame (after loadOperators). */
-export function operatorDyn(body: Body): OpDyn | null {
-  return bodies[body]?.dyn ?? null;
+/** The old ÀṢẸ's dynamics (gone with her, 9 Dec 2026): no body has any now. */
+export function operatorDyn(_body: Body): OpDyn | null {
+  return null;
 }
 
 export function nativeOpTemplate(): NativeOpTemplate | null {
   return nativeOp;
 }
 
+/** The female warrior's template (body "f"), once loaded. */
+export function femaleOpTemplate(): NativeOpTemplate | null {
+  return femaleOp;
+}
+
+/** A body's own template: "f" the female warrior, else the African Warrior. */
+function templateOf(body: Body): NativeOpTemplate | null {
+  return body === "f" ? femaleOp : nativeOp;
+}
+
 /** Does this body use its own native GLTF skeleton and animations instead of the game's BONES? */
 export function operatorNative(body: Body): boolean {
-  return body === "m" && !!nativeOp;
+  return !!templateOf(body);
 }
+
+/**
+ * Where the kit's items were fitted (tools/operator/kit.ts: on the old ÀṢẸ, 1 Dec 2026): her head and chest joints and
+ * the depth of her back at the chest (m), kept as numbers when her body was deleted (9 Dec 2026).
+ */
+const KIT_REF: Partial<Record<BoneName, V3>> = { head: { x: -0.00386, y: 1.49116, z: 0.03348 }, chest: { x: -0.00386, y: 1.14772, z: 0.04207 } };
+const KIT_REF_BACK = -0.08383;
 
 const shifts = new Map<string, [number, number, number]>();
 /**
- * The kit's items are fitted to the warrior (tools/operator/kit.ts): on another body, how far to move one that
- * rides `bone` (the head or the chest) so it sits on that body's surface as it sits on hers: the bone's rest
- * height, and for the chest the back's depth.
+ * The kit's items are fitted to the old warrior (tools/operator/kit.ts): on a body, how far to move one that rides
+ * `bone` (the head or the chest) so it sits on that body's surface as it sat on hers: the bone's rest height, and for
+ * the chest the back's depth.
  */
 export function kitShift(body: Body, bone: BoneName): [number, number, number] {
   const key = `${body}|${bone}`;
   let s = shifts.get(key);
   if (s) return s;
-  const f = bodies.f;
-  if (!f || body === "f") {
+  const t = templateOf(body);
+  const ref = KIT_REF[bone];
+  if (!t || !ref) {
     s = [0, 0, 0];
-  } else if (body === "m" && nativeOp) {
-    const rest = nativeOp.rest;
+  } else {
+    const rest = t.rest;
     let backZ = rest[bone].z;
     if (bone === "chest") {
       let sm: SkinnedMesh | null = null;
-      nativeOp.scene.traverse((o) => {
+      t.scene.traverse((o) => {
         if (!sm && (o as SkinnedMesh).isSkinnedMesh) sm = o as SkinnedMesh;
       });
       const pos = sm ? (sm as SkinnedMesh).geometry.attributes.position : null;
@@ -540,101 +511,15 @@ export function kitShift(body: Body, bone: BoneName): [number, number, number] {
         if (z !== Infinity) backZ = z;
       }
     }
-    const backF = (() => {
-      const y = f.rest[bone].y;
-      let z = Infinity;
-      for (let k = 0; k < f.pos.length; k += 3) if (Math.abs(f.pos[k]) < 0.06 && Math.abs(f.pos[k + 1] - y) < 0.05) z = Math.min(z, f.pos[k + 2]);
-      return z === Infinity ? f.rest[bone].z : z;
-    })();
-    s = [rest[bone].x - f.rest[bone].x, rest[bone].y - f.rest[bone].y, bone === "chest" ? backZ - backF : rest[bone].z - f.rest[bone].z];
-  } else {
-    const a = bodies[body];
-    if (!a || a === f) s = [0, 0, 0];
-    else {
-      const back = (b: OpBody): number => {
-        const y = b.rest[bone].y;
-        let z = Infinity;
-        for (let k = 0; k < b.pos.length; k += 3) if (Math.abs(b.pos[k]) < 0.06 && Math.abs(b.pos[k + 1] - y) < 0.05) z = Math.min(z, b.pos[k + 2]);
-        return z === Infinity ? b.rest[bone].z : z;
-      };
-      s = [a.rest[bone].x - f.rest[bone].x, a.rest[bone].y - f.rest[bone].y, bone === "chest" ? back(a) - back(f) : a.rest[bone].z - f.rest[bone].z];
-    }
+    s = [rest[bone].x - ref.x, rest[bone].y - ref.y, bone === "chest" ? backZ - KIT_REF_BACK : rest[bone].z - ref.z];
   }
   shifts.set(key, s);
   return s;
 }
 
-/** Is this body textured (native operator) rather than painted by part (ÀṢẸ)? */
-export function operatorTextured(body: Body): boolean {
-  return body === "m" || !!bodies[body]?.uv;
-}
-
-/** The operator's body at a detail level (cached), as a BuiltBody the Human can wear. */
-export function operatorBody(body: Body, want: Detail): BuiltBody {
-  const b = bodies[body] ?? bodies.f!;
-  // The app's lite files stop at level 2.
-  const level = Math.min(want, b.levels.length - 1) as Detail;
-  let built = b.built[level];
-  if (built) return built;
-  const g = new BufferGeometry();
-  // Only the vertices this level uses (compacted), so the far level costs little.
-  const src = b.levels[level];
-  const map = new Int32Array(b.pos.length / 3).fill(-1);
-  let n = 0;
-  for (let k = 0; k < src.length; k++) if (map[src[k]] < 0) map[src[k]] = n++;
-  const pos = new Float32Array(n * 3);
-  const nor = new Int8Array(n * 3);
-  const reg = new Uint8Array(n);
-  const ji = new Uint8Array(n * 4);
-  const jw = new Uint8Array(n * 4);
-  const di = new Uint8Array(n * 4);
-  const dw = new Uint8Array(n * 4);
-  for (let k = 0; k < map.length; k++) {
-    const m = map[k];
-    if (m < 0) continue;
-    for (let c = 0; c < 3; c++) {
-      pos[m * 3 + c] = b.pos[k * 3 + c];
-      nor[m * 3 + c] = b.nor[k * 3 + c];
-    }
-    reg[m] = b.reg[k];
-    for (let c = 0; c < 4; c++) {
-      ji[m * 4 + c] = b.ji[k * 4 + c];
-      jw[m * 4 + c] = b.jw[k * 4 + c];
-      di[m * 4 + c] = b.di[k * 4 + c];
-      dw[m * 4 + c] = b.dw[k * 4 + c];
-    }
-  }
-  const idx = n > 65535 ? new Uint32Array(src.length) : new Uint16Array(src.length);
-  for (let k = 0; k < src.length; k++) idx[k] = map[src[k]];
-  if (b.uv && b.col) {
-    // textured: the UVs; and the far levels (welded, below texLevels) their colour per vertex instead
-    const uv = new Uint16Array(n * 2);
-    const col = new Uint8Array(n * 3);
-    for (let k = 0; k < map.length; k++) {
-      const m = map[k];
-      if (m < 0) continue;
-      uv[m * 2] = b.uv[k * 2];
-      uv[m * 2 + 1] = b.uv[k * 2 + 1];
-      col[m * 3] = b.col[k * 3];
-      col[m * 3 + 1] = b.col[k * 3 + 1];
-      col[m * 3 + 2] = b.col[k * 3 + 2];
-    }
-    g.setAttribute("uv", new BufferAttribute(uv, 2, true));
-    g.setAttribute("_col", new BufferAttribute(col, 3, true));
-    g.setAttribute("_tex", new BufferAttribute(new Uint8Array(n).fill(level >= b.texLevels ? 1 : 0), 1));
-  }
-  g.setAttribute("position", new BufferAttribute(pos, 3));
-  g.setAttribute("normal", new BufferAttribute(nor, 3, true));
-  g.setAttribute("_part", new BufferAttribute(reg, 1));
-  g.setAttribute("_dynidx", new BufferAttribute(di, 4));
-  g.setAttribute("_dynw", new BufferAttribute(dw, 4, true));
-  g.setAttribute("skinIndex", new BufferAttribute(ji, 4));
-  g.setAttribute("skinWeight", new BufferAttribute(jw, 4, true));
-  g.setIndex(new BufferAttribute(idx, 1));
-  g.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 1.6);
-  built = { geometry: g, rest: b.rest, prop: PROPORTIONS[b === bodies.m ? "m" : "f"], scale: 1, triangles: src.length / 3 };
-  b.built[level] = built;
-  return built;
+/** Is this body textured (a native operator) rather than painted by part? Every operator is now. */
+export function operatorTextured(_body: Body): boolean {
+  return true;
 }
 
 // ── Clips ───────────────────────────────────────────────────────────────────

@@ -534,21 +534,6 @@ export class WarriorNativeRig {
     const arising = this.ariseLeft > 0;
     const moving = speed > 0.3;
     const side = moving ? Math.min(1, Math.max(0, (Math.abs(a.moveYaw) - 0.45) / 0.5)) : 0;
-    // (a body with no walk of its own walks on the game's pose)
-    const noWalk = moving && !this.actions.has("Walking") ? 1 : 0;
-    const whole = arising ? 0 : Math.max(a.clip || a.emote || a.action ? 1 : 0, a.sit, a.slide, a.swim, Math.max(0, a.stance - 1), noWalk);
-    // (Shooter-style: the crouch is the game's knees taken 70% of the way and the back kept nearly upright, the
-    // jump the game's tucked legs under his own arms and torso, not its arms flung wide.)
-    const up = Math.min(1, air * 1.4);
-    const crouch = Math.min(1, a.stance);
-    const legs = arising ? 0 : Math.max(whole, up, 0.7 * crouch, side);
-    const torso = arising ? 0 : Math.max(whole, 0.3 * crouch, 0.25 * up);
-    const arms = arising ? 0 : Math.max(whole, a.weapon > 0 ? 1 : 0);
-    const k = 1 - Math.exp(-dt * 12);
-    this.gameW[0] += (legs - this.gameW[0]) * k;
-    this.gameW[1] += (torso - this.gameW[1]) * k;
-    this.gameW[2] += (arms - this.gameW[2]) * k;
-
     // His locomotion: idle → walk → run → sprint by speed, each played at the speed's rate.
     const t: Record<Loco, number> = { Idle: 0, Walking: 0, Running: 0, Run_03: 0 };
     if (speed < 0.3) t.Idle = 1;
@@ -565,9 +550,28 @@ export class WarriorNativeRig {
       t.Running = 1 - u;
       t.Run_03 = u;
     }
+    // (what a body has no clip of its own for, standing, walking or running, is the game's pose: 9 Dec 2026, the
+    // female warrior has only her run)
+    let own = 0;
+    for (const n of LOCO) if (this.actions.has(n)) own += t[n];
+    const noWalk = 1 - Math.min(1, own);
+    const whole = arising ? 0 : Math.max(a.clip || a.emote || a.action ? 1 : 0, a.sit, a.slide, a.swim, Math.max(0, a.stance - 1), noWalk);
+    // (Shooter-style: the crouch is the game's knees taken 70% of the way and the back kept nearly upright, the
+    // jump the game's tucked legs under his own arms and torso, not its arms flung wide.)
+    const up = Math.min(1, air * 1.4);
+    const crouch = Math.min(1, a.stance);
+    const legs = arising ? 0 : Math.max(whole, up, 0.7 * crouch, side);
+    const torso = arising ? 0 : Math.max(whole, 0.3 * crouch, 0.25 * up);
+    const arms = arising ? 0 : Math.max(whole, a.weapon > 0 ? 1 : 0);
+    const k = 1 - Math.exp(-dt * 12);
+    this.gameW[0] += (legs - this.gameW[0]) * k;
+    this.gameW[1] += (torso - this.gameW[1]) * k;
+    this.gameW[2] += (arms - this.gameW[2]) * k;
+
     const kl = 1 - Math.exp(-dt * 9);
     for (const n of LOCO) this.locoW[n] += (t[n] - this.locoW[n]) * kl;
-    const sum = LOCO.reduce((s, n) => s + this.locoW[n], 0) || 1;
+    // (over the clips this body has: one it lacks leaves no gap to its bind pose)
+    const sum = LOCO.reduce((s, n) => s + (this.actions.has(n) ? this.locoW[n] : 0), 0) || 1;
     // One clock for the moving clips (each one's phase kept in step: a crossfade with the feet together).
     // (In the air his stride holds where it was: the run's clock all but stops until he lands.)
     const hang = 1 - 0.85 * up;

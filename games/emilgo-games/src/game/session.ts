@@ -3104,13 +3104,6 @@ export class Game {
     const def = this.ffaPick();
     if (this.playMode === "lagos") {
       void this.ensureNaija("naija-world");
-      const seen = this.settings.ffaSeen.split(",").filter(Boolean);
-      if (!seen.includes(STAKED_MODE)) {
-        this.settings.ffaSeen = [...seen, STAKED_MODE].join(",");
-        saveSettings(this.host, this.settings);
-        this.cards.show(STAKED_MODE, () => this.goFfa());
-        return;
-      }
       this.vError = null;
       this.vClosed = null;
       this.showMatchMenu();

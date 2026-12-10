@@ -46,7 +46,7 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
-import { charTemplate, CLIPS as OP_CLIPS, isChar, kitShift, loadChar, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorBody, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
+import { charTemplate, CLIPS as OP_CLIPS, femaleOpTemplate, isChar, kitShift, loadChar, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
 import { jbwPaint, mythicClock, type PaintCtl } from "./jbwPaint";
 import { TONE_INDEX, WAY_INDEX } from "./colourways";
@@ -104,14 +104,9 @@ function bodyFor(look: Look, level: Detail): Body {
 
 /** The operator's body (op.ts) at a level, with its ground hull: one per body and level. */
 function opBodyFor(look: Look, level: Detail): Body {
-  const key = `${level}|op|${look.body}`;
-  let b = bodies.get(key);
-  if (!b) {
-    const built = operatorBody(look.body, level);
-    b = { ...built, contacts: hullOf(built, MAIN_BONES, DIRS), contactsAll: hullOf(built, BONES.length, DIRS_DOWN, true) };
-    bodies.set(key, b);
-  }
-  return b;
+  // (every operator is on its own rig now (warriorNative.ts): the game's hidden skeleton under it rests as the game's
+  // own body does, the rest its clips and poses were made for; 9 Dec 2026, the old ÀṢẸ's body that stood in is gone)
+  return bodyFor(look, level);
 }
 
 function textureFor(look: Look, tier: Tier, size: number): CanvasTexture {
@@ -379,7 +374,7 @@ function katanaHold(rest: Record<BoneName, { x: number; y: number; z: number }>,
 
 /** A native body's template by nativeKey ("mann", "warrior", a character's id), if its file has come. */
 function nativeTemplate(key: string): import("./op").NativeOpTemplate | null {
-  return key === "mann" ? mannequinTemplate() : key === "warrior" ? nativeOpTemplate() : charTemplate(key);
+  return key === "mann" ? mannequinTemplate() : key === "warrior" ? nativeOpTemplate() : key === "female" ? femaleOpTemplate() : charTemplate(key);
 }
 
 export class Human {
@@ -667,11 +662,11 @@ export class Human {
     this.showKit();
   }
 
-  /** Which native body is worn now: "warrior", "mann" (nativeKey) or a character's id. */
+  /** Which native body is worn now: "warrior", "female", "mann" (nativeKey) or a character's id. */
   private nativeIs = "warrior";
   /** The one this body should wear: the mannequin (other players in the lobby rooms), a bought character, the Warrior. */
   private nativeKey(): string {
-    return this.mannequin ? "mann" : isChar(this.worn.char) ? this.worn.char : "warrior";
+    return this.mannequin ? "mann" : isChar(this.worn.char) ? this.worn.char : this.look.body === "f" ? "female" : "warrior";
   }
 
   /**
