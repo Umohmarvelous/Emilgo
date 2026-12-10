@@ -13,6 +13,7 @@ import { installMultiTouchClicks } from "./input/multitouch";
 import { watchLoads } from "./ui/busy";
 import { loadOperators, loadScans } from "./world/human";
 import { detectHost } from "./platform";
+import { loadAdSense } from "./platform/adsense";
 import { loadSettings } from "./settings";
 
 // v11: the loading container counts the game's asset loads from the start.
@@ -123,6 +124,7 @@ async function boot(): Promise<void> {
   progress(0.25, "Loading Model...");
   const host = await detectHost();
   mark("host");
+  loadAdSense(host);
   progress(0.55, "Fetching api...");
   const settings = loadSettings(host);
 

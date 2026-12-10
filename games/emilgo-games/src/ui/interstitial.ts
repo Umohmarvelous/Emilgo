@@ -29,12 +29,24 @@ export function showInterstitial(parent: HTMLElement, onBefore?: () => void, onA
         onAfter?.();
         done();
       };
+      // adBreakDone always comes last. Google had nothing to show (not approved yet, capped, no fill): the house
+      // ad takes the slot instead, as before Google's tag was there.
+      const doneBreak = (info: unknown) => {
+        if (finished) return;
+        const status = (info as { breakStatus?: string } | null)?.breakStatus;
+        if (status !== "viewed" && house) {
+          finished = true;
+          houseAd(parent, onBefore, onAfter).then(done);
+          return;
+        }
+        end();
+      };
       try {
-        ab({ type: "next", name: "store-purchase", beforeAd: onBefore, afterAd: end, adBreakDone: end });
+        ab({ type: "next", name: "store-purchase", beforeAd: onBefore, adBreakDone: doneBreak });
       } catch {
         end();
       }
-      // A network with nothing to show calls adBreakDone at once; one that never answers can't hold the purchase.
+      // One that never answers can't hold the purchase.
       setTimeout(end, 45_000);
     });
   }
