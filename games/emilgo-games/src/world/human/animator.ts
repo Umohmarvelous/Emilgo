@@ -1127,13 +1127,20 @@ function curl(out: Pose, L: "L" | "R", k: number, bias = 0): void {
   out.set(`thumb2${L}` as BoneName, (-0.1 - k * 0.4) * (1 - bias * 0.5), 0, s * 0.3 * k);
 }
 
+/** The relaxed stance: the upper arms' turn in toward the body, and the shoulders' drop (radians, about z). */
+const RELAX_IN = -0.09;
+const RELAX_CLAV = -0.08;
 /** Lobby stances. */
 function posePose(id: PoseId, t: number, seed: number, out: Pose): void {
   const b = Math.sin(t * 2 + seed) * 0.02;
   switch (id) {
     case "relaxed":
-      out.set("upperArmL", 0.05, 0, 0.1);
-      out.set("upperArmR", 0.05, 0, -0.1);
+      // (10 Dec 2026, the owner: "the idle pose is taking my operator's shoulders up": the arms hang at the sides, in
+      // from the skeleton's A-pose rest, the shoulders let down a touch)
+      out.set("upperArmL", -0.06, 0, RELAX_IN);
+      out.set("upperArmR", -0.06, 0, -RELAX_IN);
+      out.set("clavL", 0, 0, RELAX_CLAV);
+      out.set("clavR", 0, 0, -RELAX_CLAV);
       out.set("foreArmL", -0.2);
       out.set("foreArmR", -0.2);
       out.set("head", 0.02 + b, Math.sin(t * 0.3) * 0.25);

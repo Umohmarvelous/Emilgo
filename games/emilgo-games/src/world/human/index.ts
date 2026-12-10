@@ -46,6 +46,7 @@ import { rot } from "./rot";
 import { normalMapFor } from "./normals";
 import { loadScanLevel, onScanLevel, scanReady, scanStamp } from "./scanbody";
 import { OUTFIT_BY_ID, paintKey, scanPaintKey, shapeKey, type Look } from "./wardrobe";
+import femaleSkeleton from "./op/female-skeleton.json";
 import { charTemplate, CLIPS as OP_CLIPS, femaleOpTemplate, isChar, kitShift, loadChar, loadMannequin, MANNEQUIN_SPEC, mannequinTemplate, nativeOpTemplate, onOperatorsReady, operatorDyn, operatorNative, operatorsReady, operatorTextured } from "./op";
 import { JbwDynamics } from "./jbwDyn";
 import { jbwPaint, mythicClock, type PaintCtl } from "./jbwPaint";
@@ -106,8 +107,17 @@ function bodyFor(look: Look, level: Detail): Body {
 function opBodyFor(look: Look, level: Detail): Body {
   // (every operator is on its own rig now (warriorNative.ts): the game's hidden skeleton under it rests as the game's
   // own body does, the rest its clips and poses were made for; 9 Dec 2026, the old ÀṢẸ's body that stood in is gone)
-  return bodyFor(look, level);
+  const b = bodyFor(look, level);
+  if (look.body !== "f") return b;
+  // 10 Dec 2026 (the owner: "for the female warrior, let her use the skeleton of the old female warrior but still keeping
+  // her running animation"): the female's hidden skeleton is the old female warrior's own, joint for joint
+  // (op/female-skeleton.json, from her deleted body): every pose she had plays on the new model as it played on her.
+  let f = femaleBodies.get(b);
+  if (!f) femaleBodies.set(b, (f = { ...b, rest: FEMALE_SKELETON }));
+  return f;
 }
+const femaleBodies = new WeakMap<Body, Body>();
+const FEMALE_SKELETON = Object.fromEntries(Object.entries(femaleSkeleton as unknown as Record<string, [number, number, number]>).map(([k, [x, y, z]]) => [k, { x, y, z }])) as Record<BoneName, { x: number; y: number; z: number }>;
 
 function textureFor(look: Look, tier: Tier, size: number): CanvasTexture {
   const key = `${tier}|${size}|${scanReady() ? scanPaintKey(look) : paintKey(look)}`;
