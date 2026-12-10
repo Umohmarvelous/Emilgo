@@ -100,7 +100,7 @@ function preloadScans(): Plugin {
  * deploy script builds from a clean checkout). The EMILGO app's single file
  * never carries them; it streams them from the site.
  */
-function siteAssets(): Plugin {
+function siteAssets(skip?: RegExp): Plugin {
   const dir = resolve(process.env.ASSET_DIR ?? resolve(__dirname, "assets-site"));
   const TYPES: Record<string, string> = { ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".ktx2": "image/ktx2", ".glb": "model/gltf-binary", ".json": "application/json", ".hdr": "image/vnd.radiance", ".txt": "text/plain", ".bin": "application/octet-stream" };
   let out = "";
@@ -123,7 +123,8 @@ function siteAssets(): Plugin {
     },
     closeBundle() {
       if (!existsSync(dir) || !out) return;
-      for (const sub of ["music", "lib", "voice", "voice-us"]) if (existsSync(join(dir, sub))) cpSync(join(dir, sub), join(out, sub), { recursive: true });
+      for (const sub of ["music", "lib", "voice", "voice-us"])
+        if (existsSync(join(dir, sub))) cpSync(join(dir, sub), join(out, sub), { recursive: true, filter: (f) => !skip || !skip.test(f) });
     },
   };
 }
@@ -161,6 +162,27 @@ function siteMeta(): Plugin {
   };
 }
 
+/**
+ * The Playgama build (wiki.playgama.com/playgama/bridge-sdk/setup): the Bridge SDK as the FIRST script in <head>,
+ * loaded plainly (not async, not from code), and playgama-bridge-config.json beside index.html (a missing or
+ * invalid one fails their automatic check).
+ */
+function playgamaBuild(): Plugin {
+  return {
+    name: "emilgo-games-playgama",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        return html.replace(/<head>/, '<head>\n    <script src="https://bridge.playgama.com/v2/stable/playgama-bridge.js"></script>');
+      },
+    },
+    generateBundle() {
+      // Bridge's own gap between interstitials (its default, written down so moderation sees it).
+      this.emitFile({ type: "asset", fileName: "playgama-bridge-config.json", source: JSON.stringify({ advertisement: { minimumDelayBetweenInterstitial: 60 } }, null, 2) + "\n" });
+    },
+  };
+}
+
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -168,17 +190,18 @@ function escapeRe(s: string): string {
 export default defineConfig(({ mode }) => {
   const emilgo = mode === "emilgo";
   const web = mode === "web";
+  const playgama = mode === "playgama";
   return {
     base: "./",
     define: {
-      __HOST_BUILD__: JSON.stringify(emilgo ? "emilgo" : "web"),
+      __HOST_BUILD__: JSON.stringify(emilgo ? "emilgo" : playgama ? "playgama" : "web"),
     },
     server: { headers: { "Content-Security-Policy": FRAME_ANCESTORS } },
     preview: { headers: { "Content-Security-Policy": FRAME_ANCESTORS } },
     build: {
       // Old Android WebViews and iOS 14 Safari still out there: transpile down.
       target: "es2019",
-      outDir: emilgo ? "dist-emilgo" : web ? "dist-web" : "dist",
+      outDir: emilgo ? "dist-emilgo" : web ? "dist-web" : playgama ? "dist-playgama" : "dist",
       emptyOutDir: true,
       sourcemap: false,
       reportCompressedSize: true,
@@ -197,7 +220,12 @@ export default defineConfig(({ mode }) => {
     plugins: [
       // v9: custom-assets/ (the owner's drop-in folder: music, sfx, voice, pictures).
       customAssets({ emilgo, siteBase: "https://milgogames.pages.dev/", dir: resolve(__dirname, "custom-assets") }),
-      ...(emilgo ? [stripVatarSdk(), stripSiteLinks(), singleFile()] : [preloadScans(), siteAssets(), siteMeta()]),
+      ...(emilgo
+        ? [stripVatarSdk(), stripSiteLinks(), singleFile()]
+        : playgama
+          ? // No Vatar SDK, no link card; the Max-tier models stay out (Playgama's 300 MB limit; Max draws as High).
+            [stripVatarSdk(), playgamaBuild(), preloadScans(), siteAssets(/\.max\.[a-z0-9]+$/)]
+          : [preloadScans(), siteAssets(), siteMeta()]),
     ],
   };
 });

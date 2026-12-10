@@ -12,6 +12,7 @@
 import { el, esc } from "./dom";
 import { icon } from "./icons";
 import { t } from "./i18n";
+import { playgamaBridge } from "../platform/playgama";
 
 type AdBreak = (o: { type: string; name: string; beforeAd?: () => void; afterAd?: () => void; adBreakDone?: (info: unknown) => void }) => void;
 
@@ -19,6 +20,9 @@ type AdBreak = (o: { type: string; name: string; beforeAd?: () => void; afterAd?
 export const HOUSE_AD_SECONDS = 5;
 
 export function showInterstitial(parent: HTMLElement, onBefore?: () => void, onAfter?: () => void, house = true): Promise<void> {
+  // Playgama: its own ad only, never ours or Google's. Pause and sound follow Bridge's own events (the host),
+  // so onBefore/onAfter are left out here: unmuting after the ad would override the portal's mute.
+  if (__HOST_BUILD__ === "playgama") return playgamaAd();
   const ab = (window as unknown as { adBreak?: AdBreak }).adBreak;
   if (typeof ab === "function") {
     return new Promise((done) => {
@@ -91,5 +95,29 @@ function houseAd(parent: HTMLElement, onBefore?: () => void, onAfter?: () => voi
     });
     parent.append(root);
     requestAnimationFrame(() => root.classList.add("in"));
+  });
+}
+
+/** Playgama's interstitial through Bridge; resolves when it closes, fails, or is skipped (Bridge's minimum gap). */
+function playgamaAd(): Promise<void> {
+  const b = playgamaBridge();
+  if (!b || b.advertisement.isInterstitialSupported === false) return Promise.resolve();
+  return new Promise((done) => {
+    let finished = false;
+    const end = () => {
+      if (finished) return;
+      finished = true;
+      done();
+    };
+    try {
+      b.advertisement.on(b.EVENT_NAME.INTERSTITIAL_STATE_CHANGED, (state) => {
+        if (state === "closed" || state === "failed") end();
+      });
+      b.advertisement.showInterstitial();
+    } catch {
+      end();
+    }
+    // The game goes on even if the ad never answers (their rule 2.1.7).
+    setTimeout(end, 45_000);
   });
 }

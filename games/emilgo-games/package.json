@@ -8,6 +8,7 @@
     "dev": "vite --host",
     "build": "npm run typecheck && vite build",
     "build:emilgo": "npm run typecheck && vite build --mode emilgo && node scripts/embed.mjs",
+    "build:playgama": "npm run typecheck && bash scripts/playgama-zip.sh",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "server:dev": "node server/build.mjs --watch",

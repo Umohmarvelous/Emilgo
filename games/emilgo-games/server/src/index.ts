@@ -133,6 +133,20 @@ const ORIGINS = (process.env.GAMES_ORIGINS ?? "")
   .map((s) => s.trim())
   .filter(Boolean);
 
+/**
+ * An allowed page: an exact origin, or "https://*.example.com" for any subdomain of it (the portals that host the
+ * Playgama build serve each game from their own CDN subdomains).
+ */
+export function originAllowed(origin: string, list: readonly string[]): boolean {
+  if (!list.length) return true;
+  for (const o of list) {
+    if (o === origin) return true;
+    const m = /^(https?):\/\/\*\.(.+)$/.exec(o);
+    if (m && origin.startsWith(`${m[1]}://`) && origin.slice(m[1].length + 3).endsWith(`.${m[2]}`)) return true;
+  }
+  return false;
+}
+
 const vatarCfg = vatarConfigFromEnv(process.env);
 const vatar = vatarCfg ? new VatarApi(vatarCfg) : null;
 // Match events, without player ids or names: enough to operate, nothing to leak.
@@ -355,7 +369,7 @@ const wss = new WebSocketServer({
   maxPayload: NET.maxMessageBytes,
   perMessageDeflate: false, // CPU per message matters more than bytes at 6 KB/s
   verifyClient: ({ req, origin }: { req: IncomingMessage; origin: string }, done: (ok: boolean, code?: number, msg?: string, headers?: Record<string, string>) => void) => {
-    if (ORIGINS.length && !ORIGINS.includes(origin)) return done(false, 403);
+    if (!originAllowed(origin, ORIGINS)) return done(false, 403);
     if (peers.size >= MAX_PEERS) return done(false, 503);
     if ((perIp.get(addressOf(req)) ?? 0) >= MAX_PER_IP) return done(false, 429);
     // v8 (B2): a socket meant for another machine of this app (its ?m=): Fly's proxy replays it there.

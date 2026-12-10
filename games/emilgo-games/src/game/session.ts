@@ -354,7 +354,7 @@ export class Game {
     this.cards = new HowTo(ui);
     this.adSheet = new AdvertiseSheet(ui, () => this.server);
     // v8 (A8): the owner's billboards switch, as the server last said (off until a server says it's on).
-    this.boardsOpen = host.load("boards-on") === "1";
+    this.boardsOpen = host.kind !== "playgama" && host.load("boards-on") === "1";
     this.cards.staked = !!host.matches;
     this.chat.onSend((text) => this.net?.send({ t: "chat", text }));
     this.friends = new Friends(
@@ -477,6 +477,9 @@ export class Game {
     // ── Host lifecycle ──
     host.onPause(() => this.hostPause());
     host.onResume(() => this.hostResume());
+    // Playgama's sound switch (an ad, or the portal's own mute): silent until it says otherwise.
+    host.onAudio?.((on) => this.sound.hush(!on));
+    if (host.kind === "playgama" && (host as unknown as { audioOn(): boolean }).audioOn() === false) this.sound.hush(true);
     host.onBack(() => this.back());
     host.onIdentity(() => {
       if (this.screens.name === "lobby") this.screens.setPlayer(null, host);
@@ -1142,7 +1145,7 @@ export class Game {
     setLiveOff(off.filter((x) => x !== "billboards"));
     this.host.save("modes-off", JSON.stringify(off.filter((x) => x !== "billboards")));
     // v8 (A8): "billboards" in the list is the owner's switch, off.
-    this.boardsOpen = !off.includes("billboards");
+    this.boardsOpen = this.host.kind !== "playgama" && !off.includes("billboards");
     this.host.save("boards-on", this.boardsOpen ? "1" : "0");
     if (!this.boardsOpen && this.adSheet.open) this.adSheet.close();
     if (this.screens.name === "play") this.showPlay();
@@ -3427,6 +3430,9 @@ export class Game {
     this.loop.setFpsCap(30);
     saveSettings(this.host, this.settings);
     this.maybeGetApp(r.seconds, mvpLen);
+    // Playgama: its full-screen ad at the logical pause between matches (its rules 2.1.2–2.1.3; Bridge keeps the
+    // minimum gap between them). The results stay underneath; the game is paused and silent while it plays.
+    if (this.host.kind === "playgama") setTimeout(() => void showInterstitial(this.uiRoot, () => this.sound.hush(true), () => this.sound.hush(false), false), 2500 + mvpLen * 1000);
   }
 
   /** v9: the MVP cinematic's end (its time, or a tap): the camera lets go and the results come up. */

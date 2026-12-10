@@ -85,7 +85,9 @@ export function autoTier(gl?: WebGLRenderingContext | WebGL2RenderingContext | n
 
 /** `cap`: Auto only — the highest tier this phone has shown it can hold (stepped down while playing). */
 export function tierSpec(setting: GraphicsTier, gl?: WebGLRenderingContext | WebGL2RenderingContext | null, cap: Tier = 2): TierSpec {
-  if (setting === "max") return SPECS[3];
+  // The Playgama build ships without the Max models (its 300 MB limit): Max draws as High there.
+  if (setting === "max" && __HOST_BUILD__ !== "playgama") return SPECS[3];
+  if (setting === "max") return isPhone() ? PHONE_HIGH : SPECS[2];
   const t: Tier = setting === "low" ? 0 : setting === "medium" ? 1 : setting === "high" ? 2 : (Math.min(autoTier(gl), cap) as Tier);
   return t === 2 && isPhone() ? PHONE_HIGH : SPECS[t];
 }

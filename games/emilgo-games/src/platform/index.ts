@@ -27,6 +27,10 @@ function vatarReady(ms: number): Promise<boolean> {
 }
 
 export async function detectHost(): Promise<Host> {
+  if (__HOST_BUILD__ === "playgama") {
+    const { createPlaygamaHost } = await import("./playgama");
+    return createPlaygamaHost();
+  }
   const boot = window.__EMILGO_GAMES_HOST__;
   if (boot && boot.host === "emilgo") return createEmilgoHost(boot);
 

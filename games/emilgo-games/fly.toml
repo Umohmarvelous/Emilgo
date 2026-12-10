@@ -43,8 +43,8 @@ primary_region = "lhr"
   BILLBOARDS = "on"
   # The pages allowed to connect: this server's own pages, the game's site, the
   # test site, and the copy inside the EMILGO app (its WebView's base URL,
-  # app/games/redlight.tsx).
-  GAMES_ORIGINS = "https://lootline.fly.dev,https://play.emilgo.app,https://milgogames.pages.dev,https://games.emilgo.local"
+  # app/games/redlight.tsx). 10 Dec 2026: the Playgama build, served from Playgama's own hosts.
+  GAMES_ORIGINS = "https://lootline.fly.dev,https://play.emilgo.app,https://milgogames.pages.dev,https://games.emilgo.local,https://playgama.com,https://*.playgama.com,https://*.playgama.net"
 
 [[mounts]]
   source = "emilgo_data"

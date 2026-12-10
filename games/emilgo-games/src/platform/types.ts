@@ -12,7 +12,7 @@
 // EMILGO account, and nothing from one is stored where the other can read it
 // (Vatar Developer Agreement §8.2(b): do not link players across services).
 
-export type HostKind = "lagoslife" | "emilgo" | "web";
+export type HostKind = "lagoslife" | "emilgo" | "web" | "playgama";
 
 export interface Player {
   /** Lagos Life: a per-game pseudonym (p_… live, t_… test). Otherwise null. */
@@ -107,6 +107,8 @@ export interface Host {
   onResume(fn: () => void): () => void;
   /** Hardware back (Android, EMILGO). */
   onBack(fn: () => void): () => void;
+  /** The host's own sound switch (Playgama): false = silent until it says true again. */
+  onAudio?(fn: (on: boolean) => void): () => void;
   /** Fires when the player's identity arrives late (slow init). */
   onIdentity(fn: (p: Player) => void): () => void;
 

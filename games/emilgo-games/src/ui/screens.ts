@@ -1534,7 +1534,7 @@ export class Screens {
       .join("");
     let body = "";
     if (tab === "graphics") {
-      body = `<div class="row-set"><span class="lbl"><b>Quality</b><small>${esc(tierNote)}</small></span>${seg("graphics", s.graphics, [["auto", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ["max", "Max"]])}</div>
+      body = `<div class="row-set"><span class="lbl"><b>Quality</b><small>${esc(tierNote)}</small></span>${seg("graphics", s.graphics, [["auto", "Auto"], ["low", "Low"], ["medium", "Med"], ["high", "High"], ...(__HOST_BUILD__ === "playgama" ? [] : [["max", "Max"] as [string, string]])])}</div>
         <div class="row-set"><span class="lbl"><b>Style</b><small>The colour of everything: Realistic as made, Vibrant richer, Soft gentle, Cinematic deep and warm, Classic clean (Medium and up)</small></span>${seg("gfxStyle", s.gfxStyle, [["realistic", "Real"], ["vibrant", "Vivid"], ["soft", "Soft"], ["cinematic", "Cine"], ["classic", "Clean"]])}</div>
         <div class="row-set"><span class="lbl"><b>Light / dark mode</b><small>Light: full daylight, street lights off. Dark: full night, street lights and neon on; in Africa a starry night, moonlight and no shadows (switches live, even mid-match)</small></span>${seg("lightMode", s.lightMode, [["auto", "Map"], ["light", "Light"], ["dark", "Dark"]])}</div>
         ${sw("rotate", "Landscape (rotate the game)", "Off: portrait, the default. On: the game turns on its side, to play holding the phone sideways (works with rotation lock on)")}

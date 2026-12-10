@@ -14,6 +14,7 @@ import { watchLoads } from "./ui/busy";
 import { loadOperators, loadScans } from "./world/human";
 import { detectHost } from "./platform";
 import { loadAdSense } from "./platform/adsense";
+import { playgamaProgress, playgamaReady } from "./platform/playgama";
 import { loadSettings } from "./settings";
 
 // v11: the loading container counts the game's asset loads from the start.
@@ -24,6 +25,7 @@ const bootText = document.getElementById("boot-text");
 
 function progress(p: number, text?: string): void {
   if (bootFill) bootFill.style.width = `${Math.round(p * 100)}%`;
+  if (__HOST_BUILD__ === "playgama") playgamaProgress(p);
   if (text && bootText) bootText.textContent = text;
 }
 
@@ -39,6 +41,8 @@ const bootStarted = performance.now();
 
 /** Never seen the welcome on this phone (storage that throws counts as seen: no hold). */
 function firstVisit(): boolean {
+  // Playgama: no browser storage of our own (its rule: saves only through Bridge); no first-visit hold there.
+  if (__HOST_BUILD__ === "playgama") return false;
   try {
     return localStorage.getItem(WELCOMED) === null;
   } catch {
@@ -55,12 +59,16 @@ function hideBoot(): void {
     if (gone) return;
     gone = true;
     try {
-      localStorage.setItem(WELCOMED, "1");
+      if (__HOST_BUILD__ !== "playgama") localStorage.setItem(WELCOMED, "1");
     } catch {
       /* private mode */
     }
     boot.classList.add("done");
-    setTimeout(() => boot.remove(), 500);
+    setTimeout(() => {
+      boot.remove();
+      // Playgama: only now, the loading screen gone and the lobby playable (its rule: never while loading shows).
+      if (__HOST_BUILD__ === "playgama") playgamaReady();
+    }, 500);
   };
   const wait = Math.max(0, (first ? FIRST_MIN_MS : WELCOME_MIN_MS) - (performance.now() - bootStarted));
   if (first && wait > 0) {

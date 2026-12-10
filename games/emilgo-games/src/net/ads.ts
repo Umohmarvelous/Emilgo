@@ -10,7 +10,7 @@
 // Vatar.purchase): `adsUrl` is null there, and the server refuses it too.
 
 /** Who hosts the game (platform/types.ts HostKind; spelled out so the server's tests can use this file). */
-type HostKind = "lagoslife" | "emilgo" | "web";
+type HostKind = "lagoslife" | "emilgo" | "web" | "playgama";
 
 export type BoardFormat = "static" | "slideshow" | "video";
 
@@ -56,7 +56,8 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Our server's ads address for this map, or null where paid boards are off (Lagos Life) or there is no server. */
 export function adsUrl(kind: HostKind, serverWs: string | null, map: string): string | null {
-  if (kind === "lagoslife" || !serverWs) return null;
+  // Playgama: ads only through its Bridge SDK (its rules 2.1.1, 2.3.1): house boards only.
+  if (kind === "lagoslife" || kind === "playgama" || !serverWs) return null;
   return `${httpOf(serverWs)}/ads/v1/match?map=${encodeURIComponent(map)}&host=${kind}`;
 }
 

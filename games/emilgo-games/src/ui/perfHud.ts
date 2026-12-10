@@ -11,6 +11,7 @@
 const KEY = "lootline.perf";
 
 function wanted(): boolean {
+  if (__HOST_BUILD__ === "playgama") return false;
   try {
     const q = new URLSearchParams(location.search).get("perf");
     if (q !== null) {

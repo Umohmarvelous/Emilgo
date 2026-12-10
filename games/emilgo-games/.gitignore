@@ -2,6 +2,8 @@ node_modules/
 dist/
 dist-emilgo/
 dist-web/
+dist-playgama/
+playgama-lootline.zip
 server/dist/
 # The purchases database (player ids): never commit it.
 data/
