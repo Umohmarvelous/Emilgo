@@ -164,13 +164,16 @@ export class LobbyLife {
     // the game"): the match's real blade clumps (bladeGrass.ts, as africaGrass.ts strews them), savanna-mixed with
     // some lush ones, swaying in the same wind, round you; a clear lane between you and the camera.
     // F23 (9 Dec 2026): the ground is the match's now; the grass is its scattered tufts, as out on the map, not a lawn.
-    const n = tier <= 0 ? 50 : tier === 1 ? 90 : 140;
+    // (10 Dec 2026, the owner: "more grasses clustered to the ground where the operator is standing": a thick clump
+    // round his feet (CLUMP of them within 2.6 m), the rest scattered out to the edge)
+    const n = tier <= 0 ? 110 : tier === 1 ? 200 : 300;
+    const clump = Math.round(n * 0.55);
     const r = this.rnd;
     const kinds: [BladeKind, number][] = [["mix", 0.45], ["lush", 0.1], ["dry", 0.45]];
     const places: { k: number; x: number; z: number; s: number; a: number }[] = [];
     while (places.length < n) {
       const a = r() * Math.PI * 2;
-      const d = 1.6 + Math.pow(r(), 0.6) * 6.5;
+      const d = places.length < clump ? 0.55 + Math.pow(r(), 0.8) * 2.1 : 1.6 + Math.pow(r(), 0.6) * 6.5;
       const x = Math.sin(a) * d;
       const z = Math.cos(a) * d - 0.8;
       // (nothing in front of him: a clear lane to the camera, and short clumps round his feet)

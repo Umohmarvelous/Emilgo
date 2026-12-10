@@ -11,7 +11,7 @@ import glassUrl from "./places/glass.webp?url";
 import harbourUrl from "./places/harbour.webp?url";
 
 import biomeUrl from "./places/biome-harbour.webp?url";
-import lobbyUrl from "./places/lobby-meadow.webp?url";
+import lobbyUrl from "./places/lobby-mountains.webp?url";
 import { customUrl } from "../assets/custom";
 
 export const HERO_ART: PlaceArt = {
@@ -25,6 +25,8 @@ export const HERO_ART: PlaceArt = {
  * v9 (the owner: "change the background image for the lobby and design one"): the lobby's own picture: a shot of the
  * big world's outskirts (family houses across a meadow, the game's own grass), graded to a golden hour, a little soft
  * behind the operator. custom-assets/pictures/lobby-bg replaces it.
+ * 10 Dec 2026 (the owner: "use a nice place in the game where there are trees and mountains behind"): Whitecrown
+ * Peak and Greyhorn from the savanna north of them, trees to the left (the game's own frame, Max quality, softened).
  */
 export const LOBBY_ART_URL: string = customUrl("pictures", "lobby-bg") ?? lobbyUrl;
 
