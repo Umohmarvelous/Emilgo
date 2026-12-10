@@ -174,6 +174,8 @@ export interface NativeSpec {
   clips: Partial<Record<"Idle" | "Walking" | "Running" | "Run_03" | "Dead" | "Arise", string>>;
   /** false: its own texture as painted (no skin tones, no colourway dye: a bought character, CHARS) */
   paint?: boolean | "female";
+  /** its eyes (eyes.ts): where they are in the bind pose; none: as painted */
+  eyes?: import("./eyes").EyeSpec;
 }
 const mx = (n: string[]) => n.map((x) => `mixamorig${x}`);
 export const WARRIOR_SPEC: NativeSpec = {
@@ -184,6 +186,7 @@ export const WARRIOR_SPEC: NativeSpec = {
   feet: mx(["LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End"]),
   ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
   clips: { Idle: "Idle", Walking: "Walking", Running: "Running", Run_03: "Run_03", Dead: "Dead", Arise: "Arise" },
+  eyes: { l: [0.0275, 1.5838, 0.0985], r: [-0.0279, 1.5838, 0.0985], radius: 0.0136 },
 };
 /** 9 Dec 2026: the female warrior (op/female_warrior.glb): Mixamo names, two fingers a hand (middle, thumb), her one
  *  clip "Running" for the run and the sprint; the rest of her poses are the game's (retargeted). */
@@ -196,6 +199,7 @@ export const FEMALE_SPEC: NativeSpec = {
   ground: mx(["Hips", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "Spine2"]),
   clips: { Running: "Running", Run_03: "Running" },
   paint: "female",
+  eyes: { l: [0.0435, 1.6075, 0.0835], r: [-0.0225, 1.6075, 0.0835], radius: 0.0118 },
 };
 export const MANNEQUIN_SPEC: NativeSpec = {
   map: UE_BONE_MAP,

@@ -36,6 +36,7 @@ import {
 
 import type { AnimState } from "./animator";
 import type { PaintCtl } from "./jbwPaint";
+import { OpEyes } from "./eyes";
 import { COLOURWAYS, SKIN_TONES, WARRIOR_NATURAL } from "./colourways";
 import type { Tier } from "./mesh";
 import type { NativeOpTemplate, NativeSpec } from "./op";
@@ -127,7 +128,7 @@ export const warriorStyle = { value: 3 };
 /** Dev: 1 paints where the shader finds his skin red (dev/humans.html&skinmask=1). */
 export const skinMaskDebug = { value: 0 };
 
-function warriorNativeMaterial(srcMat: Material, tier: Tier, paintAs: boolean | "female" = true): { mat: Material } & PaintCtl {
+function warriorNativeMaterial(srcMat: Material, tier: Tier, paintAs: boolean | "female" = true): { mat: Material; skinColor: Color } & PaintCtl {
   const paint = paintAs !== false;
   // (10 Dec 2026, the owner: "re-colour the female clothes and her body so that every custom effect will work on her
   // just as on the male model": her body has no baked skin mask, so her skin, cloth and gold are told apart by colour
@@ -291,7 +292,7 @@ if (uMann > 0.5) {
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, 0.9 * max(gSkin, gMark)));");
   };
   mat.customProgramCacheKey = () => `warriorNative4:${tier === 0 ? "L" : "S"}`;
-  return { mat, way, mann, hair, spear, tone };
+  return { mat, skinColor: skinCol.value, way, mann, hair, spear, tone };
 }
 
 /** His locomotion clips and the speed (m/s) each is played at its own rate (measured from its feet at load). */
@@ -430,7 +431,7 @@ export class WarriorNativeRig {
     });
 
     mesh.geometry = sm.geometry;
-    const { mat, ...ctl } = warriorNativeMaterial(sm.material as Material, tier, tmpl.spec.paint ?? true);
+    const { mat, skinColor, ...ctl } = warriorNativeMaterial(sm.material as Material, tier, tmpl.spec.paint ?? true);
     this.material = mat;
     this.ctl = ctl;
     mesh.material = mat;
@@ -440,6 +441,9 @@ export class WarriorNativeRig {
     mesh.boundingSphere = new Sphere(new Vector3(0, 0.95, 0), 1.7);
     sk.update = () => this.updateSkin();
 
+    // (10 Dec 2026: real eyes that blink, eyes.ts)
+    const headI = this.boneIdx.get(this.headBone);
+    if (spec.eyes && headI !== undefined && tier > 0) this.eyes = new OpEyes(this.headBone, this.boneInverses[headI], spec.eyes, skinColor);
     this.mixer = new AnimationMixer(mesh);
     for (const [name, clip] of Object.entries(this.clips)) {
       const act = this.mixer.clipAction(clip);
@@ -456,6 +460,7 @@ export class WarriorNativeRig {
     this.refreshLocal();
   }
 
+  private readonly eyes?: OpEyes;
   private hatOn = true;
   /** 8 Dec 2026: his headdress (bought in the store: shop/kit.ts "feathers"), or his bare, shaved head. */
   setHat(on: boolean): void {
@@ -543,6 +548,7 @@ export class WarriorNativeRig {
   update(dt: number, a: AnimState, speed: number, air: number, hideHead: boolean, game: GamePose, hold?: () => void): void {
     this.alignTo(game.rest);
     const dead = a.dead >= 0;
+    this.eyes?.update(dt, dead);
     if (dead && !this.actions.has("Dead")) {
       // (no death clip of its own: the game's fall, all of it)
       this.gameW.fill(1);
@@ -819,5 +825,6 @@ export class WarriorNativeRig {
     this.mixer.uncacheRoot(this.mesh);
     this.rootBone.removeFromParent();
     this.material.dispose();
+    this.eyes?.dispose();
   }
 }
