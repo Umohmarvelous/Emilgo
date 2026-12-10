@@ -80,9 +80,9 @@ const _mf = new Matrix4();
 /** Guns, loot and breakables are drawn this near, by tier (metres); people's guns a little further. */
 const VIEW = [45, 60, 80] as const;
 const HELD_VIEW = [50, 70, 90] as const;
-const MAX_TRACERS = 48;
-const MAX_FLASH = 24;
-const MAX_PUFFS = 64;
+const MAX_TRACERS = 96;
+const MAX_FLASH = 48;
+const MAX_PUFFS = 96;
 
 /** A glow strip: drawn bright (its colour goes over 1 and the material lifts it). */
 function glow(g: BufferGeometry): BufferGeometry {
@@ -245,6 +245,8 @@ interface Tracer {
   t: number;
   len: number;
   mine: boolean;
+  /** a spark (10 Dec 2026): a hot fleck flying on its own velocity (b = its velocity), under gravity, for `len` s */
+  spark?: boolean;
 }
 interface Spark {
   x: number; y: number; z: number;
@@ -541,6 +543,17 @@ export class GunsView {
           }
         }
         this.flash(from.x, from.y, from.z, kind === "shotgun" ? 0.55 : 0.38);
+        // 10 Dec 2026 (the owner: "add more vfx on the bullet firing from the gun"): near the camera, the flash's
+        // plume out along the barrel, white-hot flecks thrown forward, and a wisp of smoke left hanging.
+        if (from.distanceTo(cam) < 45) {
+          _z.set(e.x - from.x, e.y - from.y, e.z - from.z).normalize();
+          const big = kind === "shotgun" ? 1.5 : kind === "dmr" ? 1.3 : 1;
+          this.flash(from.x + _z.x * 0.15 * big, from.y + _z.y * 0.15 * big, from.z + _z.z * 0.15 * big, 0.3 * big, 2, 1.7, 1.2);
+          this.flash(from.x + _z.x * 0.32 * big, from.y + _z.y * 0.32 * big, from.z + _z.z * 0.32 * big, 0.18 * big, 1.9, 1.3, 0.6);
+          const nSp = kind === "shotgun" ? 6 : mine ? 4 : 2;
+          for (let k = 0; k < nSp; k++) this.spark(from.x, from.y, from.z, _z.x * (5 + Math.random() * 7) + (Math.random() - 0.5) * 3, _z.y * (5 + Math.random() * 7) + Math.random() * 1.5, _z.z * (5 + Math.random() * 7) + (Math.random() - 0.5) * 3, 0.06 + Math.random() * 0.08);
+          if (Math.random() < (mine ? 0.7 : 0.35)) this.puff(from.x + _z.x * 0.25, from.y + _z.y * 0.25, from.z + _z.z * 0.25, 0.1 * big, 0.55 + Math.random() * 0.3, 0.32, 0.3, 0.28);
+        }
         // v11 (row 12): the spent case, out of the port of a gun in the hands near you.
         if (Math.hypot(c.x - cam.x, c.z - cam.z) < CASE_NEAR) this.eject(c, kind);
         const pellets = GUNS.kinds[kind].pellets;
@@ -551,6 +564,14 @@ export class GunsView {
         const hit = HIT_KINDS[e.hit] ?? "none";
         if (hit !== "none") {
           const pv = Math.max(0, 1 - _b.distanceTo(cam) / 40);
+          // (and where it lands, a quick white-hot flash; off hard things, sparks back toward the shooter)
+          if (_b.distanceTo(cam) < 60) {
+            this.flash(e.x, e.y, e.z, hit === "spider" || hit === "body" || hit === "head" || hit === "limb" ? 0.16 : 0.22, 1.8, 1.5, 1.1);
+            if (hit === "wall" || hit === "car" || hit === "drum" || hit === "armour") {
+              _z.set(from.x - e.x, from.y - e.y, from.z - e.z).normalize();
+              for (let k = 0; k < 4; k++) this.spark(e.x, e.y, e.z, _z.x * 3 + (Math.random() - 0.5) * 5, _z.y * 3 + Math.random() * 3, _z.z * 3 + (Math.random() - 0.5) * 5, 0.12 + Math.random() * 0.15);
+            }
+          }
           if (hit === "body" || hit === "head" || hit === "limb" || hit === "armour") {
             if (hit === "head") {
               if (mine) this.o.sound.headshotPing();
@@ -608,9 +629,9 @@ export class GunsView {
     }
   }
 
-  private flash(x: number, y: number, z: number, size: number): void {
+  private flash(x: number, y: number, z: number, size: number, r = 1.6, g = 1.15, b = 0.55): void {
     if (this.fl.length >= MAX_FLASH) this.fl.shift();
-    this.fl.push({ x, y, z, t: 0, life: size > 2 ? 0.22 : 0.05, size, grow: size > 2 ? 1.6 : 0, r: 1.6, g: 1.15, b: 0.55 });
+    this.fl.push({ x, y, z, t: 0, life: size > 2 ? 0.22 : 0.05, size, grow: size > 2 ? 1.6 : 0, r, g, b });
     if (this.light && size < 2) {
       this.light.position.set(x, y, z);
       this.lightT = Math.max(this.lightT, 0.05);
@@ -620,6 +641,12 @@ export class GunsView {
   private puff(x: number, y: number, z: number, size: number, life: number, r: number, g: number, b: number): void {
     if (this.pf.length >= MAX_PUFFS) this.pf.shift();
     this.pf.push({ x, y, z, t: 0, life, size, grow: size * 1.6, r, g, b });
+  }
+
+  /** A hot fleck from (x, y, z) at velocity (vx, vy, vz), for `life` s. */
+  private spark(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number): void {
+    if (this.tr.length >= MAX_TRACERS) this.tr.shift();
+    this.tr.push({ ax: x, ay: y, az: z, bx: vx, by: vy, bz: vz, t: 0, len: life, mine: false, spark: true });
   }
 
   private tracer(a: Vector3, b: Vector3, mine: boolean): void {
@@ -851,6 +878,29 @@ export class GunsView {
     for (let k = this.tr.length - 1; k >= 0; k--) {
       const t = this.tr[k];
       t.t += dt;
+      if (t.spark) {
+        if (t.t > t.len) {
+          this.tr.splice(k, 1);
+          continue;
+        }
+        // (a fleck: moved on, falling, drawn as a short streak along its velocity)
+        t.ax += t.bx * dt;
+        t.ay += t.by * dt;
+        t.az += t.bz * dt;
+        t.by -= 9.8 * dt;
+        const sp = Math.hypot(t.bx, t.by, t.bz) || 1;
+        _z.set(t.bx / sp, t.by / sp, t.bz / sp);
+        const from = _b.set(t.ax, t.ay, t.az).addScaledVector(_z, -Math.min(0.35, sp * 0.025));
+        const len = Math.min(0.35, sp * 0.025);
+        _y.subVectors(cam, from).cross(_z).normalize().multiplyScalar(0.012);
+        _x.copy(_z).multiplyScalar(len);
+        _v.crossVectors(_x, _y).normalize();
+        _m.makeBasis(_x, _y, _v).setPosition(from);
+        this.tracers.setMatrixAt(n, _m);
+        const f = 1 - t.t / t.len;
+        this.tracers.setColorAt(n++, _c.setRGB(3.2 * f, 2.2 * f, 1.0 * f));
+        continue;
+      }
       // (E2: flown at 170 m/s on screen, not the round's own ~400, so the eye catches it.)
       const dur = Math.max(0.07, t.len / 170);
       const u = t.t / dur;
@@ -865,13 +915,13 @@ export class GunsView {
       const from = _b.copy(_a).addScaledVector(_z, tail);
       const len = Math.max(0.01, head - tail);
       // Width across the streak, facing the camera.
-      _y.subVectors(cam, from).cross(_z).normalize().multiplyScalar(t.mine ? 0.05 : 0.045);
+      _y.subVectors(cam, from).cross(_z).normalize().multiplyScalar(t.mine ? 0.065 : 0.05);
       _x.copy(_z).multiplyScalar(len);
       _v.crossVectors(_x, _y).normalize();
       _m.makeBasis(_x, _y, _v).setPosition(from);
       this.tracers.setMatrixAt(n, _m);
       const fade = u > 1 ? 1 - (u - 1) / 0.15 : 1;
-      this.tracers.setColorAt(n++, _c.setRGB(2.6 * fade, 1.8 * fade, 0.75 * fade));
+      this.tracers.setColorAt(n++, _c.setRGB(3.0 * fade, 2.1 * fade, 0.85 * fade));
     }
     this.finish(this.tracers, n, true);
     n = 0;

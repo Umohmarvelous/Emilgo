@@ -243,6 +243,12 @@ export class SpidersModule implements RuleModule {
   private readonly scan: Spider[] = [];
   /** The spiders driven off by a dome (and still away). */
   private readonly fled = new Set<number>();
+  /**
+   * 10 Dec 2026 (the owner: "when my operator has reach the uploading terminal ... he remains in the circle of the
+   * terminal while every mannequin stays outside the circle"): a circle none may enter (run.ts sets it at the
+   * terminal): one inside runs out of it, the rest come no nearer than its edge (no bites, no leaps).
+   */
+  ward: { x: number; z: number; r: number } | null = null;
 
   init(m: Match): void {
     this.rng = m.rng("spiders");
@@ -437,6 +443,40 @@ export class SpidersModule implements RuleModule {
       // 7 Dec 2026 (the owner: "once it is activated they all move further and cannot touch my operator model until
       // that glyph expires and closes"): the Ancestral Ward's dome drives every creature off its quarry: no bites,
       // and a spider inside REPEL m turns and runs out to it at once.
+      const W = this.ward;
+      if (W) {
+        const dw = Math.hypot(_p.x - W.x, _p.z - W.z);
+        if (dw < W.r - 0.2) {
+          if (t >= s.t1 || !this.fled.has(s.index)) {
+            this.fled.add(s.index);
+            this.flee(m, s, c, W.x, W.z, W.r + 0.6);
+          }
+          continue;
+        }
+        if (t >= s.t1) {
+          this.fled.delete(s.index);
+          this.leg(m, s, c);
+          // (its leg stopped at the circle's edge, a little round it)
+          const ex = s.x1 - W.x;
+          const ez = s.z1 - W.z;
+          if (Math.hypot(ex, ez) < W.r + 0.5) {
+            let ux = _p.x - W.x;
+            let uz = _p.z - W.z;
+            const ul = Math.hypot(ux, uz) || 1;
+            ux /= ul;
+            uz /= ul;
+            const a = (this.rng.next() - 0.5) * 0.5;
+            const rx = ux * Math.cos(a) - uz * Math.sin(a);
+            const rz = ux * Math.sin(a) + uz * Math.cos(a);
+            const R = W.r + 0.5 + this.rng.next() * 0.8;
+            s.x1 = r2(W.x + rx * R);
+            s.z1 = r2(W.z + rz * R);
+            s.t1 = r3(s.t0 + Math.max(0.25, Math.hypot(s.x1 - s.x0, s.z1 - s.z0) / Math.max(0.5, s.speed)));
+            m.emit({ type: "spleg", s: s.index, x0: s.x0, z0: s.z0, t0: s.t0, x: s.x1, z: s.z1, t: s.t1, tg: c.id });
+          }
+        }
+        continue;
+      }
       const domed = m.effect(c, "dome") > 0;
       if (domed) {
         if (d < REPEL - 0.3 && (t >= s.t1 || !this.fled.has(s.index))) {
@@ -565,11 +605,11 @@ export class SpidersModule implements RuleModule {
   }
 
   /** A leg straight away from c, out to REPEL m from it (the dome's push). */
-  private flee(m: Match, s: Spider, c: Contestant): void {
+  private flee(m: Match, s: Spider, c: Contestant, cx = c.x, cz = c.z, out = REPEL): void {
     const t = m.elapsed;
     spiderAt(s, t, _p);
-    let dx = _p.x - c.x;
-    let dz = _p.z - c.z;
+    let dx = _p.x - cx;
+    let dz = _p.z - cz;
     const d = Math.hypot(dx, dz);
     if (d < 1e-3) {
       dx = 1;
@@ -578,7 +618,7 @@ export class SpidersModule implements RuleModule {
       dx /= d;
       dz /= d;
     }
-    const go = Math.max(0.5, REPEL - d);
+    const go = Math.max(0.5, out - d);
     const dur = Math.max(0.25, go / (s.speed * 1.3));
     s.px = s.x0;
     s.pz = s.z0;

@@ -112,6 +112,22 @@ export class RunView {
   private hotSaid = false;
   private beat = 0;
   private readonly orbGeo = new OctahedronGeometry(0.34, 0).scale(1, 1.5, 1);
+  /** 10 Dec 2026 (the owner: "make each check point achievemnet feel more real"): a beacon at each checkpoint gate. */
+  private beacons: { gate: number; group: Group; banner: Mesh; pillar: Mesh; wave: Mesh; passed: boolean; t: number }[] = [];
+  /** The upload (the hold at the terminal), the letterbox, the clock's last seconds, the end lines. */
+  private readonly cine = el("div", "run-cine");
+  private readonly upload = el("div", "run-upload");
+  private readonly uploadBar = el("i");
+  private readonly uploadPct = el("b");
+  private readonly count = el("div", "run-count");
+  private readonly flashEl = el("div", "run-flash");
+  private readonly bannerEl = el("div", "run-banner");
+  private uploadAt = -1;
+  private lastCount = -1;
+  /** 10 Dec 2026 (the owner: "tell the player about the timer ... show it visibly"): the run's own clock, always up. */
+  private readonly clock = el("div", "run-clock");
+  private readonly clockT = el("b");
+  private told = false;
   /** F12: where the arrows stand (still, on the ground), and which way they point. */
   private arrowAt = { x: 0, z: 0, yaw: 0, set: false };
 
@@ -175,6 +191,19 @@ export class RunView {
     (this.chip.lastChild as HTMLElement).append(this.chipBar);
     this.chip.hidden = true;
     o.layer.append(this.chip, this.heatEdge);
+    this.cine.append(el("i", "top"), el("i", "bot"));
+    const ul = el("span");
+    ul.textContent = t("Uploading");
+    const track = el("span", "run-up-bar");
+    track.append(this.uploadBar);
+    this.upload.append(ul, this.uploadPct, track);
+    this.upload.hidden = true;
+    this.count.hidden = true;
+    const cl = el("small");
+    cl.textContent = t("Time left");
+    this.clock.append(cl, this.clockT);
+    this.clock.hidden = true;
+    o.layer.append(this.cine, this.upload, this.count, this.flashEl, this.bannerEl, this.clock);
   }
 
   private rm(m: Match): RunModule | null {
@@ -210,7 +239,23 @@ export class RunView {
         } else if (e.k === "check") {
           this.o.juice.award("checkpoint", `${e.n + 1}/${rm.gates.length - 1}`);
           this.o.sound.voice.say("run_check");
+          this.o.sound.cine("reveal");
           this.o.sound.cine("ui-whoosh");
+          this.o.haptic("heavy");
+          // The beacon flares (its banner green, a column of light, a ring out across the ground), the screen's
+          // edges flash green, and the line: the checkpoint and the seconds it gave.
+          const b = this.beacons.find((q) => q.gate === e.n);
+          if (b) {
+            b.passed = true;
+            b.t = 0;
+          }
+          this.flash("check");
+          this.banner(`${t("Checkpoint")} ${e.n + 1}/${rm.gates.length - 1}`, e.v > 0 ? `+${e.v}s` : "", "check");
+        } else if (e.k === "out") {
+          this.o.sound.cine("doom");
+          this.o.haptic("heavy");
+          this.flash("out");
+          this.banner(t("Time's up"), `${e.v}% ${t("of the way")}`, "out");
         } else if (e.k === "done") {
           const best = bestRun();
           const time = e.v;
@@ -224,7 +269,12 @@ export class RunView {
           }
           const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
           this.o.juice.award("terminal", `${fmt(time)} · ${"★".repeat(stars)}${"☆".repeat(3 - stars)}${!best || time < best ? ` · ${t("new best")}` : ` · ${t("best")} ${fmt(best)}`}`);
-          this.o.sound.cine("triumph");
+          this.o.sound.cine("final-circle");
+          // The upload: the letterbox in, the bar filling while he holds them off.
+          this.uploadAt = performance.now();
+          this.cine.classList.add("on");
+          this.upload.hidden = false;
+          this.flash("check");
           this.o.sound.voice.say("run_done", true);
         }
       } else if (e.type === "fire" && e.id === me.id && e.mod) {
@@ -291,6 +341,65 @@ export class RunView {
     b.mesh.visible = true;
   }
 
+  /** A beacon at each checkpoint gate: two posts across the way, a glowing banner between, its light and wave. */
+  private buildBeacons(m: Match, rm: RunModule): void {
+    const S = rm.start;
+    const T = rm.terminal;
+    const way = Math.atan2(T.x - S.x, T.z - S.z);
+    const postGeo = new CylinderGeometry(0.07, 0.09, 3.2, 8).translate(0, 1.6, 0);
+    const postMat = new MeshLambertMaterial({ color: 0x2b2f35 });
+    for (const g of rm.gates) {
+      if (g.at >= 1) continue;
+      const group = new Group();
+      const h = m.world.space.floorAt(g.x, g.z, g.h + 2).h;
+      group.position.set(g.x, h, g.z);
+      group.rotation.y = way;
+      for (const sx of [-2.2, 2.2]) {
+        const p = new Mesh(postGeo, postMat);
+        p.position.x = sx;
+        group.add(p);
+      }
+      const banner = new Mesh(
+        new BoxGeometry(4.4, 0.42, 0.04),
+        new MeshBasicMaterial({ color: 0x7ad8ff, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false }),
+      );
+      banner.position.y = 3;
+      const pillar = new Mesh(
+        new CylinderGeometry(1.4, 1.8, 30, 20, 1, true).translate(0, 15, 0),
+        new MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }),
+      );
+      const wave = new Mesh(
+        new RingGeometry(0.85, 1, 64, 1).rotateX(-Math.PI / 2),
+        new MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide }),
+      );
+      wave.position.y = 0.1;
+      pillar.visible = wave.visible = false;
+      group.add(banner, pillar, wave);
+      this.group.add(group);
+      this.beacons.push({ gate: g.index, group, banner, pillar, wave, passed: rm.check[this.o.me] >= g.index, t: 9 });
+    }
+  }
+
+  /** The screen's edges flash (green: a checkpoint, the upload; red: out of time). */
+  private flash(kind: "check" | "out"): void {
+    this.flashEl.className = `run-flash ${kind}`;
+    void this.flashEl.offsetWidth;
+    this.flashEl.classList.add("on");
+  }
+
+  /** The big line across the middle (and its smaller second line). */
+  private banner(line: string, sub: string, kind: "check" | "out"): void {
+    this.bannerEl.innerHTML = "";
+    const b = el("b");
+    b.textContent = line;
+    const s2 = el("small");
+    s2.textContent = sub;
+    this.bannerEl.append(b, s2);
+    this.bannerEl.className = `run-banner ${kind}`;
+    void this.bannerEl.offsetWidth;
+    this.bannerEl.classList.add("on");
+  }
+
   private orb(kind: number): Group {
     const g = new Group();
     const col = ROUNDS[kind]?.color ?? 0xffffff;
@@ -345,10 +454,74 @@ export class RunView {
       const z = A.z + Math.cos(A.yaw) * d;
       a.position.set(x, m.world.space.floorAt(x, z, me.h + 1.5).h + 0.12, z);
       a.rotation.y = A.yaw + Math.PI;
-      a.visible = show;
+      // (10 Dec 2026: the way is shown by the glyph arrows now, matchScene.ts; these chevrons stay hidden)
+      a.visible = false;
       // A pulse runs along them towards the terminal (the arrows themselves stay put).
       const u = (this.time * 1.2 - k / 3 + 3) % 1;
       (a.material as MeshBasicMaterial).opacity = show ? (0.35 + 0.65 * Math.max(0, Math.sin(u * Math.PI))) * (0.6 + 0.3 * rm.heat(me)) : 0;
+    }
+    // The checkpoint beacons.
+    if (!this.beacons.length && rm.gates.length) this.buildBeacons(m, rm);
+    for (const b of this.beacons) {
+      const g = rm.gates[b.gate];
+      b.group.visible = Math.hypot(g.x - camera.position.x, g.z - camera.position.z) < 200;
+      if (!b.group.visible) continue;
+      b.t += dt;
+      const bm = b.banner.material as MeshBasicMaterial;
+      if (b.passed) {
+        bm.color.setHex(0x5dff8a);
+        bm.opacity = 0.55 + 0.3 * Math.max(0, 1 - b.t);
+        const u = Math.min(1, b.t / 0.9);
+        b.wave.visible = u < 1;
+        b.wave.scale.setScalar(1 + u * 14);
+        (b.wave.material as MeshBasicMaterial).opacity = 0.8 * (1 - u);
+        const pu = Math.min(1, b.t / 1.4);
+        b.pillar.visible = pu < 1;
+        b.pillar.scale.set(1 + pu * 1.5, 0.2 + Math.min(1, b.t * 5) * 1, 1 + pu * 1.5);
+        (b.pillar.material as MeshBasicMaterial).opacity = 0.7 * (1 - pu);
+      } else {
+        bm.opacity = 0.35 + 0.2 * Math.sin(this.time * 3 + b.gate);
+        b.wave.visible = false;
+        b.pillar.visible = false;
+      }
+    }
+    // The upload's bar; the clock's last ten seconds, big.
+    if (this.uploadAt >= 0) {
+      const u = Math.min(1, (performance.now() - this.uploadAt) / (RUN.hold * 1000));
+      this.uploadBar.style.width = `${(u * 100).toFixed(1)}%`;
+      this.uploadPct.textContent = `${Math.floor(u * 100)}%`;
+      if (u >= 1 && !this.upload.classList.contains("done")) {
+        this.upload.classList.add("done");
+        this.uploadPct.textContent = t("Uploaded");
+        this.o.sound.cine("triumph");
+      }
+    }
+    const tl = m.phase === "play" && rm.doneAt < 0 && me.status === "alive" ? m.timeLeft : 99;
+    const sec = Math.ceil(tl);
+    // The clock: told once as the run starts (how long you have), then always on screen; amber under 30 s, red under 10.
+    const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    if (m.phase === "play" && !this.told) {
+      this.told = true;
+      this.banner(t("Reach the terminal"), `${t("You have")} ${fmt(m.timeLeft)}`, "check");
+      this.o.sound.cine("ui-whoosh");
+    }
+    const showClock = m.phase === "play" && rm.doneAt < 0;
+    this.clock.hidden = !showClock;
+    if (showClock) {
+      const txt = fmt(Math.max(0, Math.ceil(m.timeLeft)));
+      if (this.clockT.textContent !== txt) this.clockT.textContent = txt;
+      const cls = `run-clock${m.timeLeft <= 10 ? " red" : m.timeLeft <= 30 ? " warn" : ""}`;
+      if (this.clock.className !== cls) this.clock.className = cls;
+    }
+    this.count.hidden = !(tl <= 10 && tl > 0);
+    if (sec !== this.lastCount && tl <= 10 && tl > 0) {
+      this.lastCount = sec;
+      this.count.textContent = String(sec);
+      this.count.classList.remove("beat");
+      void this.count.offsetWidth;
+      this.count.classList.add("beat");
+      this.o.haptic("tap");
+      if (sec <= 5) this.o.sound.cine("hit");
     }
     // The orbs.
     for (const ob of rm.orbs) {
@@ -431,6 +604,7 @@ export class RunView {
     this.gone = true;
     this.chip.remove();
     this.heatEdge.remove();
+    for (const e of [this.cine, this.upload, this.count, this.flashEl, this.bannerEl, this.clock]) e.remove();
     this.group.traverse((o) => {
       const mesh = o as Mesh;
       if (mesh.userData.shared) return;

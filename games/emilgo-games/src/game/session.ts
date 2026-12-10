@@ -3394,7 +3394,9 @@ export class Game {
     this.stage.setMode("podium");
     // v9: on a win the winner on the top step is shown in their full mythic form (the cape and flames, unless
     // they switched them off) for the MVP cinematic.
-    const mvpWin = r.won && !!top[0];
+    // (10 Dec 2026, the owner: "on reaching terminal my operator do not dance, he does shoot enemies, he does the alert
+    // pose": the terminal run's win was its own cinematic, at the terminal; no MVP show after it)
+    const mvpWin = r.won && !!top[0] && !(r.def.modules as Record<string, unknown>).run;
     this.stage.setPodium(
       top.map((x, i) => (i === 0 && mvpWin ? { ...x.look, myth: 3 } : x.look)),
       top.map((x) => KITS[x.look.hoodie % KITS.length]),

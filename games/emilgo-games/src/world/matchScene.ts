@@ -28,6 +28,10 @@ import { t } from "../ui/i18n";
 import type { Crowd } from "./crowd";
 import { Footprints, type Ground } from "./footprints";
 import { Glyphs } from "./glyphs";
+import { RUN, type RunModule } from "../game/modules/run";
+/** The terminal run's glyph arrows: hidden this long (s) of each cycle, then shown to its end. */
+const RUN_ARROW_WAIT = 4;
+const RUN_ARROW_CYCLE = 10;
 import { AbilityFx } from "./abilityFx";
 import type { AbilitiesModule } from "../game/modules/abilities";
 import type { Contestant } from "../game/core/body";
@@ -101,6 +105,8 @@ export class MatchScene {
   readonly pickFx: PickupFx;
   /** v10 (row 2): the glyph reveals and the guide arrows. */
   readonly glyphs: Glyphs;
+  /** The terminal run's arrow cycle's clock (s). */
+  private runArrowT = 0;
   /** 1 Dec 2026: the mythic abilities on screen (the spear in flight, the bolt). */
   readonly abl: AbilityFx;
   /** v10 (row 15): the dust-snap: bodies out crumble once fallen; who's waiting for it (index → seconds left). */
@@ -361,7 +367,9 @@ export class MatchScene {
           break;
         case "won": {
           const w = e.id ? m.get(e.id) : null;
-          if (w && w.status === "alive") this.glyphs.cast(4, w.x, this.groundY(w.x, w.z, w.h), w.z);
+          // (10 Dec 2026, the owner: "i do not want to see the glyph that currently appears when i reach the uploading
+          // terminal": not in the terminal run)
+          if (w && w.status === "alive" && !m.module("run")) this.glyphs.cast(4, w.x, this.groundY(w.x, w.z, w.h), w.z);
           break;
         }
         default:
@@ -439,6 +447,7 @@ export class MatchScene {
         this.group.add(this.veil.mesh);
       }
     }
+    const run = m.module<RunModule>("run");
     let edgeHud: PlayHudState["edge"] = null;
     let depth = Infinity;
     if (edge?.on && alive) {
@@ -452,7 +461,16 @@ export class MatchScene {
     this.veil?.update(dt, cam, fog ? fog.color : null, edgeHud ? 1 - edgeHud.signal * 0.5 : 0);
     // v10: glyph arrows on the ground point the way back in: from the edge first, else into the zone.
     if (edgeHud) this.glyphs.arrows(me, { x: me.x + this.inward.x * 30, z: me.z + this.inward.z * 30 });
-    else {
+    else if (run) {
+      // 10 Dec 2026 (the owner: "the arrows directing the player should constantly appear and dissapers with cool
+      // transition (the way it has been doing before, one arrow coming in one at a time with glyph light effect), but
+      // it appear after some time"): the terminal run's way shown by the glyph arrows, a while hidden, then laid
+      // again where you are (each arrow coming in in turn), then gone, and so on.
+      this.runArrowT += dt;
+      const cyc = this.runArrowT % RUN_ARROW_CYCLE;
+      const on = alive && m.phase === "play" && cyc >= RUN_ARROW_WAIT && run.left(me) > RUN.reach + 3;
+      this.glyphs.arrows(on ? me : null, run.terminal);
+    } else {
       const back = zone && alive && !zone.inside(me.x, me.z) ? zone.now : null;
       this.glyphs.arrows(back ? me : null, back);
     }

@@ -54,9 +54,16 @@ import { WorldSound } from "../audio/world";
 import { emittersOf, Scenery } from "../world/scenery";
 import { GunsView } from "../world/gunsView";
 import { SpidersView } from "../world/spidersView";
-import { SPIDERS, SURGE, spiderAt, type SpidersModule } from "../game/modules/spiders";
+import type { RunModule } from "../game/modules/run";
+import { LEAP, SPIDERS, SURGE, spiderAt, type Spider, type SpidersModule } from "../game/modules/spiders";
 
 const _sp = { x: 0, z: 0 };
+const _mz: [number, number, number] = [0, 0, 0];
+/** The operator's own pick (FfaMode.autoAim): how far he looks for a mannequin (m, and never past his gun's range), how
+ *  far to either side of the camera (rad), and how fast his aim swings to one (rad/s). */
+const AUTO_REACH = 60;
+const AUTO_SIDE = 1.15;
+const AUTO_TURN = 7;
 import { HitFlash } from "../world/hitFlash";
 import { PALETTE, TeamMarks, type TeamBody } from "../world/teamMarks";
 import { KillCam, type KillCamFrame } from "../world/killCam";
@@ -269,6 +276,19 @@ export class FfaMode implements GameMode {
   private slotWas = -1;
   private winded = false;
   private autoWas = false;
+  /**
+   * 10 Dec 2026 (the owner: "let my operator start shooting the mannequin from a far distance, train my operator to
+   * find and shoot any mannequin in front of it and can also turn a little to his side to shoot any enemy which is
+   * the mannequin coming from his side"): with Auto-shoot on, the operator picks his own mannequin, the nearest in
+   * sight within his gun's reach, ahead or up to AUTO_SIDE to either side of where the camera looks; the shot's aim
+   * (and so his body and gun) swings to it at AUTO_TURN rad/s, and he fires once lined up. The camera stays yours.
+   */
+  private autoAim: { id: number; yaw: number; pitch: number; ready: boolean } | null = null;
+  private autoYaw = 0;
+  private autoPitch = 0;
+  /** The aim sent this frame (the crosshair's, or the operator's own pick). */
+  private aimYawNow = 0;
+  private aimPitchNow = 0;
   /** HUD A (v4 Phase 3): the watch, the plates, the edges, the zombies' bars. */
   private readonly fk = new FieldKit();
   /** v9: damage numbers, hit-direction arcs, badges (ui/juice.ts). */
@@ -722,6 +742,64 @@ export class FfaMode implements GameMode {
     });
   }
 
+  /** The operator's own pick (autoAim, above): this frame's target and the aim swung toward it, or null. */
+  private findMann(dt: number, m: Match, me: Contestant): { id: number; yaw: number; pitch: number; ready: boolean } | null {
+    const h = this.host;
+    const sm = m.module<SpidersModule>("spiders");
+    const g = m.module<GunsModule>("guns");
+    if (!sm || !g || !sm.live.length) return (this.autoAim = null);
+    const slot = g.slot[me.index];
+    if (g.mag[me.index][slot] <= 0 && !(m.effect(me, "rounds") > 0)) return (this.autoAim = null);
+    const range = GUNS.kinds[GUN_KINDS[g.gun[me.index][slot]] ?? "pistol"].range;
+    const reach = Math.min(range, AUTO_REACH);
+    const o = g.muzzle(m, me, _mz);
+    const camYaw = h.rig.aimYaw;
+    const space = m.world.space;
+    // (uploading at the terminal: all round him)
+    const side = m.module<RunModule>("run")?.holding() ? Math.PI : AUTO_SIDE;
+    let best: Spider | null = null;
+    let bestScore = Infinity;
+    let by = 0;
+    let bp = 0;
+    for (const s of sm.live) {
+      spiderAt(s, m.elapsed, _sp);
+      const K = SPIDERS.kind[s.kind];
+      const gy = space.floorAt(_sp.x, _sp.z, o[1]).h;
+      const air = s.kind === "mann" && s.leap && m.elapsed < s.t1 ? (() => { const u = Math.max(0, Math.min(1, (m.elapsed - s.t0) / Math.max(0.01, s.t1 - s.t0))); return 4 * LEAP.arc * u * (1 - u); })() : 0;
+      const ty = gy + (s.kind === "mann" ? 1.05 : K.y) + air;
+      const dx = _sp.x - o[0];
+      const dy = ty - o[1];
+      const dz = _sp.z - o[2];
+      const flat = Math.hypot(dx, dz);
+      const d = Math.hypot(flat, dy);
+      if (d < 0.6 || d > reach) continue;
+      const yaw = Math.atan2(-dx, -dz);
+      const off = Math.abs(Math.atan2(Math.sin(yaw - camYaw), Math.cos(yaw - camYaw)));
+      if (off > side) continue;
+      if (space.ray(o[0], o[1], o[2], dx / d, dy / d, dz / d, d) < d - 0.5) continue;
+      // Nearest first, those ahead before those to the side, and the one already in hand kept a little longer.
+      const score = d * (1 + off * 0.8) * (this.autoAim && this.autoAim.id === s.index ? 0.7 : 1);
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+        by = yaw;
+        bp = -Math.atan2(dy, flat);
+      }
+    }
+    if (!best) return (this.autoAim = null);
+    // From where the aim is now (the crosshair's, the first time), swung toward it.
+    if (!this.autoAim) {
+      this.autoYaw = camYaw;
+      this.autoPitch = h.rig.aimPitch;
+    }
+    const turn = AUTO_TURN * dt;
+    const dyaw = Math.atan2(Math.sin(by - this.autoYaw), Math.cos(by - this.autoYaw));
+    this.autoYaw += Math.max(-turn, Math.min(turn, dyaw));
+    this.autoPitch += Math.max(-turn, Math.min(turn, bp - this.autoPitch));
+    const ready = Math.abs(dyaw) < 0.06 && Math.abs(bp - this.autoPitch) < 0.06;
+    return (this.autoAim = { id: best.index, yaw: this.autoYaw, pitch: this.autoPitch, ready });
+  }
+
   private onEnemy(m: Match, me: Contestant): boolean {
     if (this.autoTick++ % 2) return this.autoWas;
     const h = this.host;
@@ -793,7 +871,12 @@ export class FfaMode implements GameMode {
     const live = me.status === "alive" && m.phase === "play" && !this.over && !h.paused;
     // The awards' metres swum.
     if (live && me.swim) this.feats.swum += Math.min(10, Math.hypot(me.vx, me.vz)) * dt;
-    c.autoTrigger = live && !m.seated(me) && h.settings.autoFire && !!this.gunsView && this.onEnemy(m, me);
+    const auto = live && !m.seated(me) && h.settings.autoFire && !!this.gunsView ? this.findMann(dt, m, me) : (this.autoAim = null);
+    c.autoTrigger = live && !m.seated(me) && h.settings.autoFire && !!this.gunsView && (auto ? auto.ready : this.onEnemy(m, me));
+    // (while he has his own pick and you aren't aiming yourself: his aim, else the crosshair's)
+    const own = auto && !c.ads && !(c.trigger && !c.autoTrigger);
+    this.aimYawNow = own ? auto.yaw : h.rig.aimYaw;
+    this.aimPitchNow = own ? auto.pitch : h.rig.aimPitch;
     c.update();
     c.enabled = (m.phase === "play" || m.phase === "countdown") && !this.over && !h.paused;
     // v8 (B5): your rise: you stop and strike the pose; the controls wait until the camera is nearly back.
@@ -806,6 +889,14 @@ export class FfaMode implements GameMode {
       src.setButtons(false, 0, c.jumps);
       src.setMatchButtons(false, this.press, false, this.packAct);
       if (this.gunsView) src.setAim(h.rig.aimYaw, h.rig.aimPitch, false, false, c.reloads, c.swaps);
+    } else if (live && m.module<RunModule>("run")?.holding()) {
+      // 10 Dec 2026: uploading at the terminal: he stands his ground in the circle, the camera slowly round him.
+      src.setInput(0, 0);
+      src.setButtons(false, 0, 0);
+      src.setMatchButtons(false, this.press, false, this.packAct);
+      h.rig.yaw += dt * 0.42;
+      h.rig.pitch += (0.16 - h.rig.pitch) * Math.min(1, dt * 2);
+      if (this.gunsView) src.setAim(this.aimYawNow, this.aimPitchNow, c.trigger, false, c.reloads, c.swaps);
     } else if (live) {
       const { x, y } = c.move;
       const yaw = h.rig.yaw;
@@ -814,7 +905,7 @@ export class FfaMode implements GameMode {
       src.setButtons(c.sprint, c.stance as 0 | 1 | 2, c.jumps, c.tac);
       src.setActions(c.attacks, c.grabs);
       src.setMatchButtons(c.brace, this.press, this.hold, this.packAct);
-      if (this.gunsView) src.setAim(h.rig.aimYaw, h.rig.aimPitch, c.trigger, c.ads, c.reloads, c.swaps);
+      if (this.gunsView) src.setAim(this.aimYawNow, this.aimPitchNow, c.trigger, c.ads, c.reloads, c.swaps);
     } else {
       src.setInput(0, 0);
       src.setButtons(false, 0, c.jumps);
@@ -2168,9 +2259,9 @@ export class FfaMode implements GameMode {
     if (tacNow && !this.wasTac) h.sound.tacSprint();
     this.wasTac = tacNow;
     // Aiming or firing, you face the aim (the server turns your body the same way).
-    if (live && (c.ads || c.trigger || m.elapsed - g.aimedAt[i] < 0.8)) me.heading = h.rig.aimYaw + Math.PI;
+    if (live && (c.ads || c.trigger || m.elapsed - g.aimedAt[i] < 0.8)) me.heading = this.aimYawNow + Math.PI;
     h.rig.adsZoom = K.zoom;
-    this.gunsView!.myPitch = h.rig.aimPitch;
+    this.gunsView!.myPitch = this.aimPitchNow;
     // F9: first person's view model.
     {
       const fp = this.gunsView!.fp;

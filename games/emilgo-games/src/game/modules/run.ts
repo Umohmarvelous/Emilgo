@@ -65,8 +65,24 @@ export const RUN = {
   orbReach: 1.7,
   /** Guns laid along the way. */
   guns: 9,
+  /**
+   * 10 Dec 2026 (the owner: "let us introduce timer to make it a little hard for the player to reach"): the run's
+   * clock: `limitBase` s plus a second for every `limitPerS` m of the way (~2:15 for the usual 430 m), and
+   * `bonus` s more at each checkpoint. Out of time: the run is lost.
+   */
+  limitBase: 35,
+  limitPerS: 4.4,
+  bonus: 12,
+  /**
+   * 10 Dec 2026 (the owner: "when my operator has reach the uploading terminal pull up a cool cinematic gameplay that
+   * he remains in the circle of the terminal while every mannequin stays outside the circle ... he does shoot enemies,
+   * he does the alert pose"): reached, the upload takes `hold` s: you're held in the terminal's circle, the
+   * mannequins (`holdN` more come) can't cross its edge, and you hold them off; then the win.
+   */
+  hold: 6,
+  holdN: 9,
   /** Par: the time for the third star (s), and for the second. */
-  par: [150, 240],
+  par: [95, 120],
 } as const;
 
 /** The rounds, by `rounds` effect value − 1 (guns.ts fire). */
@@ -209,6 +225,7 @@ export class RunModule implements RuleModule {
     const T = this.terminal;
     const S = this.start;
     this.span = Math.max(1, Math.hypot(S.x - T.x, S.z - T.z));
+    m.settings.time = Math.round(RUN.limitBase + this.span / RUN.limitPerS);
     const ux = (T.x - S.x) / this.span;
     const uz = (T.z - S.z) / this.span;
     const reach = m.reach;
@@ -266,10 +283,38 @@ export class RunModule implements RuleModule {
     c.heading = Math.atan2(this.terminal.x - x, this.terminal.z - z);
   }
 
+  /** Reached and uploading (the hold before the win). */
+  holding(): boolean {
+    return this.doneAt >= 0 && !this.won;
+  }
+  private won = false;
+
   step(m: Match): void {
-    if (this.doneAt >= 0) return;
     const t = m.elapsed;
     const sm = m.module<SpidersModule>("spiders");
+    if (this.doneAt >= 0) {
+      if (this.won) return;
+      const T = this.terminal;
+      const keep = RUN.reach - 0.7;
+      for (const c of m.contestants) {
+        if (c.bot || c.status !== "alive") continue;
+        const dx = c.x - T.x;
+        const dz = c.z - T.z;
+        const d = Math.hypot(dx, dz);
+        if (d > keep) {
+          c.x = T.x + (dx / d) * keep;
+          c.z = T.z + (dz / d) * keep;
+          c.vx = c.vz = 0;
+        }
+        if (t >= this.doneAt + RUN.hold) {
+          this.won = true;
+          if (sm) sm.ward = null;
+          m.win(c);
+          return;
+        }
+      }
+      return;
+    }
     const guns = m.module<GunsModule>("guns");
     for (const c of m.contestants) {
       const i = c.index;
@@ -280,7 +325,12 @@ export class RunModule implements RuleModule {
       if (this.left(c) <= RUN.reach) {
         this.doneAt = t;
         m.emit({ type: "run", id: c.id, k: "done", n: this.deaths[i], v: Math.round(t * 10) / 10 });
-        m.win(c);
+        // (the upload: the circle warded, more of them coming at it, the clock never running out meanwhile)
+        if (sm) {
+          sm.ward = { x: this.terminal.x, z: this.terminal.z, r: RUN.reach + 0.8 };
+          sm.spawnMann(m, c, this.terminal.x, this.terminal.z, RUN.holdN, 15, 1.2);
+        }
+        m.settings.time = Math.max(m.settings.time, t + RUN.hold + 3);
         return;
       }
       // The gates: woken as you come near; passed (you're further along than it), your checkpoint.
@@ -298,7 +348,8 @@ export class RunModule implements RuleModule {
         }
         if (g.at < 1 && g.index > this.check[i] && a > g.at + 0.01 && d > 8) {
           this.check[i] = g.index;
-          m.emit({ type: "run", id: c.id, k: "check", n: g.index, v: 0 });
+          m.settings.time += RUN.bonus;
+          m.emit({ type: "run", id: c.id, k: "check", n: g.index, v: RUN.bonus });
         }
       }
       // The orbs.
@@ -331,7 +382,13 @@ export class RunModule implements RuleModule {
     }
   }
 
-  /** Killed: back at your last checkpoint (a little before it, on the way in), or the start. */
+  /** The clock ran out before the terminal: the run is lost. */
+  timeUp(m: Match): void {
+    if (this.doneAt >= 0) return;
+    for (const c of m.contestants) if (!c.bot) m.emit({ type: "run", id: c.id, k: "out", n: this.deaths[c.index], v: Math.round(this.best[c.index] * 100) });
+  }
+
+    /** Killed: back at your last checkpoint (a little before it, on the way in), or the start. */
   respawnSpot(m: Match, c: Contestant): { x: number; z: number } | null {
     const g = this.gates[this.check[c.index]];
     if (!g) return { x: this.start.x, z: this.start.z };

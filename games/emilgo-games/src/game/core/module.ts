@@ -228,7 +228,7 @@ export type MatchEvent =
    * 8 Dec 2026 (C14): the terminal run (Play Solo): `k` gate (gate `n` woke, `v` mannequins), orb (orb `n` taken: rounds
    * `v`), check (checkpoint gate `n`), done (reached the terminal: `v` seconds).
    */
-  | { type: "run"; id: string; k: "gate" | "orb" | "check" | "done"; n: number; v: number };
+  | { type: "run"; id: string; k: "gate" | "orb" | "check" | "done" | "out"; n: number; v: number };
 
 /** Why someone went down: melee's reasons, then a car's (pulled out, thrown by a blast, out at speed). */
 export type DownWhy = "daze" | "trip" | "tackle" | "throw" | "ringout" | "hijack" | "blast" | "tumble";

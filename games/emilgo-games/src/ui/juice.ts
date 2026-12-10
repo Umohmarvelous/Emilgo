@@ -72,7 +72,7 @@ const BADGES: Record<BadgeId, { label: string; sub?: string; tier: number }> = {
   wave: { label: "Swarm incoming", tier: 2 },
   cleared: { label: "Wave cleared", tier: 3 },
   // 8 Dec 2026 (C14): the terminal run (Play Solo).
-  gate: { label: "Mannequins ahead", tier: 2 },
+  gate: { label: "Enemies ahead", tier: 2 },
   rounds: { label: "Rounds loaded", tier: 2 },
   checkpoint: { label: "Checkpoint", tier: 1 },
   heat: { label: "Final stretch", tier: 3 },
