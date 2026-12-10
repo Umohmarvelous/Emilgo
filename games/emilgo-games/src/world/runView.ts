@@ -237,7 +237,7 @@ export class RunView {
           this.o.sound.cine("reveal");
           this.o.haptic("select");
         } else if (e.k === "check") {
-          this.o.juice.award("checkpoint", `${e.n + 1}/${rm.gates.length - 1}`);
+          this.o.juice.award("checkpoint", `${e.n + 1}/${rm.gates.length - 1}${e.v > 0 ? ` · +${e.v}s` : ""}`);
           this.o.sound.voice.say("run_check");
           this.o.sound.cine("reveal");
           this.o.sound.cine("ui-whoosh");
@@ -249,8 +249,8 @@ export class RunView {
             b.passed = true;
             b.t = 0;
           }
+          // (the line itself is the badge above, in the HUD's plate: one line, not two)
           this.flash("check");
-          this.banner(`${t("Checkpoint")} ${e.n + 1}/${rm.gates.length - 1}`, e.v > 0 ? `+${e.v}s` : "", "check");
         } else if (e.k === "out") {
           this.o.sound.cine("doom");
           this.o.haptic("heavy");

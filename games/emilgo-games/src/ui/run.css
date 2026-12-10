@@ -33,27 +33,27 @@
 @keyframes run-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
 .run-banner {
   position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 7; pointer-events: none;
-  display: grid; justify-items: center; gap: 2px; opacity: 0; white-space: nowrap;
-  font: 800 26px var(--head, system-ui); letter-spacing: 0.1em; text-transform: uppercase; color: #fff;
+  display: grid; justify-items: center; gap: 3px; opacity: 0; white-space: nowrap; padding: 7px 26px 8px;
+  background: linear-gradient(90deg, #14150f00 0, #14150fe0 16%, #14150fe0 84%, #14150f00 100%);
+  border-top: 1px solid #6b6a52; border-bottom: 1px solid #6b6a52;
+  font: 800 16px/1.1 "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: 0.16em; text-transform: uppercase; color: #f2e6c9;
 }
-.run-banner b { padding: 4px 22px; text-shadow: 0 0 18px rgba(60, 255, 140, 0.9), 0 2px 0 rgba(0, 0, 0, 0.6);
-  background: linear-gradient(90deg, transparent, rgba(10, 40, 22, 0.75) 18%, rgba(10, 40, 22, 0.75) 82%, transparent);
-  border-top: 1px solid rgba(93, 255, 138, 0.8); border-bottom: 1px solid rgba(93, 255, 138, 0.8); }
-.run-banner small { font-size: 18px; color: #5dff8a; text-shadow: 0 0 12px rgba(60, 255, 140, 0.9); }
-.run-banner.out b { text-shadow: 0 0 18px rgba(255, 40, 30, 0.9), 0 2px 0 rgba(0, 0, 0, 0.6);
-  background: linear-gradient(90deg, transparent, rgba(50, 8, 6, 0.8) 18%, rgba(50, 8, 6, 0.8) 82%, transparent);
-  border-color: rgba(255, 70, 50, 0.85); }
-.run-banner.out small { color: #ff8a70; text-shadow: none; }
+.run-banner b { text-shadow: 0 1px 0 #000; }
+.run-banner small { font-size: 10px; letter-spacing: 0.14em; color: #ffb23a; text-shadow: 0 0 6px #ffb23a88; }
+.run-banner small:empty { display: none; }
+.run-banner.out { border-color: #ff6b4a; }
+.run-banner.out b { color: #ff6b4a; }
+.run-banner.out small { color: #d8d2b8; text-shadow: none; }
 .run-banner.on { animation: run-banner 2.2s cubic-bezier(0.2, 0.9, 0.3, 1) forwards; }
 @keyframes run-banner {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); letter-spacing: 0.4em; filter: blur(4px); }
-  12% { opacity: 1; transform: translate(-50%, -50%) scale(1); letter-spacing: 0.1em; filter: blur(0); }
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.15); }
+  10% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -60%) scale(0.96); }
 }
 .run-count {
   position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 7; pointer-events: none;
-  font: 900 64px var(--head, system-ui); color: #ff4a36; text-shadow: 0 0 24px rgba(255, 50, 30, 0.85), 0 3px 0 #000;
+  font: 800 54px "JetBrains Mono", ui-monospace, Menlo, monospace; color: #ff6b4a; text-shadow: 0 0 10px #ff6b4a88, 0 2px 0 #000;
 }
 .run-count[hidden] { display: none; }
 .run-count.beat { animation: run-beat 1s ease-out; }
@@ -73,17 +73,16 @@
 .run-upload .run-up-bar { display: block; width: 240px; height: 4px; background: rgba(93, 255, 138, 0.18); }
 .run-upload .run-up-bar i { display: block; height: 100%; width: 0; background: #5dff8a; box-shadow: 0 0 12px #5dff8a; }
 .run-upload.done b { color: #5dff8a; }
-/* The run's clock: always up while you run (top left, under your portrait and the small clock). */
+/* The run's clock: always up while you run, in the HUD's own dress (Field Kit: the dark plate, the olive rule, the
+   mono type, the amber figures); under your portrait and the small clock. */
 .run-clock {
   position: absolute; left: calc(var(--safe-l, 0px) + 10px); top: calc(var(--safe-t, 0px) + 88px); z-index: 6; pointer-events: none;
-  display: grid; justify-items: center; padding: 3px 16px 4px; border-radius: 10px;
-  background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(93, 255, 138, 0.55);
-  font: 800 10px var(--head, system-ui); letter-spacing: 0.2em; text-transform: uppercase; color: #bfffd4;
+  display: grid; justify-items: start; gap: 1px; padding: 4px 10px 5px; border-radius: 2px;
+  background: #14150fcc; border: 1px solid #6b6a52; box-shadow: 0 2px 0 #0009;
+  font: 700 7.5px/1.2 "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #b8b39a;
 }
 .run-clock[hidden] { display: none; }
-.run-clock b { font: 900 26px/1 var(--head, system-ui); letter-spacing: 0.04em; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 0 10px rgba(60, 255, 140, 0.7); }
-.run-clock.warn { border-color: rgba(255, 196, 60, 0.8); }
-.run-clock.warn b { color: #ffd34d; text-shadow: 0 0 10px rgba(255, 190, 40, 0.8); }
-.run-clock.red { border-color: rgba(255, 70, 50, 0.9); animation: run-clock-red 1s ease-in-out infinite; }
-.run-clock.red b { color: #ff5a44; text-shadow: 0 0 12px rgba(255, 50, 30, 0.9); }
-@keyframes run-clock-red { 50% { background: rgba(90, 8, 4, 0.65); } }
+.run-clock b { font: 800 20px/1 "JetBrains Mono", ui-monospace, Menlo, monospace; color: #ffb23a; text-shadow: 0 0 6px #ffb23a88; font-variant-numeric: tabular-nums; }
+.run-clock.warn { border-color: #ffb23a; }
+.run-clock.red { border-color: #ff6b4a; }
+.run-clock.red b { color: #ff6b4a; text-shadow: 0 0 6px #ff6b4a88; animation: c-low 0.9s ease-in-out infinite; }

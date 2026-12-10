@@ -3366,6 +3366,15 @@ border: 1px solid rgba(107, 106, 82, 0.35);
 .jc-badge.t2 { --jc: #ffb23a; }
 .jc-badge.t3 { --jc: #ff6b4a; }
 .jc-badge.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+/* 10 Dec 2026 (the owner: "use the same HUD design style as the original design of the game for the timer, checkpoint,
+   enemy ahead container"): the run's and the swarm's lines as the HUD's plates: Field Kit's dark plate and olive rules,
+   the mono type in ink, the amber (red for the last stretch). */
+.jc-badge.fk { padding: 5px 22px 6px; background: linear-gradient(90deg, #14150f00 0, #14150fe0 16%, #14150fe0 84%, #14150f00 100%); }
+.jc-badge.fk::before, .jc-badge.fk::after { left: 8%; right: 8%; background: #6b6a52; }
+.jc-badge.fk b { font: 800 13px "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: 0.16em; color: #f2e6c9; text-shadow: 0 1px 0 #000; }
+.jc-badge.fk small { font: 700 9px "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: 0.12em; color: var(--jc); text-shadow: 0 0 6px color-mix(in srgb, var(--jc) 50%, transparent); }
+.jc-badge.fk.t1, .jc-badge.fk.t2 { --jc: #ffb23a; }
+.jc-badge.fk .jc-chev::before, .jc-badge.fk .jc-chev::after { font: 800 11px "JetBrains Mono", monospace; top: -8px; }
 @media (prefers-reduced-motion: reduce) { .jc-badge { transition: opacity 0.15s; } }
 
 /* v10 (row 5): the world's edge: a the reference-style red ribbon (hazard stripes, the countdown, a code line) and a red glow

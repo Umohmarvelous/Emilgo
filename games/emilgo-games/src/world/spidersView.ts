@@ -37,7 +37,7 @@ import type { Match } from "../game/core/match";
 import type { MatchEvent } from "../game/core/module";
 import { LEAP, SPIDERS, SURGE, spiderAt, type SpiderKind, type SpidersModule } from "../game/modules/spiders";
 import { isPhone } from "../graphics/tiers";
-import { Blood, POOL_MANN } from "./blood";
+import { BloodSplash } from "./bloodSplash";
 import { Human, lodLevels, type Tier } from "./human";
 import { KITS } from "./human/gear";
 import { onOperatorsReady } from "./human/op";
@@ -124,7 +124,6 @@ const _q = new Quaternion();
 const _e = new Euler();
 const _m = new Matrix4();
 const _v = new Vector3();
-const _d = new Vector3();
 const _c = new Color();
 const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
@@ -144,10 +143,9 @@ export class SpidersView {
   private readonly beetles: InstancedMesh;
   private readonly puffs: InstancedMesh;
   private readonly puff: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; red?: boolean }[] = [];
-  /** 10 Dec 2026 (the owner: "real blood coming out of a human, just like CODM"): the mannequins' blood: drops thrown
-   *  from the wound that land and stain the ground, and a pool spreading under each body (blood.ts). */
-  readonly gore = new Blood();
-  private pools = 0;
+  /** 10 Dec 2026 (the owner: "blood should be like in CODM … not drops"): a short splash at each wound
+   *  (bloodSplash.ts), nothing thrown, nothing left on the ground. */
+  readonly gore = new BloodSplash();
   private skin: typeof import("three/examples/jsm/utils/SkeletonUtils.js") | null = null;
   /** v10 (row 16): the nests' egg sacs (lobes of silk, one instanced draw) and their anchoring threads (one draw). */
   private readonly sacs: InstancedMesh;
@@ -224,8 +222,6 @@ export class SpidersView {
     this.group.add(this.shards);
     this.shards.setColorAt(0, _c.setRGB(1, 1, 1));
     this.puffs.setColorAt(0, _c.setRGB(1, 1, 1));
-    this.gore.floor = o.floor ?? null;
-    this.gore.setOn(true);
     this.group.add(this.gore.group);
     void africaMesh("eggs", o.tier >= 2 ? 2 : o.tier === 1 ? 1 : 0, o.tier >= 1).then((m) => {
       if (!m || this.dead) return;
@@ -691,29 +687,17 @@ export class SpidersView {
   private shatter(x: number, h: number, z: number, dir: number): void {
     const gore = this.o.blood?.() ?? false;
     if (gore) {
-      // The exit side: a heavy burst thrown on along the shot, a spray back at the shooter, a mist hanging a moment, and
-      // the pool spreading under where the body falls.
-      _v.set(x, h + 1.15, z);
-      _d.set(Math.sin(dir), 0, Math.cos(dir));
-      this.gore.burst(_v, _d, this.o.tier <= 1 ? 26 : 46);
-      _v.set(x, h + 0.75, z);
-      this.gore.burst(_v, _d, this.o.tier <= 1 ? 10 : 18);
-      this.gore.pool(POOL_MANN + (this.pools++ % 24), x + Math.sin(dir) * 0.9, z + Math.cos(dir) * 0.9);
-      for (let k = 0; k < 10; k++) {
-        if (this.puff.length >= PUFFS) this.puff.shift();
-        const a = dir + (Math.random() - 0.5) * 1.6;
-        const sp = 0.8 + Math.random() * 2.2;
-        this.puff.push({ x, y: h + 0.9 + Math.random() * 0.5, z, vx: Math.sin(a) * sp, vy: 0.2 + Math.random() * 0.5, vz: Math.cos(a) * sp, age: 0, life: 0.5 + Math.random() * 0.45, size: 0.35 + Math.random() * 0.25, red: true });
-      }
+      // (CODM: the kill's splash at the chest, bigger than a hit's, and that's all: no drops, no pool)
+      this.gore.splash(x, h + 1.25, z, Math.sin(dir), Math.cos(dir), 1.1, 0.3);
     }
     const n = this.o.tier <= 1 ? 12 : 22;
     for (let k = 0; k < n; k++) {
       if (this.shard.length >= SHARDS) this.shard.shift();
       const a = dir + (Math.random() - 0.5) * 2.4;
       const sp = 2 + Math.random() * 4.5;
-      this.shard.push({ x: x + (Math.random() - 0.5) * 0.4, y: h + 0.5 + Math.random() * 1.2, z: z + (Math.random() - 0.5) * 0.4, vx: Math.sin(a) * sp, vy: 2 + Math.random() * 4, vz: Math.cos(a) * sp, rx: Math.random() * 6, ry: Math.random() * 6, spin: 6 + Math.random() * 14, age: 0, life: 1.4 + Math.random() * 1.2, size: 0.11 + Math.random() * 0.14, floor: h + 0.05, gore });
+      this.shard.push({ x: x + (Math.random() - 0.5) * 0.4, y: h + 0.5 + Math.random() * 1.2, z: z + (Math.random() - 0.5) * 0.4, vx: Math.sin(a) * sp, vy: 2 + Math.random() * 4, vz: Math.cos(a) * sp, rx: Math.random() * 6, ry: Math.random() * 6, spin: 6 + Math.random() * 14, age: 0, life: 1.4 + Math.random() * 1.2, size: 0.11 + Math.random() * 0.14, floor: h + 0.05 });
     }
-    for (let k = 0; k < (gore ? 0 : 8); k++) {
+    for (let k = 0; k < (gore ? 4 : 8); k++) {
       const a = (k / 8) * Math.PI * 2;
       if (this.puff.length >= PUFFS) this.puff.shift();
       this.puff.push({ x, y: h + 0.9, z, vx: Math.cos(a) * 1.8, vy: 0.3 + (k % 3) * 0.3, vz: Math.sin(a) * 1.8, age: 0, life: 0.6 + (k % 4) * 0.1, size: 0.7 });
@@ -725,15 +709,7 @@ export class SpidersView {
    */
   bleed(x: number, y: number, z: number, dx: number, dz: number, heavy: boolean): void {
     if (!(this.o.blood?.() ?? false)) return;
-    const l = Math.hypot(dx, dz) || 1;
-    _v.set(x, y, z);
-    _d.set(dx / l, 0, dz / l);
-    this.gore.burst(_v, _d, (this.o.tier <= 1 ? 5 : 9) + (heavy ? 8 : 0));
-    for (let k = 0; k < (heavy ? 4 : 2); k++) {
-      if (this.puff.length >= PUFFS) this.puff.shift();
-      const sp = 0.6 + Math.random() * 1.2;
-      this.puff.push({ x, y, z, vx: (dx / l) * sp + (Math.random() - 0.5) * 0.6, vy: 0.15 + Math.random() * 0.3, vz: (dz / l) * sp + (Math.random() - 0.5) * 0.6, age: 0, life: 0.35 + Math.random() * 0.25, size: 0.2 + Math.random() * 0.15, red: true });
-    }
+    this.gore.splash(x, y, z, dx, dz, heavy ? 0.75 : 0.55);
   }
   private readonly shard: Shard[] = [];
   private readonly shards: InstancedMesh;
@@ -758,6 +734,6 @@ export class SpidersView {
     (this.puffs.material as MeshBasicMaterial).dispose();
     this.shards.geometry.dispose();
     (this.shards.material as MeshLambertMaterial).dispose();
-    this.gore.clear();
+    this.gore.dispose();
   }
 }

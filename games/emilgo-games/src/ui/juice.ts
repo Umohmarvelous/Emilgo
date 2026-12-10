@@ -58,7 +58,8 @@ interface Arc {
 
 export type BadgeId = "headshot" | "double" | "triple" | "multi" | "longshot" | "first" | "blank" | "revenge" | "break" | "wave" | "cleared" | "gate" | "rounds" | "checkpoint" | "heat" | "terminal";
 
-const BADGES: Record<BadgeId, { label: string; sub?: string; tier: number }> = {
+/** `kit`: the run's and the swarm's lines, drawn as the HUD's own plates (Field Kit: the mono type, the ink, the amber). */
+const BADGES: Record<BadgeId, { label: string; sub?: string; tier: number; kit?: boolean }> = {
   headshot: { label: "Headshot", tier: 1 },
   double: { label: "Double kill", tier: 2 },
   triple: { label: "Triple kill", tier: 3 },
@@ -69,14 +70,14 @@ const BADGES: Record<BadgeId, { label: string; sub?: string; tier: number }> = {
   revenge: { label: "Revenge", tier: 2 },
   break: { label: "Armour break", tier: 1 },
   // 7 Dec 2026: the swarm (Play Solo).
-  wave: { label: "Swarm incoming", tier: 2 },
-  cleared: { label: "Wave cleared", tier: 3 },
+  wave: { label: "Swarm incoming", tier: 2, kit: true },
+  cleared: { label: "Wave cleared", tier: 3, kit: true },
   // 8 Dec 2026 (C14): the terminal run (Play Solo).
-  gate: { label: "Enemies ahead", tier: 2 },
-  rounds: { label: "Rounds loaded", tier: 2 },
-  checkpoint: { label: "Checkpoint", tier: 1 },
-  heat: { label: "Final stretch", tier: 3 },
-  terminal: { label: "Terminal reached", tier: 3 },
+  gate: { label: "Enemies ahead", tier: 2, kit: true },
+  rounds: { label: "Rounds loaded", tier: 2, kit: true },
+  checkpoint: { label: "Checkpoint", tier: 1, kit: true },
+  heat: { label: "Final stretch", tier: 3, kit: true },
+  terminal: { label: "Terminal reached", tier: 3, kit: true },
 };
 
 export class Juice {
@@ -293,7 +294,7 @@ export class Juice {
       const def = BADGES[b.id];
       this.badgeLabel.textContent = t(def.label).toUpperCase();
       this.badgeSub.textContent = b.sub;
-      this.badge.className = `jc-badge t${def.tier}`;
+      this.badge.className = `jc-badge t${def.tier}${def.kit ? " fk" : ""}`;
       void this.badge.offsetWidth;
       this.badge.classList.add("on");
       this.badgeUntil = now + BADGE_HOLD;
