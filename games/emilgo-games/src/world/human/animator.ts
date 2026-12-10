@@ -1511,98 +1511,34 @@ const LAUGH = clip(0.8, true, [
 
 // ── v8 (B8): the new seven ──────────────────────────────────────────────────────
 
-/** Salute: heels together, the right hand snaps flat to the brow, held, then cut away. */
-const SALUTE_UP: Key = {
-  t: 0.32,
-  curl: [0.5, 0],
-  b: {
-    upperArmR: [-0.95, 0.15, -1.25],
-    foreArmR: [-2.35, 0, 0],
-    handR: [0.15, 0, 0.35],
-    upperArmL: [0.08, 0, 0.06],
-    foreArmL: [-0.1, 0, 0],
-    chest: [-0.08, 0, 0],
-    head: [-0.06, 0, 0],
-    thighL: [0, 0, -0.03],
-    thighR: [0, 0, 0.03],
-  },
-};
-const SALUTE = clip(2.2, false, [
-  { t: 0, curl: [0.5, 0.4], b: { upperArmL: [0.08, 0, 0.06], upperArmR: [0.08, 0, -0.06] } },
-  SALUTE_UP,
-  { ...SALUTE_UP, t: 1.6 },
-  { t: 1.85, curl: [0.5, 0.2], b: { upperArmR: [-0.6, 0, -0.5], foreArmR: [-0.8, 0, 0], upperArmL: [0.08, 0, 0.06] } },
-  { t: 2.2, curl: [0.5, 0.4], b: { upperArmL: [0.08, 0, 0.06], upperArmR: [0.08, 0, -0.06] } },
-]);
+// 10 Dec 2026 (the owner: "fix all the other emotes except the shrug … they are not realistic"): solved, not guessed:
+// each beat sets where the hands go (the brow, the other palm, over the eyes, the chest, a fist overhead) and an
+// inverse-kinematics search on the game's skeleton found the joint angles that put the wrists there (within a
+// centimetre), the fingers' line and the palm's facing as a real hand has them, each beat continuing from the last.
+/** Salute: a beat of attention, the right hand snaps flat to the brow, elbow out at shoulder height, held; cut away. */
+const SALUTE = clip(2.2, false, [{ t: 0, curl: [0.45, 0.4], b: { upperArmR: [-0.06, 0, 0.09], foreArmR: [-0.2, 0, 0], upperArmL: [-0.06, 0, -0.09], foreArmL: [-0.2, 0, 0] } },
+ { t: 0.14, curl: [0.5, 0.1], b: { chest: [-0.06, 0, 0], head: [-0.03, 0, 0], upperArmR: [0.46, 0.3, 0.02], foreArmR: [-2.38, 0.24, 0], handR: [0.04, 1.02, -0.7], upperArmL: [-0.06, 0, -0.09], foreArmL: [-0.2, 0, 0] } },
+ { t: 0.34, curl: [0.5, 0], b: { chest: [-0.08, 0, 0], head: [-0.05, 0, 0], thighL: [0, 0, -0.03], thighR: [0, 0, 0.03], upperArmR: [-0.5, -0.51, -1.86], foreArmR: [-2.33, -0.07, 0], handR: [0.78, 0.46, -0.03], upperArmL: [-0.06, 0, -0.09], foreArmL: [-0.2, 0, 0] } },
+ { t: 1.5, curl: [0.5, 0], b: { chest: [-0.08, 0, 0], head: [-0.05, 0, 0], thighL: [0, 0, -0.03], thighR: [0, 0, 0.03], upperArmR: [-0.5, -0.51, -1.86], foreArmR: [-2.33, -0.08, 0], handR: [0.81, 0.44, -0.01], upperArmL: [-0.06, 0, -0.09], foreArmL: [-0.2, 0, 0] } },
+ { t: 1.72, curl: [0.5, 0.2], b: { chest: [-0.04, 0, 0], upperArmR: [0.38, 0.27, -0.07], foreArmR: [-1.8, 0.17, 0], handR: [0.94, 0.03, -0.25], upperArmL: [-0.06, 0, -0.09], foreArmL: [-0.2, 0, 0] } },
+ { t: 2.2, curl: [0.45, 0.4], b: { upperArmR: [-0.06, 0, 0.09], foreArmR: [-0.2, 0, 0], upperArmL: [-0.06, 0, -0.09], foreArmL: [-0.2, 0, 0] } }]);
 
-/** Victory: both fists pumping over the head, chin up, knees giving with each pump. */
-const VICTORY_UP: Key = {
-  t: 0,
-  curl: [1, 1],
-  b: {
-    upperArmL: [-2.95, 0, 0.4],
-    upperArmR: [-2.95, 0, -0.4],
-    foreArmL: [-0.25, 0, 0],
-    foreArmR: [-0.25, 0, 0],
-    chest: [-0.18, 0, 0],
-    neck: [-0.1, 0, 0],
-    head: [-0.25, 0, 0],
-  },
-};
-const VICTORY = clip(0.7, true, [
-  VICTORY_UP,
-  { t: 0.35, hips: [0, -0.05, 0], curl: [1, 1], b: { upperArmL: [-2.55, 0, 0.55], upperArmR: [-2.55, 0, -0.55], foreArmL: [-1.0, 0, 0], foreArmR: [-1.0, 0, 0], chest: [-0.1, 0, 0], head: [-0.15, 0, 0], thighL: [-0.15, 0, 0], thighR: [-0.15, 0, 0], shinL: [0.3, 0, 0], shinR: [0.3, 0, 0] } },
-]);
+/** Victory: a fist punched high, driven down to the shoulder with a shout, knees giving; the other fist pulled in. */
+const VICTORY = clip(0.6, true, [{ t: 0, hips: [0, 0.01, 0], curl: [1, 1], b: { chest: [-0.12, 0.08, 0], neck: [-0.06, 0, 0], head: [-0.16, 0.05, 0], upperArmR: [-2.9, -0.8, -0.28], foreArmR: [-0.1, 0.02, 0], handR: [0.6, -0.11, 0.05], upperArmL: [0.35, -0.35, -0.08], foreArmL: [-1.18, -0.11, 0], handL: [-0.26, -0.15, 0.45] } },
+ { t: 0.3, hips: [0, -0.06, 0], curl: [1, 1], b: { spine: [0.08, 0, 0], chest: [0.04, 0.1, 0], head: [0.05, 0.05, 0], thighL: [-0.25, 0, 0.04], thighR: [-0.25, 0, -0.04], shinL: [0.45, 0, 0], shinR: [0.45, 0, 0], footL: [-0.2, 0, 0], footR: [-0.2, 0, 0], upperArmR: [-0.64, 0.08, -0.69], foreArmR: [-2.58, 0.37, 0], handR: [0.6, 0.83, -0.68], upperArmL: [-0.02, -0.31, -0.18], foreArmL: [-0.17, -0.01, 0], handL: [-0.93, 0.01, 0.52] } }]);
 
-/** Slow clap: forearms up in front, the hands meeting at the chest and parting, slow and dry, head tilted. */
-const CLAP_OPEN: Key = {
-  t: 0,
-  curl: [0.1, 0.1],
-  b: {
-    upperArmL: [-0.85, -0.15, 0.4],
-    upperArmR: [-0.85, 0.15, -0.4],
-    foreArmL: [-1.25, 0, 0],
-    foreArmR: [-1.25, 0, 0],
-    head: [0.05, 0, 0.12],
-  },
-};
-const CLAP = clip(0.85, true, [
-  CLAP_OPEN,
-  { t: 0.3, curl: [0.1, 0.1], b: { upperArmL: [-0.95, -0.5, 0.05], upperArmR: [-0.95, 0.5, -0.05], foreArmL: [-1.55, 0, 0], foreArmR: [-1.55, 0, 0], head: [0.08, 0, 0.12] } },
-  { ...CLAP_OPEN, t: 0.55 },
-]);
+/** Slow clap: palms meeting in front of the chest and parting, slow and dry, head tilted. */
+const CLAP = clip(0.85, true, [{ t: 0, curl: [0.12, 0.12], b: { head: [0.04, 0, 0.1], chest: [0.03, 0, 0], upperArmR: [0.11, 0.36, -0.03], foreArmR: [-1.9, 0.15, 0], handR: [0.04, 0.49, -0.36], upperArmL: [0.11, -0.36, 0.02], foreArmL: [-1.9, -0.14, 0], handL: [0.03, -0.51, 0.37] } },
+ { t: 0.26, curl: [0.12, 0.12], b: { head: [0.08, 0, 0.1], chest: [0.05, 0, 0], upperArmR: [-0.08, 0.67, 0.17], foreArmR: [-1.47, 0.14, 0], handR: [-0.13, 0.43, -0.78], upperArmL: [-0.07, -0.68, -0.17], foreArmL: [-1.48, -0.13, 0], handL: [-0.15, -0.45, 0.79] } },
+ { t: 0.34, curl: [0.12, 0.12], b: { head: [0.08, 0, 0.1], chest: [0.05, 0, 0], upperArmR: [-0.07, 0.7, 0.15], foreArmR: [-1.49, 0.12, 0], handR: [-0.13, 0.42, -0.79], upperArmL: [-0.07, -0.67, -0.15], foreArmL: [-1.48, -0.14, 0], handL: [-0.15, -0.44, 0.8] } }]);
 
-/** Facepalm: the right palm to the face, the head down into it, shaking slowly; the left hand on the hip. */
-const FACEPALM_A: Key = {
-  t: 0,
-  curl: [0.6, 0.15],
-  b: {
-    upperArmR: [-1.85, -0.1, 0.12],
-    foreArmR: [-2.3, 0, 0],
-    handR: [0.2, 0, 0],
-    upperArmL: [0.05, 0, 0.08],
-    foreArmL: [-0.15, 0, 0],
-    chest: [0.15, 0, 0],
-    neck: [0.15, 0, 0],
-    head: [0.3, 0.14, 0],
-  },
-};
-const FACEPALM = clip(1.1, true, [FACEPALM_A, { ...FACEPALM_A, t: 0.55, b: { ...FACEPALM_A.b, head: [0.34, -0.14, 0], chest: [0.18, 0, 0] } }]);
+/** Facepalm: the palm over the eyes, the head bowed into it and shaking slowly; the other hand on the hip. */
+const FACEPALM = clip(1.2, true, [{ t: 0, curl: [0.3, 0.15], b: { spine: [0.06, 0, 0], chest: [0.12, 0, 0], neck: [0.12, 0, 0], head: [0.26, 0.12, 0], upperArmR: [-1.44, 0.88, -0.47], foreArmR: [-2.05, 0.26, 0], handR: [0.35, -0.15, -0.05], upperArmL: [0.53, -0.55, -0.11], foreArmL: [-1.26, -0.19, 0], handL: [0.65, 0.07, 0.28] } },
+ { t: 0.6, curl: [0.3, 0.15], b: { spine: [0.06, 0, 0], chest: [0.14, 0, 0], neck: [0.12, 0, 0], head: [0.3, -0.12, 0], upperArmR: [-1.6, 0.97, -0.73], foreArmR: [-2.12, 0.08, 0], handR: [0.29, -0.06, -0.02], upperArmL: [0.56, -0.63, -0.14], foreArmL: [-1.29, -0.13, 0], handL: [0.66, 0.08, 0.3] } }]);
 
-/** Chest beat: fists pound the chest in turn, chest out, chin up, a little rock on the heels. */
-const BEAT_L: Key = {
-  t: 0,
-  curl: [1, 1],
-  b: {
-    upperArmL: [-0.5, 0.7, 0.05],
-    foreArmL: [-2.15, 0, 0],
-    upperArmR: [-0.2, 0, -0.3],
-    foreArmR: [-0.9, 0, 0],
-    chest: [-0.2, 0.06, 0],
-    head: [-0.2, 0, 0],
-  },
-};
-const CHESTBEAT = clip(0.6, true, [BEAT_L, mirrorKey(BEAT_L, 0.3)]);
+/** Chest beat: fists pounding the chest in turn, the other drawn back, chest out, chin up. */
+const CHESTBEAT = clip(0.72, true, [{ t: 0, hips: [0, -0.02, 0], curl: [1, 1], b: { chest: [-0.14, -0.08, 0], head: [-0.16, 0, 0], thighL: [-0.1, 0, 0.03], thighR: [-0.1, 0, -0.03], shinL: [0.18, 0, 0], shinR: [0.18, 0, 0], upperArmR: [0.5, -0.25, -0.01], foreArmR: [-2.47, 0, 0], handR: [-0.46, 0.83, -0.37], upperArmL: [-0.28, -0.82, 0.41], foreArmL: [-2.24, -0.28, 0], handL: [0.64, 0.13, -0.11] } },
+ { t: 0.36, hips: [0, -0.02, 0], curl: [1, 1], b: { chest: [-0.14, 0.08, 0], head: [-0.16, 0, 0], thighL: [-0.1, 0, 0.03], thighR: [-0.1, 0, -0.03], shinL: [0.18, 0, 0], shinR: [0.18, 0, 0], upperArmR: [-0.28, 0.85, -0.41], foreArmR: [-2.25, 0.25, 0], handR: [0.64, -0.14, 0.11], upperArmL: [0.51, 0.2, -0.02], foreArmL: [-2.49, 0.06, 0], handL: [-0.44, -0.83, 0.36] } }]);
 
 /** Shrug: the shoulders up, palms turned up and out, head tipped, an eyebrow of a pause; then it drops. */
 const SHRUG_UP: Key = {
@@ -1628,28 +1564,9 @@ const SHRUG = clip(2.2, false, [
   { t: 2.2, b: {} },
 ]);
 
-/** Hype: bouncing on the balls of the feet, arms swinging up in turn, pumping the crowd, head nodding with it. */
-const HYPE_A: Key = {
-  t: 0,
-  hips: [0, -0.04, 0],
-  curl: [0.9, 0.4],
-  b: {
-    upperArmL: [-2.6, 0, 0.3],
-    foreArmL: [-0.5, 0, 0],
-    upperArmR: [-0.4, 0, -0.3],
-    foreArmR: [-1.4, 0, 0],
-    spine: [0.05, 0.12, 0],
-    head: [0.12, 0, 0],
-    thighL: [-0.25, 0, 0.03],
-    thighR: [-0.25, 0, -0.03],
-    shinL: [0.45, 0, 0],
-    shinR: [0.45, 0, 0],
-    footL: [-0.15, 0, 0],
-    footR: [-0.15, 0, 0],
-  },
-};
-const HYPE_UP: Key = { t: 0.2, hips: [0, 0.03, 0], curl: [0.9, 0.6], b: { upperArmL: [-2.9, 0, 0.35], foreArmL: [-0.2, 0, 0], upperArmR: [-0.6, 0, -0.35], foreArmR: [-1.5, 0, 0], head: [-0.12, 0, 0], footL: [0.35, 0, 0], footR: [0.35, 0, 0] } };
-const HYPE = clip(0.8, true, [HYPE_A, HYPE_UP, mirrorKey(HYPE_A, 0.4), mirrorKey(HYPE_UP, 0.6)]);
+/** Hype: raise the roof: palms up at the shoulders on bent knees, pushed up overhead up on the toes, and again. */
+const HYPE = clip(0.6, true, [{ t: 0, hips: [0, -0.07, 0], curl: [0.15, 0.15], b: { spine: [0.06, 0, 0], head: [0.12, 0, 0], thighL: [-0.3, 0, 0.05], thighR: [-0.3, 0, -0.05], shinL: [0.55, 0, 0], shinR: [0.55, 0, 0], footL: [-0.25, 0, 0], footR: [-0.25, 0, 0], upperArmR: [0.14, -0.29, -1.03], foreArmR: [-2.64, 0.94, 0], handR: [0.77, -1.1, -0.8], upperArmL: [0.15, 0.29, 1.04], foreArmL: [-2.64, -0.94, 0], handL: [0.76, 1.1, 0.79] } },
+ { t: 0.3, hips: [0, 0.03, 0], curl: [0.15, 0.15], b: { chest: [-0.1, 0, 0], head: [-0.2, 0, 0], footL: [0.3, 0, 0], footR: [0.3, 0, 0], upperArmR: [0.28, -0.53, -2.66], foreArmR: [-1.04, -0.26, 0], handR: [-1.05, 0.67, -1.11], upperArmL: [0.29, 0.47, 2.64], foreArmL: [-1.05, 0.31, 0], handL: [-1.06, -0.67, 1.11] } }]);
 
 const CLIPS: Partial<Record<EmoteId, Clip>> = {
   dance: DANCE, zanku: ZANKU, shaku: SHAKU, odogwu: ODOGWU, slay: SLAY, flex: FLEX, taunt: TAUNT, laugh: LAUGH,
