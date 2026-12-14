@@ -10,7 +10,7 @@
 set -e
 G="$(cd "$(dirname "$0")/.." && pwd)"
 SERVER="${SERVER:-wss://lootline.fly.dev}"
-PROJECT=milgogames
+PROJECT="${PROJECT:-milgogames}"   # PROJECT=ironveld → https://ironveld.pages.dev (14 Dec: Ironveld site)
 OUT="$(mktemp -d)"
 SRC="$(mktemp -d)"
 trap 'rm -rf "$SRC" "$OUT"' EXIT
