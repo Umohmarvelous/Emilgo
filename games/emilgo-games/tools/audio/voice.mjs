@@ -209,7 +209,7 @@ if (cmd === "eleven") {
   writeFileSync(
     join(out, "CREDITS.txt"),
     [
-      "LOOTLINE: the announcer's lines.",
+      "IRONVELD: the announcer's lines.",
       el
         ? `Spoken by ElevenLabs (https://elevenlabs.io), voice ${voice.split(":")[1]}, model ${voice.split(":")[2]}. A commercial game needs a paid ElevenLabs plan.`
         : `Spoken by Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M, Apache-2.0), voice ${voice}.`,

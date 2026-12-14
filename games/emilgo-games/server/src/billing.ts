@@ -100,7 +100,7 @@ export class Billing {
     if (!this.checkout.live) return { status: 200, body: { reference, checkout_url: null, mock: true } };
     // Back to this server's portal only (the page that asked), never anywhere else.
     const back = origin && typeof body.return_url === "string" && body.return_url === `${origin}/advertise` ? body.return_url : null;
-    const r = await this.checkout.open({ reference, kobo, email: me.email ?? `${me.id}@users.lootline.invalid`, returnUrl: back, title: "LOOTLINE billboard" });
+    const r = await this.checkout.open({ reference, kobo, email: me.email ?? `${me.id}@users.lootline.invalid`, returnUrl: back, title: "IRONVELD billboard" });
     return "url" in r ? { status: 200, body: { reference, checkout_url: r.url } } : { status: 502, body: { error: r.error } };
   }
 

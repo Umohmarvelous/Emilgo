@@ -111,6 +111,6 @@ for (const [id, clip] of Object.entries(MAP)) {
 writeFileSync(join(OUT, "index.json"), JSON.stringify(ids));
 writeFileSync(
   join(OUT, "CREDITS.txt"),
-  "LOOTLINE: the call-outs. Kenney's Voiceover Pack (male voice) by Kenney (kenney.nl), CC0 (public domain): no credit is required, it is listed for the record. https://kenney.nl/assets/voiceover-pack\n",
+  "IRONVELD: the call-outs. Kenney's Voiceover Pack (male voice) by Kenney (kenney.nl), CC0 (public domain): no credit is required, it is listed for the record. https://kenney.nl/assets/voiceover-pack\n",
 );
 console.log(`${ids.length} lines → ${OUT}`);

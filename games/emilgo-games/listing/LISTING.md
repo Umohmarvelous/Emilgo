@@ -1,4 +1,4 @@
-# Lagos Life listing — LOOTLINE
+# Lagos Life listing — IRONVELD
 
 Everything the Lagos Life developer dashboard asks for at submission, ready to
 paste. Requirements (docs, review checklist §07): a square 512 px icon (PNG,
@@ -6,14 +6,14 @@ JPEG or WebP — not SVG), 3 to 5 screenshots, a short description of at most
 120 characters, and an honest long description.
 
 > **v8 (B3), 28 Nov 2026:** Ball Haunt (Red Light, Green Light) is gone from the
-> game, so this listing now describes LOOTLINE's Treasure Hunt. **The five
+> game, so this listing now describes IRONVELD's Treasure Hunt. **The five
 > screenshots below still show Ball Haunt: re-shoot them** from the current
 > build before submitting (the file names can stay).
 
 ## Icon
 
 `icon-512.png` — 512 × 512 PNG. Source: `icon.html` (re-render it if the design
-changes; v8 A7 re-rendered it for LOOTLINE). Our own mark only: no Lagos Life or
+changes; v8 A7 re-rendered it for IRONVELD). Our own mark only: no Lagos Life or
 Vatar logo (Developer Agreement §11).
 
 ## Screenshots (portrait, 750 × 1624) — re-shot 9 Dec 2026
@@ -30,7 +30,7 @@ Real, unedited captures of the current build at 375 × 812 (×2), portrait (the 
 
 ## Game name
 
-LOOTLINE
+IRONVELD
 
 ## Short description (110 characters — limit 120)
 
@@ -38,7 +38,7 @@ Drop in, find the 4 hidden treasures and upload them at the machine. Solo or in 
 
 ## Long description
 
-LOOTLINE is a third-person shooter for your phone, played upright by default (or turned sideways in Settings).
+IRONVELD is a third-person shooter for your phone, played upright by default (or turned sideways in Settings).
 
 Four treasures are hidden in chests across the map: a gold bar, a silver bar, an emerald and a diamond. Find them, carry them to the scan machine and upload them before the zone closes in. Anyone carrying a treasure shows on every rival's map for a moment, and is worth hunting.
 

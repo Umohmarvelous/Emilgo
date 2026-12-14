@@ -314,7 +314,7 @@ const aa = (a) => (a.rate > 44100 ? { rate: a.rate, d: biquad(biquad(a.d, a.rate
 const L = async (f) => to44k(aa(await decode(f)));
 
 const made = {};
-const credits = ["LOOTLINE: recorded sound effects, all CC0 (public domain) from OpenGameArt.org.", "Thanks to cicifyre for the voice lines (credit appreciated, not required).", ""];
+const credits = ["IRONVELD: recorded sound effects, all CC0 (public domain) from OpenGameArt.org.", "Thanks to cicifyre for the voice lines (credit appreciated, not required).", ""];
 const put = (name, a, src, kbps) => {
   const b = mp3(a, kbps);
   writeFileSync(join(OUT, `${name}.mp3`), b);

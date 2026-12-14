@@ -1,4 +1,4 @@
-// LOOTLINE v10: the glyph theatre. One three.js scene; every glyph is drawn by a shader (no textures),
+// IRONVELD v10: the glyph theatre. One three.js scene; every glyph is drawn by a shader (no textures),
 // the way it will be in the game: a ground quad, spark streaks, orbit rings, a few instanced shards, a pillar.
 {
 const canvas = document.getElementById("theatre");

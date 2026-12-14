@@ -10,7 +10,7 @@
 > keep failing on this line (retry `tools/assets` sfget); sword/spear downloaded but not wired; rows 10, 11, 18.
 > Site needs `scripts/deploy-site.sh` from THIS checkout (assets-site/ holds the rebaked atlases and new models).
 
-> **1 Dec 2026: v10 (LOOTLINE, the Africa world) is built except row 9** ([docs/SPEC-V10.md](../../docs/SPEC-V10.md)).
+> **1 Dec 2026: v10 (IRONVELD, the Africa world) is built except row 9** ([docs/SPEC-V10.md](../../docs/SPEC-V10.md)).
 > Protocol **26** (bumped once for all of v10). The EMILGO app's copy is rebuilt from a clean `git archive` (22dfa5a).
 > Done: the Africa world (seeded terrain, 30 villages, downloaded trees/rocks/mountains/huts, coast and rivers), the
 > glyph reveals and guide arrows, the Glyph Shield (`wardtest`), the world's edge band (`edgetest`), spiders and their
@@ -116,7 +116,7 @@
 > 4. **Billboards (A8):** the owner's switch, and `fly secrets set SUPABASE_URL=… SUPABASE_ANON_KEY=… GAME_ADS_KEY=…`
 >    for paid ads (without them every board shows the house's own).
 > 5. **The announcer (A18):** the ElevenLabs key and voice id in `tools/audio/.env`, then `tools/audio/voice.sh`.
-> 6. **Lagos Life staked matches** open when Lagos Life switches matches on for LOOTLINE; until then the match sheet
+> 6. **Lagos Life staked matches** open when Lagos Life switches matches on for IRONVELD; until then the match sheet
 >    says so and offers a friendly match.
 >
 > **Tests:** all offline tests pass, and matchtest (start its server with `STAKED_MODE=flag-duel`), ranktest,
@@ -130,7 +130,7 @@
 
 > **13 Nov 2026 (later): v8 is next. Start at [SPEC-V8.md](SPEC-V8.md)'s "Continue here".** The owner's final
 > launch polish (the brief word for word: [SPEC-V8-ORIGINAL.md](SPEC-V8-ORIGINAL.md)): concept A's victory and
-> defeat and the pre-match screen, the name LOOTLINE, 4 treasures with squads winning together, solo rules,
+> defeat and the pre-match screen, the name IRONVELD, 4 treasures with squads winning together, solo rules,
 > billboards behind an owner switch, gamepads, the shooting overhaul with real guns, the services split
 > (nothing created on Fly), the male ElevenLabs announcer, the Goku power-up, Ball Haunt purged. **Tier A first
 > (A1–A19), then stop for the owner's go-ahead before Tier B.** v7's unfinished rows (3.2–3.5) moved into it.

@@ -88,9 +88,9 @@ const COMPOSE = `(() => {
   x.save(); x.translate(S * 0.5, S * 0.925); x.transform(1, 0, -0.18, 1, 0, 0);
   x.textAlign = 'center'; x.textBaseline = 'alphabetic';
   x.font = '900 ' + Math.round(S * 0.135) + 'px Montserrat, "Arial Black", Impact, sans-serif';
-  x.lineWidth = S * 0.016; x.strokeStyle = 'rgba(0,0,0,.9)'; x.strokeText('LOOTLINE', 0, 0);
+  x.lineWidth = S * 0.016; x.strokeStyle = 'rgba(0,0,0,.9)'; x.strokeText('IRONVELD', 0, 0);
   const tg = x.createLinearGradient(0, -S * 0.12, 0, 0); tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.55, '#ffe08a'); tg.addColorStop(1, '#f29a1c');
-  x.fillStyle = tg; x.fillText('LOOTLINE', 0, 0); x.restore();
+  x.fillStyle = tg; x.fillText('IRONVELD', 0, 0); x.restore();
   window.__icon = c;
   for (const o of hidden) o.visible = true; scene.background = bg; scene.fog = fog;
   return JSON.stringify({ HX: Math.round(HX), HY: Math.round(HY) });

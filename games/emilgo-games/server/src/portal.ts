@@ -39,7 +39,7 @@ const PAGE = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>LOOTLINE · Advertise</title>
+<title>IRONVELD · Advertise</title>
 <style>
 :root{--bg:#101109;--panel:#1b1c14;--line:#3a3b2c;--ink:#f2e6c9;--dim:#b8b39a;--amber:#ffb23a;--red:#ff6a5a;--green:#8fd18a}
 *{box-sizing:border-box}
@@ -77,7 +77,7 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 <main>
-  <div class="dim">LOOTLINE</div>
+  <div class="dim">IRONVELD</div>
   <h1>Advertise on our billboards</h1>
   <p class="dim">Your business on the numbered billboards players pass in every match. Book one for 1 or 2 weeks. A person checks every ad before it goes up. We count how long each board was on screen, never who saw it.</p>
   <div id="msg" class="msg"></div>

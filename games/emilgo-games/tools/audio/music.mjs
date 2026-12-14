@@ -189,7 +189,7 @@ function encode(a, kbps) {
   return Buffer.concat(parts);
 }
 
-const credits = ["LOOTLINE: the music. Every track is CC0 (public domain) from OpenGameArt.org; no credit is required, it is listed for the record.", ""];
+const credits = ["IRONVELD: the music. Every track is CC0 (public domain) from OpenGameArt.org; no credit is required, it is listed for the record.", ""];
 const list = [];
 for (const [name, url, page, artist, title, lic, keep, from, fadeIn, fadeOut] of TRACKS) {
   const src = join(IN, decodeURIComponent(url.split("/").pop()));

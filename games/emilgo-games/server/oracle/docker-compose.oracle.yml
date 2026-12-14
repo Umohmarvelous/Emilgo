@@ -1,4 +1,4 @@
-# LOOTLINE on the free Oracle server (Always Free Arm, 2 cores / 12 GB): the services split from
+# IRONVELD on the free Oracle server (Always Free Arm, 2 cores / 12 GB): the services split from
 # docker-compose.yml (--profile split) plus Caddy for HTTPS. scripts/oracle-deploy.sh runs it:
 #   docker compose -f docker-compose.yml -f server/oracle/docker-compose.oracle.yml --profile split up -d
 # ORACLE_HOST comes from the .env next to docker-compose.yml on the server (not server/.env, which holds the keys).

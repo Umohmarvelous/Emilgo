@@ -612,7 +612,7 @@ const PCM: Record<string, string> = {
   "fell to the zone": "fall for the zone",
   "Play now": "Play now",
   "Get the app": "Get the app",
-  "LOOTLINE, your rank and your look on every phone": "LOOTLINE, your rank and your look for every phone",
+  "IRONVELD, your rank and your look on every phone": "IRONVELD, your rank and your look for every phone",
   "Advertise on our billboards": "Put your advert for our billboard",
   Advertisement: "Advert",
   "Daily chest": "Daily chest",
@@ -620,7 +620,7 @@ const PCM: Record<string, string> = {
   "Tap to open": "Tap am make e open",
   "Come back tomorrow": "Come back tomorrow",
   "Open the daily chest": "Open the daily chest",
-  "Your brand on a billboard in LOOTLINE": "Put your brand for billboard inside LOOTLINE",
+  "Your brand on a billboard in IRONVELD": "Put your brand for billboard inside IRONVELD",
   "Numbered billboards across the city, seen by every player who passes. Book one for 1 or 2 weeks.":
     "Billboard wey get number everywhere for the city; every player wey pass go see am. Book one for 1 or 2 weeks.",
   "Tap to rotate": "Tap make e turn",

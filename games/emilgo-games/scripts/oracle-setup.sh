@@ -1,5 +1,5 @@
 #!/bin/bash
-# LOOTLINE: the one-time setup of the free Oracle server (Ubuntu 24.04, Arm). scripts/oracle-deploy.sh copies it
+# IRONVELD: the one-time setup of the free Oracle server (Ubuntu 24.04, Arm). scripts/oracle-deploy.sh copies it
 # up and runs it; running it again does no harm.
 #   Docker, automatic security updates, 2 GB of swap, and the web ports (80, 443) opened in the server's own
 #   firewall (Oracle's Ubuntu images reject everything but SSH). Passwords for SSH stay off: keys only.

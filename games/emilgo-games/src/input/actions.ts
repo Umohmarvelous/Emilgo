@@ -2,7 +2,7 @@
 // its icon, its keyboard key and how it works on touch. Each game says which
 // it uses; the others stay in the list, marked, and never show on its screen.
 //
-// LOOTLINE uses them all but voice chat, which can't be built (the Lagos Life
+// IRONVELD uses them all but voice chat, which can't be built (the Lagos Life
 // frame has no microphone). v8 (B3): Ball Haunt's list of 16 is gone with it.
 
 export type ControlId =

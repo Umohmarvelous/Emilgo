@@ -7,7 +7,7 @@ Nigerian street games, built to run **inside Lagos Life** (through the Vatar
 Games SDK) and **inside the EMILGO app** (embedded, offline). One web codebase,
 two hosts.
 
-The game is **LOOTLINE** (v8): Free For All's Treasure Hunt (find the 4 hidden
+The game is **IRONVELD** (v8): Free For All's Treasure Hunt (find the 4 hidden
 treasures, upload them at the machine), Dead Streets and Horde Dash. The first
 game, **Red Light, Green Light** (later **Ball Haunt**), was deleted everywhere
 in v8 B3 (28 Nov 2026), Lagos Life included; the sections below that describe

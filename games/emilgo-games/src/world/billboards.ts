@@ -227,14 +227,14 @@ function paintHouse(g: CanvasRenderingContext2D, x: number, y: number, w: number
       line(g, t("THIS WEEK IN FREE FOR ALL"), pad, h * 0.2, h * 0.08, tw, GOLD, 700);
       line(g, m?.name ?? "Free For All", pad, h * 0.45, h * 0.2, tw, "#ffffff", 800);
       say(m?.blurb ?? "", h * 0.63, h * 0.085, "rgba(255,255,255,0.9)", 500);
-      footer("LOOTLINE");
+      footer("IRONVELD");
       break;
     }
     case "top": {
       grad(night ? "#0d1420" : "#13223a", night ? "#141e30" : "#1e3a5f");
       line(g, t("TOP THIS WEEK"), pad, h * 0.18, h * 0.08, tw, GOLD, 700);
       info.top.slice(0, 3).forEach((r, i) => line(g, `${i + 1}. ${r.name} · ${r.score}`, pad, h * (0.38 + i * 0.16), h * 0.12, tw, "#ffffff", 700));
-      footer("Lagos Life · LOOTLINE");
+      footer("Lagos Life · IRONVELD");
       break;
     }
     case "ranks": {
@@ -246,7 +246,7 @@ function paintHouse(g: CanvasRenderingContext2D, x: number, y: number, w: number
       line(g, t("RANK REWARD"), pad, h * 0.2, h * 0.08, tw, GOLD, 700);
       line(g, rankLabel(pick?.rank ?? "pro-1"), pad, h * 0.44, h * 0.18, tw, "#ffffff", 800);
       say(`${t("unlocks")} ${pick?.name ?? ""}`, h * 0.62, h * 0.09, "rgba(255,255,255,0.92)", 500);
-      footer("LOOTLINE");
+      footer("IRONVELD");
       break;
     }
     case "app": {
@@ -256,7 +256,7 @@ function paintHouse(g: CanvasRenderingContext2D, x: number, y: number, w: number
       g.fillRect(0, 0, w, h * 0.12);
       g.fillStyle = GOLD;
       g.fillRect(0, h * 0.12, w, h * 0.02);
-      line(g, "LOOTLINE", pad, h * 0.46, h * 0.22, tw, EMILGO_GREEN, 800);
+      line(g, "IRONVELD", pad, h * 0.46, h * 0.22, tw, EMILGO_GREEN, 800);
       if (tall) say(`${t("Live-tracked trips and fare payment")} ${t("for drivers, passengers and parks")}`, h * 0.6, h * 0.085, "#1a1a1a", 600);
       else {
         line(g, t("Live-tracked trips and fare payment"), pad, h * 0.64, h * 0.085, tw, "#1a1a1a", 600);

@@ -1,4 +1,4 @@
-# The LOOTLINE Games server on Fly.io: https://lootline.fly.dev for now
+# The IRONVELD Games server on Fly.io: https://lootline.fly.dev for now
 # (https://api.emilgo.app once the domain is bought): the game's pages at /,
 # wss:// for its matches, /vatar-webhook for Lagos Life. Run fly commands from
 # games/emilgo-games. The pages are built with the local assets-site/ folder.

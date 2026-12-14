@@ -1,5 +1,5 @@
 #!/bin/zsh
-# LOOTLINE on the free Oracle server: copy the code up, build there (the server is Arm, this Mac is Intel: building
+# IRONVELD on the free Oracle server: copy the code up, build there (the server is Arm, this Mac is Intel: building
 # here would mean emulation and a big upload), start the services split, check every door. From games/emilgo-games:
 #
 #   ORACLE_IP=1.2.3.4 scripts/oracle-deploy.sh            setup (first time) + deploy the last commit (REF=… another)
